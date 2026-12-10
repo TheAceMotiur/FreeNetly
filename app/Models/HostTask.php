@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $exit_code
  * @property int $attempts
  * @property Carbon|null $ran_at
+ * @property Carbon|null $notified_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
     'exit_code',
     'attempts',
     'ran_at',
+    'notified_at',
 ])]
 class HostTask extends Model
 {
@@ -54,6 +56,7 @@ class HostTask extends Model
             'attempts' => 'integer',
             'exit_code' => 'integer',
             'ran_at' => 'datetime',
+            'notified_at' => 'datetime',
         ];
     }
 

@@ -68,7 +68,7 @@ it('creates an account with its own limits', function () {
         ->post(route('admin.users.store'), [
             'name' => 'New Client',
             'email' => 'client@example.com',
-            'password' => 'client-pass-1',
+            'password' => 'Client-pass-1',
             'role' => 'user',
             'limits' => ['websites' => 2, 'databases' => 1],
         ])

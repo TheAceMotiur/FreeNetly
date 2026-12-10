@@ -17,11 +17,13 @@ defineProps<{
 
 interface SharedProps {
     flash?: FlashProps;
+    alertCount?: number;
     panel?: { version: string; host: string };
     stack?: InstalledStack;
     domains?: DomainOption[];
     auth?: { user: { name: string; email: string; role: 'admin' | 'reseller' | 'user' } | null };
     impersonating?: string | null;
+    hostApply?: { enabled: boolean; lastRunAt: string | null; stale: boolean; pending: number };
     [key: string]: unknown;
 }
 
@@ -67,9 +69,11 @@ const navigation = computed<NavItem[]>(() => {
                         ]
                       : []),
                   { name: 'Services', href: services().url, icon: 'server' },
+                  { name: 'Billing', href: '/billing', icon: 'credit-card' },
                   ...(page.props.auth?.user?.role === 'reseller'
                       ? [
                             { name: 'Clients', href: '/reseller/clients', icon: 'users' },
+                            { name: 'Plans', href: '/reseller/plans', icon: 'layers' },
                             { name: 'Reseller settings', href: '/reseller/settings', icon: 'settings' },
                         ]
                       : []),
@@ -78,10 +82,17 @@ const navigation = computed<NavItem[]>(() => {
                             { name: 'Accounts', href: '/admin/users', icon: 'users' },
                             { name: 'Plans', href: '/admin/plans', icon: 'layers' },
                             { name: 'Servers', href: '/admin/servers', icon: 'server' },
+                            { name: 'Provisioning', href: '/admin/provision', icon: 'layers' },
+                            { name: 'Health', href: '/admin/health', icon: 'server' },
+                            { name: 'Security', href: '/admin/security', icon: 'shield' },
+                            { name: 'Import', href: '/admin/import', icon: 'upload' },
+                            { name: 'Transfers', href: '/admin/transfers', icon: 'arrow' },
+                            { name: 'WordPress', href: '/admin/wordpress', icon: 'globe' },
                             { name: 'Activity', href: '/admin/activity', icon: 'clock' },
                             { name: 'Host steps', href: '/admin/commands', icon: 'terminal' },
                             { name: 'Host tasks', href: '/admin/host-tasks', icon: 'play' },
                             { name: 'API log', href: '/admin/api-log', icon: 'key' },
+                            { name: 'API docs', href: '/admin/openapi', icon: 'book' },
                         ]
                       : []),
               ]
@@ -118,6 +129,9 @@ function signOut(): void {
 }
 
 const impersonator = computed(() => page.props.impersonating ?? null);
+const alertCount = computed(() => page.props.alertCount ?? 0);
+const hostApply = computed(() => page.props.hostApply ?? null);
+const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 
 function stopImpersonating(): void {
     router.post('/impersonate/stop');
@@ -150,7 +164,7 @@ const searchMatches = computed<NavItem[]>(() => {
     );
 });
 
-type ToastTone = 'success' | 'secret' | 'error';
+type ToastTone = 'success' | 'secret' | 'error' | 'info';
 
 interface Toast {
     id: number;
@@ -184,6 +198,10 @@ watch(
             pushToast('secret', `Temporary password: ${flash.secret}`);
         }
 
+        if (flash.info) {
+            pushToast('info', flash.info);
+        }
+
         if (flash.error) {
             pushToast('error', flash.error);
         }
@@ -209,6 +227,30 @@ watch(
             >
                 Return to my account
             </button>
+        </div>
+        <div
+            v-if="hostApply && !hostApply.enabled && hostApply.pending > 0"
+            class="flex flex-wrap items-center justify-center gap-2 bg-rose-600 px-3 py-1.5 text-[12px] font-medium text-white"
+        >
+            <Icon name="alert" :size="14" />
+            <span>
+                {{ hostApply.pending }} server step(s) wait. Host changes are off, so the panel did
+                not apply them.
+                <span v-if="isAdmin">
+                    Set <code class="font-mono">PANEL_APPLY_TO_HOST=true</code> and run
+                    <code class="font-mono">php artisan panel:host-run</code>.
+                </span>
+            </span>
+        </div>
+        <div
+            v-else-if="hostApply?.enabled && hostApply.stale && isAdmin"
+            class="flex flex-wrap items-center justify-center gap-2 bg-amber-500 px-3 py-1.5 text-[12px] font-medium text-amber-950"
+        >
+            <Icon name="alert" :size="14" />
+            <span>
+                No server step ran for a day or more ({{ hostApply.lastRunAt ?? 'never' }}). Check
+                that the scheduler and the worker run.
+            </span>
         </div>
         <header class="sticky top-0 z-40">
             <div
@@ -358,6 +400,13 @@ watch(
                             >
                                 <Icon name="shield" :size="14" class="text-[#2a87ba]" />
                                 Your account
+                                <span
+                                    v-if="alertCount > 0"
+                                    class="ml-auto rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700"
+                                    :title="`${alertCount} new alert(s)`"
+                                >
+                                    {{ alertCount }}
+                                </span>
                             </Link>
                             <Link
                                 v-if="page.props.auth?.user?.role === 'admin' || page.props.auth?.user?.role === 'reseller'"
@@ -448,7 +497,7 @@ watch(
                     :class="
                         toast.tone === 'error'
                             ? 'border-rose-200'
-                            : toast.tone === 'secret'
+                            : toast.tone === 'secret' || toast.tone === 'info'
                               ? 'border-sky-200'
                               : 'border-emerald-200'
                     "
@@ -458,7 +507,7 @@ watch(
                         :class="
                             toast.tone === 'error'
                                 ? 'bg-rose-500'
-                                : toast.tone === 'secret'
+                                : toast.tone === 'secret' || toast.tone === 'info'
                                   ? 'bg-sky-600'
                                   : 'bg-emerald-500'
                         "

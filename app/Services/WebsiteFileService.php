@@ -88,6 +88,10 @@ class WebsiteFileService
             throw ValidationException::withMessages(['path' => 'This path is a folder.']);
         }
 
+        if (! is_dir(dirname($file))) {
+            mkdir(dirname($file), 0755, true);
+        }
+
         file_put_contents($file, $content);
 
         return $this->relative($website, $file);
@@ -160,6 +164,288 @@ class WebsiteFileService
         return $this->relative($website, $target);
     }
 
+    public function compress(Website $website, array $paths, string $archive): string
+    {
+        $name = trim($archive) !== '' ? trim($archive) : 'archive-'.date('Ymd-His').'.zip';
+
+        if (! str_ends_with(strtolower($name), '.zip')) {
+            $name .= '.zip';
+        }
+
+        $target = $this->resolve($website, $name);
+
+        if (file_exists($target)) {
+            throw ValidationException::withMessages(['archive' => 'This archive name is already used.']);
+        }
+
+        $zip = new \ZipArchive;
+
+        if ($zip->open($target, \ZipArchive::CREATE) !== true) {
+            throw ValidationException::withMessages(['archive' => 'The archive could not be made.']);
+        }
+
+        foreach ($paths as $path) {
+            $full = $this->resolve($website, (string) $path);
+
+            if (is_file($full)) {
+                $zip->addFile($full, basename($full));
+            } elseif (is_dir($full)) {
+                $this->addDirectory($zip, $full, basename($full));
+            }
+        }
+
+        $zip->close();
+
+        return ltrim($this->relative($website, $target), '/');
+    }
+
+    public function extract(Website $website, string $archive, string $into = ''): int
+    {
+        $file = $this->resolve($website, $archive);
+
+        if (! is_file($file)) {
+            throw ValidationException::withMessages(['archive' => 'This archive does not exist.']);
+        }
+
+        $folder = $into === '' ? dirname($file) : $this->resolve($website, $into);
+
+        if (! is_dir($folder)) {
+            mkdir($folder, 0755, true);
+        }
+
+        $zip = new \ZipArchive;
+
+        if ($zip->open($file) !== true) {
+            throw ValidationException::withMessages(['archive' => 'Only zip archives open in the panel.']);
+        }
+
+        $count = 0;
+
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $name = (string) $zip->getNameIndex($index);
+
+            if (str_contains($name, '..') || str_starts_with($name, '/')) {
+                continue;
+            }
+
+            $destination = $folder.'/'.$name;
+
+            if (str_ends_with($name, '/')) {
+                mkdir($destination, 0755, true);
+
+                continue;
+            }
+
+            if (! is_dir(dirname($destination))) {
+                mkdir(dirname($destination), 0755, true);
+            }
+
+            file_put_contents($destination, (string) $zip->getFromIndex($index));
+            $count++;
+        }
+
+        $zip->close();
+
+        return $count;
+    }
+
+    public function chmod(Website $website, string $path, int $mode): string
+    {
+        if ($mode < 0600 || $mode > 0777) {
+            throw ValidationException::withMessages(['mode' => 'Use a permission between 600 and 777.']);
+        }
+
+        $target = $this->resolve($website, $path);
+
+        if (! file_exists($target)) {
+            throw ValidationException::withMessages(['path' => 'This item does not exist.']);
+        }
+
+        chmod($target, $mode);
+
+        return decoct($mode);
+    }
+
+    /**
+     * @return array<int, array{name: string, path: string, match: string}>
+     */
+    public function search(Website $website, string $query, int $limit = 50): array
+    {
+        $query = trim($query);
+
+        if (strlen($query) < 2) {
+            throw ValidationException::withMessages(['query' => 'Use at least two characters.']);
+        }
+
+        $root = rtrim($this->root($website), '/');
+        $found = [];
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)
+        );
+
+        foreach ($files as $file) {
+            if (count($found) >= $limit || $file->getSize() > 1024 * 1024) {
+                continue;
+            }
+
+            $match = null;
+
+            if (stripos($file->getFilename(), $query) !== false) {
+                $match = 'name';
+            } elseif ($file->isFile() && $this->looksTextual($file->getPathname())) {
+                $contents = (string) @file_get_contents($file->getPathname());
+
+                if (stripos($contents, $query) !== false) {
+                    $line = 0;
+                    foreach (preg_split('/\R/', $contents) ?: [] as $index => $row) {
+                        if (stripos($row, $query) !== false) {
+                            $line = $index + 1;
+                            break;
+                        }
+                    }
+                    $match = 'line '.$line;
+                }
+            }
+
+            if ($match !== null) {
+                $found[] = [
+                    'name' => $file->getFilename(),
+                    'path' => ltrim(str_replace($root, '', $file->getPathname()), '/'),
+                    'match' => $match,
+                ];
+            }
+        }
+
+        return $found;
+    }
+
+    public function trash(Website $website, string $path): string
+    {
+        $source = $this->resolve($website, $path);
+
+        if (! file_exists($source)) {
+            throw ValidationException::withMessages(['path' => 'This item does not exist.']);
+        }
+
+        $trash = $this->root($website).'/.trash';
+
+        if (! is_dir($trash)) {
+            mkdir($trash, 0755, true);
+        }
+
+        $name = date('Ymd-His').'-'.basename($source);
+        rename($source, $trash.'/'.$name);
+
+        return $name;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function trashListing(Website $website): array
+    {
+        $trash = $this->root($website).'/.trash';
+
+        if (! is_dir($trash)) {
+            return [];
+        }
+
+        return array_values(array_diff(scandir($trash) ?: [], ['.', '..'])) ?: [];
+    }
+
+    public function restoreTrash(Website $website, string $name): string
+    {
+        $name = basename($name);
+        $from = $this->root($website).'/.trash/'.$name;
+
+        if (! file_exists($from)) {
+            throw ValidationException::withMessages(['name' => 'This item is not in the trash.']);
+        }
+
+        $target = $this->root($website).'/'.preg_replace('/^\d{8}-\d{6}-/', '', $name);
+
+        if (file_exists($target)) {
+            throw ValidationException::withMessages(['name' => 'A file with this name exists again.']);
+        }
+
+        rename($from, $target);
+
+        return basename($target);
+    }
+
+    /**
+     * Delete trash items older than the given days. Returns the number removed.
+     */
+    public function purgeTrash(Website $website, int $days = 30): int
+    {
+        $trash = $this->root($website).'/.trash';
+
+        if (! is_dir($trash)) {
+            return 0;
+        }
+
+        $cutoff = now()->subDays(max(1, $days))->getTimestamp();
+        $removed = 0;
+
+        foreach (array_diff(scandir($trash) ?: [], ['.', '..']) as $name) {
+            $path = $trash.'/'.$name;
+
+            if ((int) filemtime($path) > $cutoff) {
+                continue;
+            }
+
+            is_dir($path) ? $this->removeDirectory($path) : @unlink($path);
+            $removed++;
+        }
+
+        return $removed;
+    }
+
+    /**
+     * The chown command for the host worker. Files written by the panel can
+     * end up owned by the panel user, and PHP then cannot write them.
+     */
+    public function ownershipCommand(Website $website): string
+    {
+        $user = $website->user?->username ?: 'www-data';
+
+        return 'chown -R '.escapeshellarg($user).':'.escapeshellarg($user).' '.escapeshellarg(rtrim($this->root($website), '/'));
+    }
+
+    public function copyTo(Website $from, Website $to): int
+    {
+        $source = rtrim($this->root($from), '/');
+        $target = rtrim($this->root($to), '/');
+        $count = 0;
+
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+
+        foreach ($iterator as $item) {
+            $relative = ltrim(str_replace($source, '', $item->getPathname()), '/');
+            $destination = $target.'/'.$relative;
+
+            if ($item->isDir()) {
+                if (! is_dir($destination)) {
+                    mkdir($destination, 0755, true);
+                }
+
+                continue;
+            }
+
+            if (! is_dir(dirname($destination))) {
+                mkdir(dirname($destination), 0755, true);
+            }
+
+            copy($item->getPathname(), $destination);
+            $count++;
+        }
+
+        return $count;
+    }
+
     public function sizeMb(Website $website): int
     {
         return (int) ceil($this->directorySize($this->root($website)) / 1024 / 1024);
@@ -200,9 +486,38 @@ class WebsiteFileService
         return $target;
     }
 
+    private function addDirectory(\ZipArchive $zip, string $directory, string $prefix): void
+    {
+        $zip->addEmptyDir($prefix);
+
+        foreach (scandir($directory) ?: [] as $name) {
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+
+            $path = $directory.'/'.$name;
+
+            if (is_dir($path)) {
+                $this->addDirectory($zip, $path, $prefix.'/'.$name);
+
+                continue;
+            }
+
+            $zip->addFile($path, $prefix.'/'.$name);
+        }
+    }
+
+    private function looksTextual(string $path): bool
+    {
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+        return in_array($extension, ['php', 'html', 'htm', 'css', 'js', 'json', 'txt', 'md', 'xml', 'yml', 'yaml', 'env', 'ini', 'conf', 'sql', 'sh'], true);
+    }
+
     private function relative(Website $website, string $full): string
     {
-        $root = rtrim(realpath($this->root($website)) ?: $this->root($website), '/');
+        $root = str_replace('\\', '/', rtrim(realpath($this->root($website)) ?: $this->root($website), '/'));
+        $full = str_replace('\\', '/', $full);
 
         return '/'.ltrim(str_replace($root, '', $full), '/');
     }

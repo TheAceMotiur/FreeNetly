@@ -8,7 +8,8 @@ import type { HostTaskRow } from '@/types/panel';
 const props = defineProps<{
     tasks: HostTaskRow[];
     filter: string;
-    counts: { pending: number; failed: number; done: number };
+    counts: { pending: number; failed: number; done: number; stuck?: number };
+    staleHours?: number;
     hostApply: boolean;
     isRoot: boolean;
     filterServer?: number | null;
@@ -58,6 +59,10 @@ function runAll(): void {
 
 function runOne(task: HostTaskRow): void {
     router.post(`/admin/host-tasks/${task.id}/run`, {}, { preserveScroll: true });
+}
+
+function retryOne(task: HostTaskRow): void {
+    router.post(`/admin/host-tasks/${task.id}/retry`, {}, { preserveScroll: true });
 }
 
 function tone(status: string): string {
@@ -110,6 +115,16 @@ function copy(text: string): void {
                 <code class="font-mono">{{ worker.command }}</code>.
             </p>
             <p class="mt-1 font-mono text-[10.5px] break-all text-sky-800">{{ worker.cron }}</p>
+        </div>
+
+        <div
+            v-if="(counts.stuck ?? 0) > 0"
+            class="mb-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] text-rose-800"
+        >
+            <p>
+                <strong>{{ counts.stuck }}</strong> task(s) waited more than {{ staleHours ?? 1 }} hour(s).
+                A task that waits is not done: the host has not run it.
+            </p>
         </div>
 
         <div class="mb-4 grid gap-3 sm:grid-cols-3">
@@ -187,6 +202,13 @@ function copy(text: string): void {
                                     {{ task.status }}
                                 </span>
                                 <p class="mt-1 text-[10.5px] text-slate-400">{{ task.attempts }} try</p>
+                                <p
+                                    v-if="task.status === 'pending' && task.waitingHours !== null"
+                                    class="mt-0.5 text-[10.5px] font-medium"
+                                    :class="(task.waitingHours ?? 0) >= (staleHours ?? 1) ? 'text-rose-600' : 'text-slate-400'"
+                                >
+                                    waiting {{ task.waitingHours }}h
+                                </p>
                             </td>
                             <td class="px-3 py-2.5">
                                 <code class="block max-w-[360px] truncate font-mono text-[11px] text-slate-600">
@@ -211,6 +233,15 @@ function copy(text: string): void {
                                     @click="runOne(task)"
                                 >
                                     Run
+                                </button>
+                                <button
+                                    v-if="task.status === 'failed'"
+                                    type="button"
+                                    class="mt-1 block w-full rounded border border-[#1d6f9d] bg-white px-2 py-1 text-[11.5px] font-medium text-[#1d6f9d] transition hover:bg-[#eaf5fc]"
+                                    title="Set the try count back to zero and queue the task"
+                                    @click="retryOne(task)"
+                                >
+                                    Retry
                                 </button>
                             </td>
                         </tr>

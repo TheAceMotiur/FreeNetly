@@ -10,11 +10,18 @@ use App\Models\HostTask;
 use App\Models\SslCertificate;
 use App\Models\Website;
 use App\Services\CertificateInspector;
+use App\Services\CronJobService;
+use App\Services\DnsExtras;
 use App\Services\DnsZoneService;
 use App\Services\MailProvisioner;
+use App\Services\PhpSiteSettings;
+use App\Services\SitePreview;
 use App\Services\SslService;
+use App\Services\TrafficStats;
+use App\Services\Uptime;
 use App\Services\UsageCollector;
 use App\Services\WebsiteFileService;
+use App\Services\WordPressToolkit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -29,9 +36,14 @@ class WebsiteToolsController extends Controller
 {
     public function __construct(
         private readonly DnsZoneService $dns,
+        private readonly DnsExtras $dnsExtras,
         private readonly SslService $ssl,
         private readonly WebsiteFileService $files,
         private readonly UsageCollector $usage,
+        private readonly CronJobService $cronJobs,
+        private readonly SitePreview $preview,
+        private readonly TrafficStats $traffic,
+        private readonly Uptime $uptime,
     ) {}
 
     public function show(Request $request, Website $website): Response|RedirectResponse
@@ -80,6 +92,28 @@ class WebsiteToolsController extends Controller
                 'zonePath' => $this->dns->path($zone),
             ],
             'dnsTypes' => DnsRecord::TYPES,
+            'dnssec' => $zone->dnssec,
+            'dnsExtras' => $this->dnsExtras->payload($zone),
+            'domains' => [
+                'parent' => $website->parent?->domain,
+                'children' => Website::query()
+                    ->where('parent_id', $website->id)
+                    ->orderBy('domain')
+                    ->get()
+                    ->map(fn (Website $child): array => [
+                        'id' => $child->id,
+                        'domain' => $child->domain,
+                    ])->values(),
+            ],
+            'backup' => [
+                'frequency' => $website->backup_frequency,
+                'keep' => $website->backup_keep,
+                'target' => $website->backup_target,
+                'mail' => (bool) $website->backup_mail,
+                'database' => (bool) $website->backup_database,
+            ],
+            'phpSettings' => $website->php_settings ?? [],
+            'hasWordPress' => app(WordPressToolkit::class)->installed($website),
             'ssl' => $certificate === null ? null : [
                 'status' => $certificate->status,
                 'issuer' => $certificate->issuer,
@@ -119,7 +153,15 @@ class WebsiteToolsController extends Controller
                     'command' => $job->command,
                     'enabled' => $job->enabled,
                     'lastRunAt' => $job->last_run_at?->format('M j, Y H:i'),
+                    'runs' => $this->cronJobs->history($job, 5),
                 ])->values(),
+            'traffic' => $this->traffic->forWebsite($website),
+            'preview' => [
+                'url' => $this->preview->url($website),
+                'supported' => $this->preview->supports($website),
+                'host' => $this->preview->host(),
+            ],
+            'uptime' => $this->uptime->summary($website),
             'usage' => $this->usage->history($website->user ?? $this->currentUser($request)),
             'hostTasks' => HostTask::query()
                 ->where('website_id', $website->id)
@@ -136,6 +178,50 @@ class WebsiteToolsController extends Controller
                 ])->values(),
             'canApplyToHost' => (bool) config('panel.installer.apply_to_host'),
         ]);
+    }
+
+    /**
+     * Turn the preview address on or off. The link works before the DNS of the
+     * site points at this server.
+     */
+    public function previewToggle(Request $request, Website $website): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+        $actor = $this->currentUser($request);
+        $on = $request->boolean('enabled', true);
+
+        try {
+            if ($on) {
+                $task = $this->preview->enable($website, $actor);
+                $this->log($request, 'website.preview_on', 'A preview link was made for '.$website->domain.'.', $website);
+
+                return back()->with('success', 'Preview link ready as host task #'.$task->id.'. Open it once the host runs the task.');
+            }
+
+            $task = $this->preview->disable($website, $actor);
+            $this->log($request, 'website.preview_off', 'The preview link of '.$website->domain.' was removed.', $website);
+
+            return back()->with('success', $task === null ? 'This site had no preview link.' : 'Preview link removed as host task #'.$task->id.'.');
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
+        }
+    }
+
+    /**
+     * Check one site now, so the owner does not wait for the next run.
+     */
+    public function checkUptime(Request $request, Website $website): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $check = $this->uptime->check($website);
+
+        return back()->with(
+            $check->ok ? 'success' : 'error',
+            $check->ok
+                ? $website->domain.' answered in '.$check->response_ms.' ms.'
+                : $website->domain.' did not answer: '.($check->error ?? 'no answer').'.',
+        );
     }
 
     public function storeRecord(Request $request, Website $website): RedirectResponse
@@ -222,6 +308,90 @@ class WebsiteToolsController extends Controller
         $this->log($request, 'ssl.requested', 'A certificate was requested for '.$website->domain.'.', $website);
 
         return back()->with('success', 'Certificate request for '.$website->domain.' is '.$certificate->status.'. The certbot task is queued for the host.');
+    }
+
+    public function updateBackups(Request $request, Website $website): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $data = $request->validate([
+            'backup_frequency' => ['required', Rule::in(['off', 'daily', 'weekly'])],
+            'backup_keep' => ['required', 'integer', 'between:1,100'],
+            'backup_target' => ['nullable', 'string', 'max:255'],
+            'backup_mail' => ['boolean'],
+            'backup_database' => ['boolean'],
+        ]);
+
+        $website->update([
+            'backup_frequency' => (string) $data['backup_frequency'],
+            'backup_keep' => (int) $data['backup_keep'],
+            'backup_target' => filled($data['backup_target'] ?? null) ? (string) $data['backup_target'] : null,
+            'backup_mail' => $request->boolean('backup_mail'),
+            'backup_database' => $request->boolean('backup_database'),
+        ]);
+
+        $this->log($request, 'backup.schedule', 'The backup schedule of '.$website->domain.' was set to '.$data['backup_frequency'].'.', $website);
+
+        return back()->with('success', 'Backup schedule saved. php artisan panel:backups runs it.');
+    }
+
+    public function updatePhpSettings(Request $request, Website $website, PhpSiteSettings $settings): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $data = $request->validate([
+            'php_settings' => ['array'],
+            'php_settings.*' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        try {
+            $path = $settings->save($website, (array) ($data['php_settings'] ?? []));
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
+        }
+
+        $this->log($request, 'php.settings', 'The PHP settings of '.$website->domain.' were saved.', $website);
+
+        return back()->with('success', 'PHP settings written to '.$path.'.');
+    }
+
+    public function importZone(Request $request, Website $website): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $data = $request->validate(['zone' => ['required', 'string', 'max:20000']]);
+        $zone = $this->dns->ensure($website);
+        $count = $this->dns->import($zone, (string) $data['zone']);
+
+        $this->log($request, 'dns.imported', $count.' record(s) were imported into '.$website->domain.'.', $website);
+
+        return back()->with($count > 0 ? 'success' : 'error', $count.' record(s) imported. Publish the zone to write it on the host.');
+    }
+
+    public function enableDnssec(Request $request, Website $website): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $task = $this->dns->sign($this->dns->ensure($website));
+        $this->log($request, 'dns.dnssec', 'DNSSEC signing was queued for '.$website->domain.'.', $website);
+
+        return back()->with('success', 'DNSSEC signing queued as host task #'.$task->id.'.');
+    }
+
+    public function wordpress(Request $request, Website $website, WordPressToolkit $toolkit): RedirectResponse
+    {
+        $this->authorizeWebsite($request, $website);
+
+        $data = $request->validate(['action' => ['required', Rule::in(['core', 'plugins'])]]);
+        $actor = $this->currentUser($request);
+
+        $task = $data['action'] === 'core'
+            ? $toolkit->updateCore($website, $actor)
+            : $toolkit->updatePlugins($website, $actor);
+
+        $this->log($request, 'wordpress.update', 'A WordPress update was queued for '.$website->domain.'.', $website);
+
+        return back()->with('success', 'WordPress update queued as host task #'.$task->id.'.');
     }
 
     public function syncCertificate(Request $request, Website $website, CertificateInspector $inspector): RedirectResponse

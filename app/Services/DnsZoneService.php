@@ -75,13 +75,58 @@ class DnsZoneService
     public function createDefaults(DnsZone $zone): void
     {
         $ip = $this->serverIp();
+        $ttl = $this->ttl($zone);
+        $template = $zone->website?->user?->plan?->dnsTemplate() ?? [];
 
-        $this->record($zone, ['name' => '@', 'type' => 'A', 'content' => $ip, 'ttl' => 3600]);
-        $this->record($zone, ['name' => 'www', 'type' => 'CNAME', 'content' => $zone->domain, 'ttl' => 3600]);
-        $this->record($zone, ['name' => 'mail', 'type' => 'A', 'content' => $ip, 'ttl' => 3600]);
-        $this->record($zone, ['name' => '@', 'type' => 'MX', 'content' => 'mail.'.$zone->domain, 'ttl' => 3600, 'priority' => 10]);
-        $this->record($zone, ['name' => '@', 'type' => 'TXT', 'content' => 'v=spf1 a mx ~all', 'ttl' => 3600]);
-        $this->record($zone, ['name' => '_dmarc', 'type' => 'TXT', 'content' => 'v=DMARC1; p=none', 'ttl' => 3600]);
+        if ($template !== []) {
+            foreach ($template as $row) {
+                if (! filled($row['type'] ?? null)) {
+                    continue;
+                }
+
+                $this->record($zone, [
+                    'name' => $this->tokenise((string) ($row['name'] ?? '@'), $zone, $ip),
+                    'type' => (string) $row['type'],
+                    'content' => $this->tokenise((string) ($row['content'] ?? ''), $zone, $ip),
+                    'ttl' => (int) ($row['ttl'] ?? $ttl),
+                    'priority' => $row['priority'] ?? null,
+                ]);
+            }
+
+            return;
+        }
+
+        $this->record($zone, ['name' => '@', 'type' => 'A', 'content' => $ip, 'ttl' => $ttl]);
+        $this->record($zone, ['name' => 'www', 'type' => 'CNAME', 'content' => $zone->domain, 'ttl' => $ttl]);
+        $this->record($zone, ['name' => 'mail', 'type' => 'A', 'content' => $ip, 'ttl' => $ttl]);
+        $this->record($zone, ['name' => '@', 'type' => 'MX', 'content' => 'mail.'.$zone->domain, 'ttl' => $ttl, 'priority' => 10]);
+        $this->record($zone, ['name' => '@', 'type' => 'TXT', 'content' => 'v=spf1 a mx ~all', 'ttl' => $ttl]);
+        $this->record($zone, ['name' => '_dmarc', 'type' => 'TXT', 'content' => 'v=DMARC1; p=none', 'ttl' => $ttl]);
+    }
+
+    /**
+     * A plan template may use {{domain}} and {{ip}} in place of the real values.
+     */
+    private function tokenise(string $value, DnsZone $zone, string $ip): string
+    {
+        return str_replace(['{{domain}}', '{{ip}}'], [$zone->domain, $ip], $value);
+    }
+
+    /**
+     * The default time to live of the zone, between one minute and one day.
+     */
+    public function setTtl(DnsZone $zone, int $seconds): DnsZone
+    {
+        $zone->forceFill(['ttl' => max(60, min(86400, $seconds))])->save();
+
+        return $zone;
+    }
+
+    public function ttl(DnsZone $zone): int
+    {
+        $ttl = (int) ($zone->ttl ?? 0);
+
+        return $ttl >= 60 ? min(86400, $ttl) : (int) config('panel.dns.ttl', 3600);
     }
 
     /**
@@ -102,16 +147,18 @@ class DnsZoneService
     {
         $zone->loadMissing('records');
 
+        $ttl = $this->ttl($zone);
+
         $lines = [
             '; Zone file for '.$zone->domain,
             '; Written by FreeNetly. Change it in the panel, not on disk.',
-            '$TTL 3600',
+            '$TTL '.$ttl,
             '@ IN SOA '.$zone->nameserver1.'. hostmaster.'.$zone->domain.'. (',
             '    '.now()->format('Ymd').'01 ; serial',
             '    7200 ; refresh',
             '    3600 ; retry',
             '    1209600 ; expire',
-            '    3600 ) ; minimum',
+            '    '.$ttl.' ) ; minimum',
             '@ IN NS '.$zone->nameserver1.'.',
             '@ IN NS '.$zone->nameserver2.'.',
         ];
@@ -170,11 +217,24 @@ class DnsZoneService
     }
 
     /**
+     * One task for any extra zone work, such as DNSSEC or a secondary server.
+     *
+     * @param  array<int, string>  $commands
+     */
+    public function queueCommands(DnsZone $zone, string $label, array $commands): HostTask
+    {
+        return $this->tasks->queue($zone->website?->user, 'dns', $label, $commands, $zone->website);
+    }
+
+    /**
      * The zone block, with the secondary servers when they are set.
      */
     public function namedConf(DnsZone $zone): string
     {
-        $secondaries = array_values((array) config('panel.dns.secondaries', []));
+        $secondaries = array_values(array_unique(array_merge(
+            (array) config('panel.dns.secondaries', []),
+            $zone->secondary_ips ?? [],
+        )));
         $lines = [
             'zone "'.$zone->domain.'" {',
             '    type master;',

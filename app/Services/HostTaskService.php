@@ -32,20 +32,28 @@ class HostTaskService
         string $label,
         array|string $command,
         ?Website $website = null,
+        ?Server $server = null,
     ): HostTask {
         return HostTask::create([
             'user_id' => $actor?->id,
             'website_id' => $website?->id,
-            'server_id' => $this->serverIdFor($actor, $website),
+            'server_id' => $server?->id ?? $this->serverIdFor($actor, $website),
             'kind' => $kind,
             'label' => $label,
-            'command' => is_array($command) ? $this->runner->describe($command) : $command,
+            // One shell line, so the runner runs the steps in order.
+            'command' => is_array($command) ? implode(' && ', $command) : $command,
             'status' => 'pending',
         ]);
     }
 
     public function run(HostTask $task): HostTask
     {
+        $max = (int) config('panel.host.max_attempts', 5);
+
+        if ($task->attempts >= $max) {
+            return $this->recordFailure($task, 'The task reached its limit of '.$max.' tries. Retry it to run again.');
+        }
+
         if (! config('panel.installer.apply_to_host')) {
             return $this->fail($task, 'Host apply is turned off. Set PANEL_APPLY_TO_HOST=true to run it.');
         }
@@ -81,7 +89,64 @@ class HostTaskService
             }
         }
 
+        if ($result['exit'] === 0) {
+            app(HostResults::class)->ingest($task);
+        } else {
+            $this->notify($task);
+        }
+
         return $task->refresh();
+    }
+
+    /**
+     * Mark a task as failed, keep the reason, and tell the account holder once.
+     */
+    public function recordFailure(HostTask $task, string $reason): HostTask
+    {
+        $task->forceFill([
+            'status' => 'failed',
+            'output' => Str::limit($reason, 4000, ''),
+            'ran_at' => now(),
+        ])->save();
+
+        $this->notify($task);
+
+        return $task->refresh();
+    }
+
+    /**
+     * Put a failed task back in the queue and reset its try count.
+     */
+    public function retry(HostTask $task): HostTask
+    {
+        $task->forceFill([
+            'status' => 'pending',
+            'attempts' => 0,
+            'exit_code' => null,
+            'output' => null,
+            'notified_at' => null,
+        ])->save();
+
+        return $task->refresh();
+    }
+
+    /**
+     * One note per task, so a repeated failure does not fill the inbox.
+     */
+    private function notify(HostTask $task): void
+    {
+        $task->refresh();
+
+        if ($task->notified_at !== null) {
+            return;
+        }
+
+        $owner = $task->user ?? $task->website?->user;
+        $task->forceFill(['notified_at' => now()])->save();
+
+        if ($owner instanceof User) {
+            app(PanelMailer::class)->hostTaskFailed($owner, $task);
+        }
     }
 
     /**
@@ -100,6 +165,21 @@ class HostTaskService
     public function pending(?int $serverId = null): Collection
     {
         return $this->pendingQuery($serverId)->get();
+    }
+
+    /**
+     * Pending tasks that waited longer than the given hours. A task that waits
+     * is not done, and the customer must see that instead of "queued".
+     *
+     * @return Collection<int, HostTask>
+     */
+    public function stale(int $hours = 1): Collection
+    {
+        return HostTask::query()
+            ->where('status', 'pending')
+            ->where('created_at', '<=', now()->subHours(max(1, $hours)))
+            ->orderBy('id')
+            ->get();
     }
 
     public function hasPending(Website $website, string $kind): bool

@@ -23,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'hostname', 'ip', 'max_accounts', 'notes', 'is_default'])]
+#[Fillable(['name', 'hostname', 'ip', 'max_accounts', 'notes', 'is_default', 'roles', 'last_seen_at', 'capacity', 'worker_installed_at'])]
 class Server extends Model
 {
     /** @use HasFactory<ServerFactory> */
@@ -37,6 +37,10 @@ class Server extends Model
         return [
             'max_accounts' => 'integer',
             'is_default' => 'boolean',
+            'roles' => 'array',
+            'capacity' => 'array',
+            'last_seen_at' => 'datetime',
+            'worker_installed_at' => 'datetime',
         ];
     }
 
@@ -62,5 +66,13 @@ class Server extends Model
     public function isFull(): bool
     {
         return $this->max_accounts !== null && $this->used() >= $this->max_accounts;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function roleList(): array
+    {
+        return $this->roles ?? ['web', 'database', 'mail', 'dns'];
     }
 }

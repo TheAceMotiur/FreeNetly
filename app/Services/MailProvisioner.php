@@ -7,7 +7,7 @@ use App\Models\HostTask;
 use App\Models\MailAccount;
 use App\Models\MailDomain;
 use App\Models\User;
-use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Builds the Postfix virtual mailbox map and the Dovecot user file for one
@@ -18,7 +18,7 @@ class MailProvisioner
     public function __construct(private readonly HostTaskService $tasks) {}
 
     /**
-     * @return array{virtual: string, dovecot: string, sieve: array<string, string>, spam: array<int, string>}
+     * @return array{virtual: string, dovecot: string, sieve: array<string, string>, spam: array<int, string>, spam_score: float}
      */
     public function lines(User $owner): array
     {
@@ -33,7 +33,7 @@ class MailProvisioner
         $spam = [];
 
         foreach ($mailboxes as $mailbox) {
-            if ($mailbox->forward_to !== null && $mailbox->forward_to !== '') {
+            if ($mailbox->forwarder || ($mailbox->forward_to !== null && $mailbox->forward_to !== '')) {
                 $virtual[] = $mailbox->email.' '.$mailbox->forward_to;
 
                 continue;
@@ -41,19 +41,30 @@ class MailProvisioner
 
             $virtual[] = $mailbox->email.' '.$owner->username.'/'.$mailbox->email.'/Maildir/';
             $dovecot[] = sprintf(
-                '%s:{PLAIN}%s:5000:5000::/home/%s/mail/%s::userdb_mail=maildir:~/Maildir',
+                '%s:{PLAIN}%s:5000:5000::/home/%s/mail/%s::%s',
                 $mailbox->email,
                 $this->plainPassword($mailbox),
                 $owner->username,
                 $mailbox->email,
+                $this->dovecotExtras($mailbox),
             );
 
+            $requires = [];
+            $rules = [];
+
             if (filled($mailbox->autoresponder)) {
-                $sieve[$mailbox->email] = $this->autoresponder($mailbox);
+                $requires[] = 'vacation';
+                $rules[] = $this->autoresponder($mailbox);
             }
 
             if ($mailbox->spam_filter) {
+                $requires = array_merge($requires, ['fileinto', 'comparator-i;ascii-numeric', 'relational']);
+                $rules[] = $this->spamRule($mailbox);
                 $spam[] = $mailbox->email;
+            }
+
+            if ($rules !== []) {
+                $sieve[$mailbox->email] = 'require '.$this->sieveList($requires).";\n".implode("\n", $rules);
             }
         }
 
@@ -66,7 +77,40 @@ class MailProvisioner
             'dovecot' => $dovecot === [] ? '' : implode("\n", $dovecot)."\n",
             'sieve' => $sieve,
             'spam' => $spam,
+            'spam_score' => $this->requiredScore($mailboxes),
         ];
+    }
+
+    /**
+     * The quota rule makes Dovecot refuse mail above the mailbox quota, so the
+     * panel quota is the one the mail server enforces.
+     */
+    private function dovecotExtras(MailAccount $mailbox): string
+    {
+        $extras = 'userdb_mail=maildir:~/Maildir';
+        $quota = (int) $mailbox->quota_mb;
+
+        if ($quota > 0) {
+            $extras .= ' userdb_quota_rule=*:storage='.$quota.'M';
+        }
+
+        return $extras;
+    }
+
+    /**
+     * SpamAssassin reads one preference file per account. Take the strictest
+     * mailbox score, so a message that one mailbox would hold is marked for
+     * all of them; the panel then decides per mailbox.
+     *
+     * @param  Collection<int, MailAccount>  $mailboxes
+     */
+    private function requiredScore($mailboxes): float
+    {
+        $scores = $mailboxes
+            ->filter(fn (MailAccount $mailbox): bool => (bool) $mailbox->spam_filter)
+            ->map(fn (MailAccount $mailbox): int => max(1, min(20, (int) ($mailbox->spam_score ?: 5))));
+
+        return $scores->isEmpty() ? 5.0 : (float) $scores->min();
     }
 
     /**
@@ -91,7 +135,6 @@ class MailProvisioner
         $message = wordwrap((string) $mailbox->autoresponder, 72, "\r\n") ?: '';
 
         return implode("\n", [
-            'require ["vacation"];',
             'vacation',
             '  :subject '.$this->sieveString($subject),
             '  :days 1',
@@ -100,9 +143,34 @@ class MailProvisioner
         ]);
     }
 
+    /**
+     * A message that passes the score of this one mailbox moves to Junk. The
+     * header comes from SpamAssassin, so each mailbox keeps its own score.
+     */
+    private function spamRule(MailAccount $mailbox): string
+    {
+        $score = max(1, min(20, (int) ($mailbox->spam_score ?: 5)));
+
+        return implode("\n", [
+            'if header :value "ge" :comparator "i;ascii-numeric" "X-Spam-Score" "'.$score.'" {',
+            '  fileinto "Junk";',
+            '  stop;',
+            '}',
+            '',
+        ]);
+    }
+
+    /**
+     * @param  array<int, string>  $names
+     */
+    private function sieveList(array $names): string
+    {
+        return '['.implode(', ', array_map(static fn (string $name): string => '"'.$name.'"', array_values(array_unique($names)))).']';
+    }
+
     private function sieveString(string $value): string
     {
-        return '"'.str_replace(["\\", '"', "\r", "\n"], ['\\\\', '\\"', '', '\\n'], $value).'"';
+        return '"'.str_replace(['\\', '"', "\r", "\n"], ['\\\\', '\\"', '', '\\n'], $value).'"';
     }
 
     /**
@@ -141,7 +209,7 @@ class MailProvisioner
         if ($lines['spam'] !== []) {
             $spamPath = $directory.'/spam_user_prefs';
             file_put_contents($spamPath, implode("\n", [
-                'required_score 5.0',
+                'required_score '.number_format($lines['spam_score'], 1, '.', ''),
                 'rewrite_header Subject [SPAM]',
                 'add_header all Status _YESNO_, score=_SCORE_ required=_REQD_',
                 '',

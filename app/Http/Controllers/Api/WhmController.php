@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
+use App\Models\DnsZone;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\AccountLimits;
@@ -162,6 +163,89 @@ class WhmController extends Controller
         ])->values();
 
         return $this->ok('listpkgs', ['pkg' => $rows]);
+    }
+
+    public function modifyacct(Request $request): JsonResponse
+    {
+        try {
+            $account = $this->find($request, (string) $request->input('user'));
+
+            $attributes = [];
+
+            if ($request->filled('diskquota')) {
+                $attributes['max_disk_mb'] = max(0, (int) $request->input('diskquota'));
+            }
+
+            if ($request->filled('bwlimit')) {
+                $attributes['max_bandwidth_mb'] = max(0, (int) $request->input('bwlimit'));
+            }
+
+            if ($request->filled('maxpop')) {
+                $attributes['max_mailboxes'] = max(0, (int) $request->input('maxpop'));
+            }
+
+            if ($request->filled('maxsql')) {
+                $attributes['max_databases'] = max(0, (int) $request->input('maxsql'));
+            }
+
+            if ($request->filled('maxftp')) {
+                $attributes['max_ftp_accounts'] = max(0, (int) $request->input('maxftp'));
+            }
+
+            if ($attributes !== []) {
+                $account->forceFill($attributes)->save();
+            }
+
+            if ($request->filled('pkg')) {
+                $this->accounts->update($this->actor($request), $account, ['plan' => (string) $request->input('pkg')]);
+            }
+        } catch (ValidationException $exception) {
+            return $this->fail('modifyacct', $this->firstError($exception));
+        }
+
+        return $this->ok('modifyacct', ['user' => $account->username], 'Account modified');
+    }
+
+    public function editquota(Request $request): JsonResponse
+    {
+        try {
+            $account = $this->find($request, (string) $request->input('user'));
+            $account->forceFill(['max_disk_mb' => max(0, (int) $request->input('quota', 0))])->save();
+        } catch (ValidationException $exception) {
+            return $this->fail('editquota', $this->firstError($exception));
+        }
+
+        return $this->ok('editquota', ['user' => $account->username], 'Quota changed');
+    }
+
+    public function listzones(Request $request): JsonResponse
+    {
+        $sites = $this->accounts->manageable($this->actor($request))->where('role', 'user')->pluck('id');
+
+        $rows = DnsZone::query()
+            ->whereHas('website', fn ($query) => $query->whereIn('user_id', $sites))
+            ->with('records')
+            ->get()
+            ->map(fn (DnsZone $zone): array => [
+                'domain' => $zone->domain,
+                'zonefile' => $zone->domain.'.zone',
+                'records' => $zone->records->count(),
+            ])->values();
+
+        return $this->ok('listzones', ['zones' => $rows]);
+    }
+
+    public function myprivs(Request $request): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $token = $request->attributes->get('api_token');
+
+        return $this->ok('myprivs', [
+            'user' => $actor->username ?? $actor->email,
+            'role' => $actor->role->value,
+            'abilities' => $token instanceof ApiToken ? $token->abilities : [],
+            'can_create_accounts' => $actor->canCreateClients(),
+        ]);
     }
 
     public function accountsummary(Request $request): JsonResponse

@@ -3,10 +3,13 @@
 namespace App\Http\Middleware;
 
 use App\Enums\UserRole;
+use App\Models\Alert;
+use App\Models\HostTask;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\StackManager;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -57,12 +60,38 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn (): ?string => $request->session()->get('success'),
                 'error' => fn (): ?string => $request->session()->get('error'),
+                'info' => fn (): ?string => $request->session()->get('info'),
                 'secret' => fn (): ?string => $request->session()->get('secret'),
+                'dryRun' => fn (): array => (array) $request->session()->get('dryRun', []),
             ],
+            'alertCount' => fn (): int => $request->user() instanceof User
+                ? Alert::query()
+                    ->where('user_id', $request->user()->id)
+                    ->whereNull('read_at')
+                    ->count()
+                : 0,
             'panel' => [
                 'version' => config('panel.version'),
                 'host' => gethostname() ?: 'localhost',
             ],
+            'hostApply' => function () use ($request): array {
+                $last = HostTask::query()->max('ran_at');
+                $user = $request->user();
+                $pending = HostTask::query()->where('status', 'pending');
+
+                if ($user instanceof User && ! $user->isAdmin()) {
+                    $pending->where(fn ($query) => $query
+                        ->where('user_id', $user->id)
+                        ->orWhereHas('website', fn ($site) => $site->where('user_id', $user->id)));
+                }
+
+                return [
+                    'enabled' => (bool) config('panel.installer.apply_to_host'),
+                    'lastRunAt' => is_string($last) ? Carbon::parse($last)->diffForHumans() : null,
+                    'stale' => ! is_string($last) || Carbon::parse($last)->lt(now()->subDay()),
+                    'pending' => $pending->count(),
+                ];
+            },
             'stack' => fn (): array => app(StackManager::class)->payload(),
             'branding' => fn (): array => $this->brandingFor($request),
             'domains' => function () use ($request): array {

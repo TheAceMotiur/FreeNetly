@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Reseller;
 
 use App\Models\User;
+use App\Services\SecurityGuard;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -45,6 +46,17 @@ class ClientRequest extends FormRequest
                 'string',
                 'min:8',
                 'max:120',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! is_string($value) || $value === '') {
+                        return;
+                    }
+
+                    $error = app(SecurityGuard::class)->passwordError($value);
+
+                    if ($error !== null) {
+                        $fail($error);
+                    }
+                },
             ],
             'plan_id' => ['nullable', 'integer', 'exists:plans,id'],
             'suspended' => ['boolean'],

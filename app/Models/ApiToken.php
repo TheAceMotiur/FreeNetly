@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['user_id', 'name', 'token', 'abilities', 'allowed_ips', 'last_used_at', 'expires_at'])]
+#[Fillable(['user_id', 'name', 'token', 'abilities', 'scopes', 'allowed_ips', 'last_used_at', 'expires_at', 'sandbox'])]
 class ApiToken extends Model
 {
     public const READ_ACCOUNTS = 'accounts:read';
@@ -47,9 +47,11 @@ class ApiToken extends Model
     {
         return [
             'abilities' => 'array',
+            'scopes' => 'array',
             'allowed_ips' => 'array',
             'last_used_at' => 'datetime',
             'expires_at' => 'datetime',
+            'sandbox' => 'boolean',
         ];
     }
 
@@ -64,9 +66,10 @@ class ApiToken extends Model
     /**
      * @param  array<int, string>  $abilities
      * @param  array<int, string>  $allowedIps
+     * @param  array<int, string>  $scopes
      * @return array{token: self, plain: string}
      */
-    public static function issue(User $user, string $name, array $abilities, ?CarbonInterface $expiresAt = null, array $allowedIps = []): array
+    public static function issue(User $user, string $name, array $abilities, ?CarbonInterface $expiresAt = null, array $allowedIps = [], bool $sandbox = false, array $scopes = []): array
     {
         $plain = Str::random(48);
 
@@ -75,8 +78,10 @@ class ApiToken extends Model
             'name' => $name,
             'token' => hash('sha256', $plain),
             'abilities' => array_values(array_unique($abilities)),
+            'scopes' => $scopes === [] ? null : array_values(array_unique($scopes)),
             'allowed_ips' => $allowedIps === [] ? null : array_values($allowedIps),
             'expires_at' => $expiresAt,
+            'sandbox' => $sandbox,
         ]);
 
         return ['token' => $token, 'plain' => $plain];
@@ -147,6 +152,29 @@ class ApiToken extends Model
         $mask = $bits === 0 ? 0 : (0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF;
 
         return (ip2long($ip) & $mask) === (ip2long($subnet) & $mask);
+    }
+
+    /**
+     * Scopes narrow what a token may touch, on top of its abilities. An empty
+     * list means the abilities alone decide.
+     *
+     * @param  array<int, string>  $scopes
+     */
+    public function hasScope(array $scopes): bool
+    {
+        $own = $this->scopes ?? [];
+
+        if ($own === []) {
+            return true;
+        }
+
+        foreach ($scopes as $scope) {
+            if (in_array('*', $own, true) || in_array($scope, $own, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function abilityLabels(): string

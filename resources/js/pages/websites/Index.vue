@@ -57,6 +57,48 @@ const activeCount = computed(
     () => props.websites.filter((site) => site.status === 'active').length,
 );
 
+const selected = ref<number[]>([]);
+
+const allSelected = computed(
+    () =>
+        filtered.value.length > 0 &&
+        filtered.value.every((site) => selected.value.includes(site.id)),
+);
+
+const bulkLabels: Record<string, string> = {
+    publish: 'Publish the DNS zone of',
+    ssl: 'Renew the certificate of',
+    backup: 'Back up',
+    suspend: 'Suspend',
+    activate: 'Activate',
+};
+
+function toggleAll(): void {
+    selected.value = allSelected.value ? [] : filtered.value.map((site) => site.id);
+}
+
+function toggleOne(id: number): void {
+    selected.value = selected.value.includes(id)
+        ? selected.value.filter((value) => value !== id)
+        : [...selected.value, id];
+}
+
+function bulk(action: string): void {
+    if (selected.value.length === 0) {
+        return;
+    }
+
+    if (!window.confirm(`${bulkLabels[action]} ${selected.value.length} site(s)?`)) {
+        return;
+    }
+
+    router.post(
+        '/websites/bulk',
+        { action, ids: selected.value },
+        { preserveScroll: true, onSuccess: () => (selected.value = []) },
+    );
+}
+
 function openCreate(): void {
     editing.value = null;
     modalOpen.value = true;
@@ -140,6 +182,47 @@ onMounted(() => {
                     class="w-full rounded-lg border border-slate-200 bg-slate-50/60 py-1.5 pr-3 pl-8 text-[12.5px] text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white"
                 />
             </div>
+
+            <div v-if="selected.length > 0" class="flex flex-wrap items-center gap-1.5 sm:mr-auto">
+                <span class="mr-1 text-[12px] font-medium text-slate-600">
+                    {{ selected.length }} selected
+                </span>
+                <button
+                    type="button"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+                    @click="bulk('publish')"
+                >
+                    Publish zone
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+                    @click="bulk('ssl')"
+                >
+                    Renew SSL
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+                    @click="bulk('backup')"
+                >
+                    Back up
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+                    @click="bulk('suspend')"
+                >
+                    Suspend
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+                    @click="bulk('activate')"
+                >
+                    Activate
+                </button>
+            </div>
         </div>
 
         <section
@@ -151,6 +234,15 @@ onMounted(() => {
                         class="border-b border-slate-200 bg-slate-50/80 text-[11px] tracking-wide text-slate-500 uppercase"
                     >
                         <tr>
+                            <th class="px-3 py-3">
+                                <input
+                                    type="checkbox"
+                                    class="h-3.5 w-3.5 rounded border-slate-300"
+                                    :checked="allSelected"
+                                    aria-label="Select all sites"
+                                    @change="toggleAll"
+                                />
+                            </th>
                             <th class="px-5 py-3 font-medium">Domain</th>
                             <th v-if="canAssign" class="hidden px-3 py-3 font-medium md:table-cell">
                                 Account
@@ -177,6 +269,15 @@ onMounted(() => {
                             :key="site.id"
                             class="transition hover:bg-slate-50/70"
                         >
+                            <td class="px-3 py-3">
+                                <input
+                                    type="checkbox"
+                                    class="h-3.5 w-3.5 rounded border-slate-300"
+                                    :checked="selected.includes(site.id)"
+                                    :aria-label="`Select ${site.domain}`"
+                                    @change="toggleOne(site.id)"
+                                />
+                            </td>
                             <td class="px-5 py-3">
                                 <Link
                                     :href="showWebsite(site.id).url"

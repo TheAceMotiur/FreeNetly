@@ -105,6 +105,7 @@ final class AccountService
 
         $plan = $this->resolvePlan($actor, $data['plan_id'] ?? $data['plan'] ?? null);
         $this->ensurePlanAllowed($actor, $plan);
+        $this->ensureResellerRoom($actor, $plan);
 
         $limits = $this->limitsFrom($data['limits'] ?? []);
         $this->ensureLimitsAllowed($actor, $limits);
@@ -182,6 +183,7 @@ final class AccountService
         if (array_key_exists('plan_id', $data) || array_key_exists('plan', $data)) {
             $plan = $this->resolvePlan($actor, $data['plan_id'] ?? $data['plan'] ?? null);
             $this->ensurePlanAllowed($actor, $plan);
+            $this->ensureResellerRoom($actor, $plan, $target);
             $attributes['plan_id'] = $plan?->id;
         }
 
@@ -352,33 +354,33 @@ final class AccountService
             ->orderBy('name')
             ->get()
             ->map(function (Plan $plan) use ($actor): array {
-            $assignable = true;
+                $assignable = true;
 
-            if (! $actor->isAdmin()) {
-                foreach (AccountLimits::KEYS as $key) {
-                    $limit = $plan->limitFor($key);
+                if (! $actor->isAdmin()) {
+                    foreach (AccountLimits::KEYS as $key) {
+                        $limit = $plan->limitFor($key);
 
-                    if ($limit !== null && $limit > $this->limits->limit($actor, $key)) {
-                        $assignable = false;
+                        if ($limit !== null && $limit > $this->limits->limit($actor, $key)) {
+                            $assignable = false;
+                        }
                     }
                 }
-            }
 
-            return [
-                'id' => $plan->id,
-                'name' => $plan->name,
-                'limits' => [
-                    'websites' => $plan->max_websites,
-                    'databases' => $plan->max_databases,
-                    'mailboxes' => $plan->max_mailboxes,
-                    'ftp_accounts' => $plan->max_ftp_accounts,
-                    'disk_mb' => $plan->max_disk_mb,
-                    'bandwidth_mb' => $plan->max_bandwidth_mb,
-                    'inodes' => $plan->max_inodes,
-                ],
-                'assignable' => $assignable,
-            ];
-        })->all();
+                return [
+                    'id' => $plan->id,
+                    'name' => $plan->name,
+                    'limits' => [
+                        'websites' => $plan->max_websites,
+                        'databases' => $plan->max_databases,
+                        'mailboxes' => $plan->max_mailboxes,
+                        'ftp_accounts' => $plan->max_ftp_accounts,
+                        'disk_mb' => $plan->max_disk_mb,
+                        'bandwidth_mb' => $plan->max_bandwidth_mb,
+                        'inodes' => $plan->max_inodes,
+                    ],
+                    'assignable' => $assignable,
+                ];
+            })->all();
     }
 
     /**
@@ -480,6 +482,38 @@ final class AccountService
             if ($planLimit !== null && $planLimit > $ownLimit) {
                 throw ValidationException::withMessages([
                     'plan_id' => 'The plan '.$plan->name.' gives more '.$key.' than this reseller has ('.$ownLimit.').',
+                ]);
+            }
+        }
+    }
+
+    /**
+     * The sum of all client plans may not pass what the reseller owns, so one
+     * reseller cannot sell more disk or mail than the server gave it.
+     */
+    private function ensureResellerRoom(User $actor, ?Plan $plan, ?User $target = null): void
+    {
+        if (! $actor->isReseller() || $plan === null) {
+            return;
+        }
+
+        $clients = $actor->clients()
+            ->when($target !== null, fn (Builder $query) => $query->whereKeyNot($target->getKey()))
+            ->get();
+
+        foreach (AccountLimits::KEYS as $key) {
+            $own = $this->limits->limit($actor, $key);
+            $adding = $plan->limitFor($key);
+
+            if ($own <= 0 || $adding === null) {
+                continue;
+            }
+
+            $sold = (int) $clients->sum(fn (User $client): int => $this->limits->limit($client, $key));
+
+            if ($sold + $adding > $own) {
+                throw ValidationException::withMessages([
+                    'plan_id' => 'This plan would sell '.($sold + $adding).' '.$key.' in total, but you have '.$own.'. Choose a smaller plan or free some room first.',
                 ]);
             }
         }

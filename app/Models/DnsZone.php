@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['website_id', 'domain', 'nameserver1', 'nameserver2', 'dnssec'])]
+#[Fillable(['website_id', 'domain', 'nameserver1', 'nameserver2', 'dnssec', 'axfr_allow', 'template', 'signed_at', 'dkim_selector', 'secondary_ips', 'dnssec_ds', 'ttl'])]
 class DnsZone extends Model
 {
     /**
@@ -27,6 +27,11 @@ class DnsZone extends Model
     {
         return [
             'dnssec' => 'boolean',
+            'axfr_allow' => 'array',
+            'secondary_ips' => 'array',
+            'dnssec_ds' => 'array',
+            'signed_at' => 'datetime',
+            'ttl' => 'integer',
         ];
     }
 

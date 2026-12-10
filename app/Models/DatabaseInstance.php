@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -36,6 +37,8 @@ use Illuminate\Support\Carbon;
     'size_mb',
     'remote_host',
     'privileges',
+    'dump_path',
+    'dump_at',
     'status',
 ])]
 #[Hidden(['password'])]
@@ -53,6 +56,22 @@ class DatabaseInstance extends Model
             'status' => ResourceStatus::class,
             'password' => 'encrypted',
             'size_mb' => 'integer',
+            'dump_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return HasMany<DatabaseUser, covariant $this>
+     */
+    public function users(): HasMany
+    {
+        return $this->hasMany(DatabaseUser::class, 'database_id');
+    }
+
+    public function sizeLabel(): string
+    {
+        return $this->size_mb >= 1024
+            ? number_format($this->size_mb / 1024, 1).' GB'
+            : $this->size_mb.' MB';
     }
 }

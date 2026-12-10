@@ -38,7 +38,7 @@ it('lets a reseller create a client under itself', function () {
         ->post('/reseller/clients', [
             'name' => 'New Client',
             'email' => 'client@example.com',
-            'password' => 'client-pass-1',
+            'password' => 'Client-pass-1',
             'plan_id' => $plan->id,
         ])
         ->assertRedirect('/reseller/clients');
@@ -59,7 +59,7 @@ it('stops a reseller at its client quota', function () {
         ->post('/reseller/clients', [
             'name' => 'Second',
             'email' => 'second@example.com',
-            'password' => 'second-pass-1',
+            'password' => 'Second-pass-1',
         ])
         ->assertSessionHasErrors('account');
 
@@ -75,7 +75,7 @@ it('does not let a reseller give a client a bigger plan', function () {
         ->post('/reseller/clients', [
             'name' => 'Too Big',
             'email' => 'big@example.com',
-            'password' => 'big-pass-123',
+            'password' => 'Big-pass-123',
             'plan_id' => $big->id,
         ])
         ->assertSessionHasErrors('plan_id');
@@ -145,7 +145,7 @@ it('creates, suspends, unsuspends and terminates a client over the rest api', fu
             'name' => 'Api Client',
             'username' => 'apiclient',
             'email' => 'api-client@example.com',
-            'password' => 'api-client-pass-1',
+            'password' => 'Api-client-pass-1',
             'domain' => 'api-client.example.com',
         ])
         ->assertCreated()
@@ -167,7 +167,7 @@ it('creates, suspends, unsuspends and terminates a client over the rest api', fu
     expect($client->fresh()->isSuspended())->toBeFalse();
 
     $this->withHeader('Authorization', 'Bearer '.$token)
-        ->postJson('/api/v1/accounts/'.$client->id.'/password', ['password' => 'changed-pass-123'])
+        ->postJson('/api/v1/accounts/'.$client->id.'/password', ['password' => 'Changed-pass-123'])
         ->assertOk();
 
     $this->withHeader('Authorization', 'Bearer '.$token)
@@ -188,7 +188,7 @@ it('answers the whm calls a whmcs server needs', function () {
             'username' => 'acctone',
             'domain' => 'acctone.example.com',
             'plan' => $plan->name,
-            'password' => 'acct-pass-123',
+            'password' => 'Acct-pass-123',
             'contactemail' => 'acctone@example.com',
         ]))
         ->assertOk()

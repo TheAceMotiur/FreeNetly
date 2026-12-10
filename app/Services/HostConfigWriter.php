@@ -51,7 +51,7 @@ final class HostConfigWriter
     /**
      * Save every file this install will touch, plus the links it will create.
      */
-    public function backup(int $installId, array $files): void
+    public function backup(int|string $installId, array $files): void
     {
         $directory = $this->backupPath($installId);
         $filesDirectory = $directory.'/files';
@@ -89,7 +89,7 @@ final class HostConfigWriter
         );
     }
 
-    public function hasBackup(int $installId): bool
+    public function hasBackup(int|string $installId): bool
     {
         return is_file($this->backupPath($installId).'/manifest.json');
     }
@@ -97,7 +97,7 @@ final class HostConfigWriter
     /**
      * Put the files and links back exactly as they were before the install.
      */
-    public function restore(int $installId): int
+    public function restore(int|string $installId): int
     {
         $manifestPath = $this->backupPath($installId).'/manifest.json';
 
@@ -134,7 +134,7 @@ final class HostConfigWriter
         return $restored;
     }
 
-    public function removeBackup(int $installId): void
+    public function removeBackup(int|string $installId): void
     {
         try {
             $this->deleteDirectory($this->backupPath($installId));
@@ -143,7 +143,15 @@ final class HostConfigWriter
         }
     }
 
-    private function backupPath(int $installId): string
+    /**
+     * The link the web server reads, or null when this file has no link.
+     */
+    public function linkPath(string $path): ?string
+    {
+        return $this->enabledPath($path);
+    }
+
+    private function backupPath(int|string $installId): string
     {
         return storage_path('app/'.self::BACKUP_DIRECTORY.'/'.$installId);
     }

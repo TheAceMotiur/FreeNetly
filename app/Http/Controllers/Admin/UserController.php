@@ -11,11 +11,12 @@ use App\Models\Plan;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\AccountLimits;
+use App\Services\Impersonation;
+use App\Services\TwoFactorService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
@@ -92,7 +93,7 @@ class UserController extends Controller
         ]);
     }
 
-    public function show(Request $request, User $user): Response
+    public function show(Request $request, User $user, TwoFactorService $twoFactor): Response
     {
         $user->load(['plan', 'parent']);
         $actor = $this->currentUser($request);
@@ -139,7 +140,39 @@ class UserController extends Controller
             'selfId' => $actor->id,
             'isSelf' => $actor->is($user),
             'isLastAdmin' => $this->isLastAdmin($user),
+            'twoFactor' => $twoFactor->enabled($user),
         ]);
+    }
+
+    /**
+     * Turn off two-factor sign-in for an account that lost its authenticator.
+     * The owner signs in with the password only until they set it up again.
+     */
+    public function resetTwoFactor(Request $request, User $user, TwoFactorService $twoFactor): RedirectResponse
+    {
+        $actor = $this->currentUser($request);
+
+        if (! $twoFactor->enabled($user)) {
+            return back()->with('info', $user->email.' does not use two-factor sign-in.');
+        }
+
+        $twoFactor->disable($user);
+        $closed = $this->clearSessions($user);
+
+        ActivityLog::record(
+            'user.two-factor-reset',
+            $actor->email.' turned off two-factor sign-in for '.$user->email.'.',
+            $user,
+            ['sessions' => $closed],
+            $actor->email,
+            $actor->id,
+        );
+
+        return back()->with(
+            'success',
+            'Two-factor sign-in is off for '.$user->email.'.'
+                .($closed > 0 ? ' '.$closed.' browser session(s) were ended.' : ' They can sign in with the password only.'),
+        );
     }
 
     /**
@@ -163,7 +196,7 @@ class UserController extends Controller
     /**
      * Let an administrator work in the account without knowing its password.
      */
-    public function impersonate(Request $request, User $user): RedirectResponse
+    public function impersonate(Request $request, User $user, Impersonation $impersonation): RedirectResponse
     {
         $actor = $this->currentUser($request);
 
@@ -171,18 +204,7 @@ class UserController extends Controller
             return back()->with('error', 'You are already signed in as this account.');
         }
 
-        ActivityLog::record(
-            'auth.impersonated',
-            $actor->email.' started working as '.$user->email.'.',
-            $user,
-            [],
-            $actor->email,
-            $actor->id,
-        );
-
-        $request->session()->put('impersonator_id', $actor->getKey());
-        Auth::guard('web')->login($user);
-        $request->session()->regenerate();
+        $impersonation->start($request, $actor, $user);
 
         return to_route('dashboard')->with('success', 'You are now signed in as '.$user->email.'.');
     }

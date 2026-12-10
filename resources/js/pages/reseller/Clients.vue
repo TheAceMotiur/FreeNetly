@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { router, useForm } from '@inertiajs/vue3';
+import { Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import FormField from '@/components/ui/FormField.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Modal from '@/components/ui/Modal.vue';
 import PanelSection from '@/components/ui/PanelSection.vue';
 import StatusBadge from '@/components/ui/StatusBadge.vue';
+import UsageMeter from '@/components/ui/UsageMeter.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
-import type { ClientQuota, ClientRow, LimitForm, PlanChoice } from '@/types/panel';
+import type { ClientQuota, ClientRow, LimitForm, PlanChoice, PoolRow } from '@/types/panel';
 
 const props = defineProps<{
     clients: ClientRow[];
     quota: ClientQuota;
+    pool: Record<string, PoolRow>;
     plans: PlanChoice[];
     defaults: {
         websites: number;
@@ -68,6 +70,24 @@ const quotaPercent = computed(() =>
 );
 
 const full = computed(() => props.quota.used >= props.quota.quota);
+
+const poolRows = computed(() =>
+    (['disk_mb', 'bandwidth_mb'] as const)
+        .map((key) => {
+            const row = props.pool[key];
+
+            if (!row) {
+                return null;
+            }
+
+            return {
+                label: key === 'disk_mb' ? 'Disk sold and used' : 'Traffic used',
+                value: `${row.used} / ${row.limit} MB · ${row.sold} MB sold`,
+                percent: row.percent,
+            };
+        })
+        .filter((row) => row !== null),
+);
 
 function openCreate(): void {
     editing.value = null;
@@ -229,6 +249,23 @@ function caps(client: ClientRow): string {
             </p>
         </div>
 
+        <div v-if="poolRows.length > 0" class="mb-4">
+            <PanelSection title="What you may sell" :badge="'your own disk and traffic'">
+                <div class="space-y-3.5">
+                    <UsageMeter
+                        v-for="row in poolRows"
+                        :key="row.label"
+                        :label="row.label"
+                        :value="row.value"
+                        :percent="row.percent"
+                    />
+                </div>
+                <p class="mt-3 text-[11px] text-slate-500">
+                    These bars count your clients too. A client plan that would pass the total is refused.
+                </p>
+            </PanelSection>
+        </div>
+
         <PanelSection title="Your clients" :badge="`${clients.length} total`">
             <div class="-mx-4 -my-4 overflow-x-auto">
                 <table class="w-full text-left text-[12.5px]">
@@ -246,7 +283,9 @@ function caps(client: ClientRow): string {
                         <tr v-for="client in clients" :key="client.id" class="hover:bg-[#f5f9fc]">
                             <td class="px-4 py-2.5">
                                 <p class="font-medium text-slate-800">
-                                    {{ client.username }}
+                                    <Link :href="`/reseller/clients/${client.id}`" class="hover:text-[#1b7fb8] hover:underline">
+                                        {{ client.username }}
+                                    </Link>
                                     <span class="text-[11px] font-normal text-slate-400">{{ client.name }}</span>
                                 </p>
                                 <p class="font-mono text-[11px] text-slate-500">{{ client.email }}</p>

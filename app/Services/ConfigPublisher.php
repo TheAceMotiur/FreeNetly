@@ -63,10 +63,8 @@ final class ConfigPublisher
      */
     public function hostFiles(): array
     {
-        $backend = (int) config('panel.stack.components.apache.port', 8080);
-
         $files = [
-            '/etc/apache2/conf-available/freenetly-ports.conf' => "# Written by the FreeNetly control panel.\n# Nginx owns 80 and 443; Apache answers on loopback only.\nListen 127.0.0.1:".$backend."\n",
+            '/etc/apache2/conf-available/freenetly-ports.conf' => $this->portsFile(),
         ];
 
         Website::query()->each(function (Website $website) use (&$files): void {
@@ -81,5 +79,35 @@ final class ConfigPublisher
         });
 
         return $files;
+    }
+
+    /**
+     * The host files for one site only, so a single site can be published
+     * without touching the others.
+     *
+     * @return array<string, string> target path => contents
+     */
+    public function siteFiles(Website $website): array
+    {
+        $name = $website->configFilename();
+
+        if ($website->engine === WebServerEngine::Hybrid) {
+            return [
+                '/etc/apache2/conf-available/freenetly-ports.conf' => $this->portsFile(),
+                '/etc/nginx/sites-available/'.$name => $this->generator->hybridFront($website),
+                '/etc/apache2/sites-available/'.$name => $this->generator->hybridBackend($website),
+            ];
+        }
+
+        return [
+            rtrim($website->engine->configDirectory(), '/').'/'.$name => $this->generator->generate($website),
+        ];
+    }
+
+    private function portsFile(): string
+    {
+        $backend = (int) config('panel.stack.components.apache.port', 8080);
+
+        return "# Written by the FreeNetly control panel.\n# Nginx owns 80 and 443; Apache answers on loopback only.\nListen 127.0.0.1:".$backend."\n";
     }
 }

@@ -22,6 +22,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $max_disk_mb
  * @property int|null $max_bandwidth_mb
  * @property int|null $max_inodes
+ * @property int $price_cents
+ * @property array<int, array<string, mixed>>|null $dns_template
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -35,6 +37,8 @@ use Illuminate\Support\Carbon;
     'max_disk_mb',
     'max_bandwidth_mb',
     'max_inodes',
+    'price_cents',
+    'dns_template',
     'is_reseller',
     'owner_id',
     'max_accounts',
@@ -70,6 +74,8 @@ class Plan extends Model
             'max_disk_mb' => 'integer',
             'max_bandwidth_mb' => 'integer',
             'max_inodes' => 'integer',
+            'price_cents' => 'integer',
+            'dns_template' => 'array',
             'is_reseller' => 'boolean',
             'owner_id' => 'integer',
             'max_accounts' => 'integer',
@@ -99,5 +105,17 @@ class Plan extends Model
     public function isResellerPlan(): bool
     {
         return (bool) $this->is_reseller;
+    }
+
+    /**
+     * The DNS records a new site of this plan starts with.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function dnsTemplate(): array
+    {
+        $rows = $this->dns_template;
+
+        return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
     }
 }

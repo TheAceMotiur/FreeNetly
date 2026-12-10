@@ -2,7 +2,11 @@
 
 namespace App\Services;
 
+use App\Jobs\SendPanelMail;
+use App\Models\HostTask;
+use App\Models\SslCertificate;
 use App\Models\User;
+use App\Models\Website;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
@@ -20,24 +24,54 @@ class PanelMailer
 {
     public function send(User $user, string $subject, string $body): bool
     {
+        return $this->sendTo($user->email, $subject, $body, $user);
+    }
+
+    /**
+     * Put one note on the queue, so a slow mail server does not hold the work
+     * that made the note. The worker tries it three times.
+     */
+    public function queue(User $user, string $subject, string $body): void
+    {
+        SendPanelMail::dispatch($user->email, $subject, $body, $user->id);
+    }
+
+    /**
+     * Send one note. A failed send is kept with its text, so the retry command
+     * can try it again. A broken mail server never blocks the action that
+     * made the note.
+     */
+    public function sendTo(string $to, string $subject, string $body, ?User $user = null, bool $recordFailure = true): bool
+    {
         if (! (bool) config('panel.notifications.mail', true)) {
             return false;
         }
 
         try {
-            Mail::raw($body, function (Message $message) use ($user, $subject): void {
-                $message->to($user->email)->subject($subject);
+            Mail::raw($body, function (Message $message) use ($to, $subject, $user): void {
+                $message->to($to)->subject($subject);
 
                 $from = (string) config('mail.from.address', '');
 
                 if ($from !== '') {
-                    $message->from($from, $this->fromName($user));
+                    $message->from($from, $user instanceof User
+                        ? $this->fromName($user)
+                        : (string) config('mail.from.name', config('app.name')));
                 }
             });
 
             return true;
         } catch (Throwable $exception) {
             report($exception);
+
+            if ($recordFailure) {
+                app(PanelEvents::class)->record('mail', 'failed', Str::limit($exception->getMessage(), 500, ''), [
+                    'to' => $to,
+                    'subject' => $subject,
+                    'body' => $body,
+                    'tries' => 0,
+                ]);
+            }
 
             return false;
         }
@@ -73,7 +107,7 @@ class PanelMailer
         ]));
     }
 
-    public function sslExpiry(User $user, \App\Models\Website $website, \App\Models\SslCertificate $certificate): bool
+    public function sslExpiry(User $user, Website $website, SslCertificate $certificate): bool
     {
         return $this->send($user, 'Certificate of '.$website->domain.' runs out', implode("\n", [
             'Hello '.$user->name.',',
@@ -82,6 +116,41 @@ class PanelMailer
             'The panel asks for a new certificate every day. This note stops if that works.',
             '',
             url('/websites/'.$website->id.'/tools'),
+        ]));
+    }
+
+    /**
+     * A host step of this account did not finish. The account holder can open
+     * the panel and read the reason; root can run it again.
+     */
+    public function hostTaskFailed(User $user, HostTask $task): bool
+    {
+        return $this->send($user, 'A server step did not finish', implode("\n", [
+            'Hello '.$user->name.',', '',
+            'This step did not finish: '.$task->label,
+            'Kind: '.$task->kind,
+            'Tries: '.$task->attempts,
+            '',
+            'The server said: '.Str::limit((string) $task->output, 600, '...'),
+            '',
+            'An administrator can run the step again from the panel.',
+            url('/account'),
+        ]));
+    }
+
+    /**
+     * A scheduled step failed and needs an administrator.
+     *
+     * @param  array<int, string>  $lines
+     */
+    public function scheduleFailed(User $admin, array $lines): bool
+    {
+        return $this->send($admin, 'A scheduled step failed', implode("\n", [
+            'Hello '.$admin->name.',', '',
+            'These scheduled steps did not finish:', '',
+            ...$lines,
+            '',
+            url('/admin/host-tasks'),
         ]));
     }
 

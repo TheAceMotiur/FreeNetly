@@ -44,6 +44,10 @@ class AuthenticateApiToken
             return $this->deny($request, 'This token does not have the '.$ability.' ability.', 403);
         }
 
+        if ($ability !== null && ! $token->hasScope([$ability])) {
+            return $this->deny($request, 'This token scope does not allow this call.', 403);
+        }
+
         if (! $token->permitsIp($request->ip())) {
             return $this->deny($request, 'This token does not allow this IP address.', 403);
         }

@@ -7,11 +7,14 @@ use App\Enums\ResourceStatus;
 use App\Http\Requests\DatabaseInstanceRequest;
 use App\Models\ActivityLog;
 use App\Models\DatabaseInstance;
+use App\Models\DatabaseUser;
 use App\Services\AccountLimits;
+use App\Services\DatabaseToolkit;
 use App\Services\StackManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,6 +23,7 @@ class DatabaseInstanceController extends Controller
     public function __construct(
         private readonly StackManager $stacks,
         private readonly AccountLimits $limits,
+        private readonly DatabaseToolkit $toolkit,
     ) {}
 
     public function index(Request $request): Response
@@ -40,6 +44,16 @@ class DatabaseInstanceController extends Controller
                 'username' => $database->username,
                 'charset' => $database->charset,
                 'sizeMb' => $database->size_mb,
+                'dumpAt' => $database->dump_at?->format('M j, Y H:i'),
+                'hasDump' => filled($database->dump_path),
+                'users' => $database->users->count(),
+                'userRows' => $database->users->map(fn ($row): array => [
+                    'id' => $row->id,
+                    'username' => $row->username,
+                    'host' => $row->host,
+                    'privileges' => $row->privileges ?? [],
+                ])->values(),
+                'phpmyadminUrl' => $this->toolkit->phpMyAdminUrl($database, $user),
                 'status' => $database->status->value,
                 'statusLabel' => $database->status->label(),
                 'createdAt' => $database->created_at?->format('M j, Y'),
@@ -115,6 +129,66 @@ class DatabaseInstanceController extends Controller
         );
 
         return to_route('databases.index')->with('success', 'Database '.$database->name.' was updated.');
+    }
+
+    public function dump(Request $request, DatabaseInstance $database): RedirectResponse
+    {
+        abort_unless($database->isVisibleTo($this->currentUser($request)), 403);
+        $task = $this->toolkit->dump($database, $this->currentUser($request));
+
+        return back()->with('success', 'Dump queued as host task #'.$task->id.'. The file lands in the panel storage.');
+    }
+
+    public function restore(Request $request, DatabaseInstance $database): RedirectResponse
+    {
+        abort_unless($database->isVisibleTo($this->currentUser($request)), 403);
+
+        try {
+            $task = $this->toolkit->restore($database, $this->currentUser($request));
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
+        }
+
+        return back()->with('success', 'Restore queued as host task #'.$task->id.'.');
+    }
+
+    public function storeUser(Request $request, DatabaseInstance $database): RedirectResponse
+    {
+        abort_unless($database->isVisibleTo($this->currentUser($request)), 403);
+
+        $data = $request->validate([
+            'username' => ['required', 'string', 'max:60'],
+            'host' => ['nullable', 'string', 'max:64'],
+            'privileges' => ['array'],
+            'privileges.*' => ['string', 'max:20'],
+            'password' => ['nullable', 'string', 'min:8', 'max:72'],
+        ]);
+
+        try {
+            $this->toolkit->addUser($database, $this->currentUser($request), $data);
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
+        }
+
+        return back()->with('success', 'Database user '.$data['username'].' added.');
+    }
+
+    public function destroyUser(Request $request, DatabaseInstance $database, DatabaseUser $databaseUser): RedirectResponse
+    {
+        abort_unless($database->isVisibleTo($this->currentUser($request)), 403);
+        abort_unless($databaseUser->database_id === $database->id, 404);
+
+        $this->toolkit->removeUser($databaseUser, $this->currentUser($request));
+
+        return back()->with('success', 'Database user removed.');
+    }
+
+    public function phpmyadmin(Request $request, DatabaseInstance $database): RedirectResponse
+    {
+        abort_unless($database->isVisibleTo($this->currentUser($request)), 403);
+        $handOff = $this->toolkit->handOff($database);
+
+        return redirect()->away($handOff['url']);
     }
 
     public function destroy(Request $request, DatabaseInstance $database): RedirectResponse

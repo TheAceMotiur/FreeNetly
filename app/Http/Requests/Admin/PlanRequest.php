@@ -33,6 +33,8 @@ class PlanRequest extends FormRequest
             'limits.disk_mb' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'limits.bandwidth_mb' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'limits.inodes' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'price_cents' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'dns_template' => ['nullable', 'string', 'max:4000'],
             'is_reseller' => ['nullable', 'boolean'],
             'max_accounts' => ['nullable', 'integer', 'min:0', 'max:100000'],
         ];

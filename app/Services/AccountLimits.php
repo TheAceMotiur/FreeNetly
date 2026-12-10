@@ -64,7 +64,7 @@ class AccountLimits
         return match ($key) {
             'websites' => $this->query($user, Website::class)->count(),
             'databases' => $this->query($user, DatabaseInstance::class)->count(),
-            'mailboxes' => $this->query($user, MailAccount::class)->count(),
+            'mailboxes' => $this->query($user, MailAccount::class)->where('forwarder', false)->count(),
             'ftp_accounts' => $this->query($user, FtpAccount::class)->count(),
             'disk_mb' => $this->disk->forUser($user),
             'bandwidth_mb' => $this->bandwidthThisMonth($user),

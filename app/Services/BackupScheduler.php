@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DatabaseInstance;
 use App\Models\Website;
 use App\Models\WebsiteBackup;
 use Illuminate\Validation\ValidationException;
@@ -50,6 +51,10 @@ class BackupScheduler
                 $this->copyRemote($site, $backup);
                 $copied++;
             }
+
+            if ($site->backup_mail || $site->backup_database) {
+                $this->copyParts($site, $backup);
+            }
         }
 
         return ['made' => $made, 'pruned' => $pruned, 'skipped' => $skipped, 'copied' => $copied];
@@ -87,6 +92,52 @@ class BackupScheduler
             'backup',
             'Copy backup '.$backup->filename.' of '.$site->domain.' to '.$site->backup_target,
             'rsync -a '.escapeshellarg($this->backups->path($backup)).' '.escapeshellarg((string) $site->backup_target),
+            $site,
+        );
+    }
+
+    /**
+     * Mail and database use the same rule as the files: the same schedule, the
+     * same keep count and the same remote target.
+     */
+    private function copyParts(Website $site, WebsiteBackup $backup): void
+    {
+        $stamp = pathinfo($backup->filename, PATHINFO_FILENAME);
+        $directory = $this->backups->directory($site);
+        $username = $site->user?->username ?: (string) $site->user_id;
+        $commands = [];
+
+        if ($site->backup_mail) {
+            $commands[] = 'tar -czf '.escapeshellarg($directory.'/mail-'.$stamp.'.tar.gz')
+                .' -C '.escapeshellarg('/var/mail/'.$username).' .';
+        }
+
+        if ($site->backup_database) {
+            foreach (DatabaseInstance::query()->where('user_id', $site->user_id)->get() as $database) {
+                $commands[] = 'mysqldump --single-transaction --routines --triggers -u '.escapeshellarg($database->username)
+                    .' -p'.escapeshellarg((string) $database->password).' '.escapeshellarg($database->name)
+                    .' | gzip > '.escapeshellarg($directory.'/db-'.$database->name.'-'.$stamp.'.sql.gz');
+            }
+        }
+
+        if ($commands === []) {
+            return;
+        }
+
+        if (filled($site->backup_target)) {
+            $commands[] = 'rsync -a '.escapeshellarg(rtrim($directory, '/').'/').' '.escapeshellarg((string) $site->backup_target);
+        }
+
+        $backup->forceFill(['manifest' => [
+            'mail' => (bool) $site->backup_mail,
+            'database' => (bool) $site->backup_database,
+        ]])->save();
+
+        $this->tasks->queue(
+            $site->user,
+            'backup',
+            'Mail and database part of the backup of '.$site->domain,
+            $commands,
             $site,
         );
     }

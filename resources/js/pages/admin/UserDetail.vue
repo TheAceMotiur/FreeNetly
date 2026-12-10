@@ -36,6 +36,7 @@ const props = defineProps<{
     selfId: number;
     isSelf: boolean;
     isLastAdmin: boolean;
+    twoFactor: boolean;
 }>();
 
 const meters = computed(() => {
@@ -101,6 +102,14 @@ function resetPassword(): void {
     }
 
     router.post(`/admin/users/${props.account.id}/password`, {}, { preserveScroll: true });
+}
+
+function resetTwoFactor(): void {
+    if (!window.confirm(`Turn off two-factor sign-in for ${props.account.email} and end their browser sessions?`)) {
+        return;
+    }
+
+    router.post(`/admin/users/${props.account.id}/two-factor`, {}, { preserveScroll: true });
 }
 </script>
 
@@ -257,6 +266,14 @@ function resetPassword(): void {
                             @click="resetPassword"
                         >
                             New temporary password
+                        </button>
+                        <button
+                            v-if="twoFactor"
+                            type="button"
+                            class="rounded border border-rose-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-rose-600 transition hover:bg-rose-50"
+                            @click="resetTwoFactor"
+                        >
+                            Reset two-factor
                         </button>
                     </div>
                 </PanelSection>

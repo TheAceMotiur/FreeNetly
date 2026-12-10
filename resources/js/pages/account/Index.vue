@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import FormField from '@/components/ui/FormField.vue';
 import Icon from '@/components/ui/Icon.vue';
 import PanelSection from '@/components/ui/PanelSection.vue';
@@ -28,6 +28,18 @@ const props = defineProps<{
         recoveryCount: number;
     };
     usageHistory: UsagePoint[];
+    ssh: { shellEnabled: boolean; username: string | null; keys: Array<{ id: number; name: string; fingerprint: string; createdAt: string | null }> };
+    hostTasks: Array<{
+        id: number;
+        label: string;
+        status: string;
+        attempts: number;
+        output: string | null;
+        at: string | null;
+    }>;
+    alerts: Array<{ id: number; message: string; level: string; at: string | null; read: boolean }>;
+    plans: Array<{ id: number; name: string; priceCents: number }>;
+    canChangePlan: boolean;
 }>();
 
 const inputClass =
@@ -40,6 +52,25 @@ const form = useForm({
     password: '',
     password_confirmation: '',
 });
+
+const sshForm = useForm({ name: '', public_key: '' });
+
+function addSshKey(): void {
+    sshForm.post('/account/ssh', {
+        preserveScroll: true,
+        onSuccess: () => sshForm.reset(),
+    });
+}
+
+function removeSshKey(id: number): void {
+    if (window.confirm('Remove this SSH key?')) {
+        router.delete(`/account/ssh/${id}`, { preserveScroll: true });
+    }
+}
+
+function toggleShell(): void {
+    router.post('/account/shell', { enabled: !props.ssh.shellEnabled }, { preserveScroll: true });
+}
 
 function save(): void {
     form.put('/account', {
@@ -76,6 +107,67 @@ function endOtherSessions(): void {
 
     router.post('/account/sessions', {}, { preserveScroll: true });
 }
+
+function endSession(session: SessionRow): void {
+    if (!window.confirm(`Sign out ${session.browser}?`)) {
+        return;
+    }
+
+    router.delete(`/account/sessions/${session.id}`, { preserveScroll: true });
+}
+
+const planId = ref<string>(String(props.plans[0]?.id ?? ''));
+const bandwidth = ref<{ state: Record<string, unknown> | null; series: Array<Record<string, unknown>> }>({ state: null, series: [] });
+const archive = ref<Record<string, unknown> | null>(null);
+const archiveBusy = ref(false);
+
+async function loadBandwidth(): Promise<void> {
+    const response = await fetch('/account/bandwidth', { headers: { Accept: 'application/json' } });
+
+    if (response.ok) {
+        bandwidth.value = await response.json();
+    }
+}
+
+function changePlan(): void {
+    router.post('/account/plan', { plan_id: planId.value }, { preserveScroll: true });
+}
+
+function exportData(): void {
+    router.post('/account/export', {}, { preserveScroll: true });
+}
+
+function setFail2ban(): void {
+    router.post('/account/fail2ban', {}, { preserveScroll: true });
+}
+
+async function inspectArchive(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+
+    if (!file) {
+        return;
+    }
+
+    archiveBusy.value = true;
+    const body = new FormData();
+    body.append('archive', file);
+
+    const response = await fetch('/cpanel-archive/inspect', {
+        method: 'POST',
+        headers: { 'X-CSRF-TOKEN': csrf() },
+        body,
+    });
+
+    archive.value = response.ok ? await response.json() : { message: 'The archive could not be read.' };
+    archiveBusy.value = false;
+}
+
+function csrf(): string {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+}
+
+onMounted(loadBandwidth);
 
 const codeForm = useForm({ code: '' });
 const disableForm = useForm({ password: '' });
@@ -318,6 +410,86 @@ function disableTwoFactor(): void {
                     </p>
                 </PanelSection>
 
+                <PanelSection
+                    v-if="hostTasks.length > 0"
+                    title="Server steps"
+                    :badge="`${hostTasks.length} open`"
+                >
+                    <ul class="divide-y divide-[#eef1f4] text-[12px]">
+                        <li v-for="task in hostTasks" :key="task.id" class="py-2 first:pt-0 last:pb-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span
+                                    class="rounded px-1.5 py-0.5 text-[10.5px] font-medium"
+                                    :class="
+                                        task.status === 'failed'
+                                            ? 'bg-rose-50 text-rose-700'
+                                            : 'bg-amber-50 text-amber-800'
+                                    "
+                                >
+                                    {{ task.status }}
+                                </span>
+                                <p class="font-medium text-slate-700">#{{ task.id }} {{ task.label }}</p>
+                            </div>
+                            <p v-if="task.output" class="mt-1 text-[11px] whitespace-pre-wrap text-slate-500">
+                                {{ task.output }}
+                            </p>
+                            <p class="mt-0.5 text-[11px] text-slate-400">
+                                {{ task.attempts }} try · {{ task.at }}
+                            </p>
+                        </li>
+                    </ul>
+                    <p class="mt-2 text-[11px] text-slate-500">
+                        A step that needs root waits for the administrator. A failed step is not
+                        applied on the server.
+                    </p>
+                </PanelSection>
+
+                <PanelSection title="Plan, traffic and data">
+                    <div class="space-y-3 text-[12.5px] text-slate-600">
+                        <div v-if="canChangePlan" class="flex flex-wrap items-end gap-2">
+                            <FormField label="Plan">
+                                <select v-model="planId" :class="inputClass">
+                                    <option v-for="plan in plans" :key="plan.id" :value="String(plan.id)">
+                                        {{ plan.name }} — {{ (plan.priceCents / 100).toFixed(2) }}
+                                    </option>
+                                </select>
+                            </FormField>
+                            <button type="button" class="rounded border border-slate-300 bg-white px-3 py-2 text-[12px] font-medium text-slate-700" @click="changePlan">
+                                Change plan
+                            </button>
+                        </div>
+                        <p v-else class="text-[12px] text-slate-500">
+                            Ask your provider to change this plan.
+                        </p>
+
+                        <p v-if="bandwidth.state" class="text-[12px]">
+                            Traffic this month: {{ bandwidth.state.usedMb ?? 0 }} MB of {{ bandwidth.state.limitMb ?? 0 }} MB.
+                        </p>
+                        <ul v-if="bandwidth.series.length" class="space-y-0.5 text-[11.5px] text-slate-600">
+                            <li v-for="(point, index) in bandwidth.series.slice(-7)" :key="index" class="flex justify-between">
+                                <span class="font-mono">{{ point.day ?? point.captured_on }}</span>
+                                <span>{{ point.bandwidth_mb ?? point.mb }} MB</span>
+                            </li>
+                        </ul>
+
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] text-slate-700" @click="exportData">
+                                Export my data
+                            </button>
+                            <button type="button" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] text-slate-700" @click="setFail2ban">
+                                Apply sign-in protection
+                            </button>
+                        </div>
+
+                        <div>
+                            <p class="mb-1 text-[12px] font-semibold text-slate-700">Inspect a cPanel backup</p>
+                            <input type="file" accept=".tar,.gz,.tgz,.tar.gz" class="text-[11.5px]" @change="inspectArchive" />
+                            <p v-if="archiveBusy" class="text-[11.5px] text-slate-500">Reading the archive…</p>
+                            <pre v-if="archive" class="mt-1 max-h-40 overflow-auto rounded bg-slate-50 p-2 font-mono text-[10.5px] text-slate-700">{{ JSON.stringify(archive, null, 2) }}</pre>
+                        </div>
+                    </div>
+                </PanelSection>
+
                 <PanelSection title="Usage, last 14 days" :badge="`${usageHistory.length} days`">
                     <table v-if="usageHistory.length > 0" class="w-full text-left text-[12px]">
                         <thead class="text-[10.5px] tracking-wide text-slate-500 uppercase">
@@ -340,13 +512,57 @@ function disableTwoFactor(): void {
                     </p>
                 </PanelSection>
 
+                <PanelSection title="SSH access" :badge="ssh.keys.length + ' key(s)'">
+                    <p class="mb-2 text-[12px] text-slate-600">
+                        Shell for <span class="font-mono">{{ ssh.username ?? 'this account' }}</span> is
+                        <strong :class="ssh.shellEnabled ? 'text-emerald-700' : 'text-rose-700'">{{ ssh.shellEnabled ? 'on' : 'off' }}</strong>.
+                    </p>
+                    <form class="mb-3 space-y-2" @submit.prevent="addSshKey">
+                        <FormField label="Key name" :error="sshForm.errors.name">
+                            <input v-model="sshForm.name" type="text" :class="inputClass" placeholder="Laptop" />
+                        </FormField>
+                        <FormField label="Public key" :error="sshForm.errors.public_key" hint="Starts with ssh-ed25519 or ssh-rsa">
+                            <textarea v-model="sshForm.public_key" rows="2" :class="inputClass" placeholder="ssh-ed25519 AAAA..." />
+                        </FormField>
+                        <button type="submit" :disabled="sshForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">Add key</button>
+                    </form>
+                    <ul v-if="ssh.keys.length" class="mb-2 divide-y divide-[#eef1f4] text-[11.5px]">
+                        <li v-for="key in ssh.keys" :key="key.id" class="flex items-center justify-between gap-2 py-1.5">
+                            <span><span class="font-medium">{{ key.name }}</span> <span class="font-mono text-[10.5px] text-slate-400">{{ key.fingerprint }}</span></span>
+                            <button type="button" class="text-slate-400 hover:text-rose-600" @click="removeSshKey(key.id)"><Icon name="trash" :size="13" /></button>
+                        </li>
+                    </ul>
+                    <button type="button" class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] text-slate-700" @click="toggleShell">
+                        {{ ssh.shellEnabled ? 'Disable shell' : 'Enable shell' }}
+                    </button>
+                </PanelSection>
+
+                <PanelSection v-if="alerts.length" title="Alerts" :badge="`${alerts.filter((a) => !a.read).length} unread`">
+                    <ul class="divide-y divide-[#eef1f4] text-[12px]">
+                        <li v-for="alert in alerts" :key="alert.id" class="py-2 first:pt-0 last:pb-0">
+                            <p :class="alert.level === 'warning' ? 'text-amber-700' : 'text-slate-700'">{{ alert.message }}</p>
+                            <p class="text-[11px] text-slate-400">{{ alert.at }}</p>
+                        </li>
+                    </ul>
+                    <button type="button" class="mt-2 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11.5px] text-slate-700" @click="router.post('/alerts/read')">Mark read</button>
+                </PanelSection>
+
                 <PanelSection title="Other sessions" :badge="`${sessions.length}`">
                     <ul v-if="sessions.length > 0" class="divide-y divide-[#eef1f4] text-[12px]">
-                        <li v-for="session in sessions" :key="session.id" class="py-2 first:pt-0 last:pb-0">
-                            <p class="font-medium text-slate-700">{{ session.browser }}</p>
-                            <p class="text-[11px] text-slate-500">
-                                {{ session.ip ?? 'No address' }} · seen {{ session.lastSeen }}
-                            </p>
+                        <li v-for="session in sessions" :key="session.id" class="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                            <div>
+                                <p class="font-medium text-slate-700">{{ session.browser }}</p>
+                                <p class="text-[11px] text-slate-500">
+                                    {{ session.ip ?? 'No address' }} · seen {{ session.lastSeen }}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                class="rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-600 transition hover:bg-rose-50"
+                                @click="endSession(session)"
+                            >
+                                Sign out
+                            </button>
                         </li>
                     </ul>
                     <p v-else class="py-2 text-[12px] text-slate-500">

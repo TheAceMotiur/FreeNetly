@@ -10,9 +10,12 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteBackup;
 use App\Services\AccountLimits;
+use App\Services\DnsZoneService;
 use App\Services\HostExecutor;
 use App\Services\SslInspector;
+use App\Services\SslService;
 use App\Services\StackManager;
+use App\Services\WebhookDispatcher;
 use App\Services\WebServerConfigGenerator;
 use App\Services\WebsiteBackupService;
 use App\Services\WebsiteLogReader;
@@ -34,6 +37,7 @@ class WebsiteController extends Controller
         private readonly SslInspector $ssl,
         private readonly WebsiteLogReader $logs,
         private readonly WebsiteBackupService $backups,
+        private readonly WebhookDispatcher $webhooks,
     ) {}
 
     public function index(Request $request): Response
@@ -99,6 +103,8 @@ class WebsiteController extends Controller
             $user->email,
         );
 
+        $this->webhooks->dispatch($user, 'website.created', ['id' => $website->id, 'domain' => $website->domain]);
+
         return to_route('websites.show', $website)
             ->with('success', 'Website '.$website->domain.' was created on the Apache + Nginx hybrid setup.')
             ->with('error', $this->host->ensureCertificate($website));
@@ -162,6 +168,7 @@ class WebsiteController extends Controller
 
         $domain = $website->domain;
         $website->delete();
+        $this->webhooks->dispatch($user, 'website.deleted', ['domain' => $domain]);
 
         ActivityLog::record(
             'website.deleted',
@@ -177,6 +184,61 @@ class WebsiteController extends Controller
     /**
      * Move a single site and its PHP runtime onto the installed stack.
      */
+    /**
+     * One action for many sites, so a host change does not take one click per
+     * site.
+     */
+    public function bulk(Request $request): RedirectResponse
+    {
+        $user = $this->currentUser($request);
+        $data = $request->validate([
+            'action' => ['required', 'string', 'in:publish,ssl,backup,suspend,activate'],
+            'ids' => ['required', 'array', 'max:100'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $sites = Website::query()
+            ->visibleTo($user)
+            ->whereIn('id', array_map('intval', (array) $data['ids']))
+            ->get();
+
+        if ($sites->isEmpty()) {
+            return back()->with('error', 'Pick at least one site of your account.');
+        }
+
+        $done = 0;
+        $failed = 0;
+
+        foreach ($sites as $site) {
+            try {
+                match ((string) $data['action']) {
+                    'publish' => app(DnsZoneService::class)->apply(app(DnsZoneService::class)->ensure($site)),
+                    'ssl' => app(SslService::class)->renew($site),
+                    'backup' => $this->backups->create($site, $user),
+                    'suspend' => $site->update(['status' => ResourceStatus::Suspended]),
+                    'activate' => $site->update(['status' => ResourceStatus::Active]),
+                };
+                $done++;
+            } catch (\Throwable) {
+                $failed++;
+            }
+        }
+
+        ActivityLog::record(
+            'website.bulk',
+            $done.' site(s) got the action '.$data['action'].'.',
+            null,
+            ['action' => $data['action'], 'ids' => $sites->pluck('id')->all()],
+            $user->email,
+            $user->id,
+        );
+
+        return back()->with(
+            $failed === 0 ? 'success' : 'error',
+            $done.' site(s) got "'.$data['action'].'".'.($failed > 0 ? ' '.$failed.' did not.' : ''),
+        );
+    }
+
     public function convert(Request $request, Website $website): RedirectResponse
     {
         $user = $this->currentUser($request);

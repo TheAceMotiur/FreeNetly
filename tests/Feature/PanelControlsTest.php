@@ -109,11 +109,11 @@ it('sets a password from a signed invite link', function () {
         ->assertInertia(fn (Assert $page) => $page->component('auth/SetPassword'));
 
     $this->post($url, [
-        'password' => 'new-password-1',
-        'password_confirmation' => 'new-password-1',
+        'password' => 'New-password-1',
+        'password_confirmation' => 'New-password-1',
     ])->assertRedirect(route('login'));
 
-    expect(Hash::check('new-password-1', $user->fresh()->password))->toBeTrue();
+    expect(Hash::check('New-password-1', $user->fresh()->password))->toBeTrue();
 });
 
 it('lets an administrator work as an account and return', function () {

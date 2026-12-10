@@ -14,6 +14,7 @@ class LimitWatch
     public function __construct(
         private readonly AccountLimits $limits,
         private readonly PanelMailer $mailer,
+        private readonly BandwidthGuard $bandwidth,
     ) {}
 
     /**
@@ -31,6 +32,10 @@ class LimitWatch
 
         foreach ($accounts as $account) {
             $checked++;
+
+            if ($this->bandwidth->state($account)['throttled']) {
+                $this->bandwidth->apply($account);
+            }
 
             $rows = array_filter(
                 $this->limits->summary($account),

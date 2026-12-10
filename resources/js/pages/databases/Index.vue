@@ -107,6 +107,81 @@ function submit(): void {
     }
 }
 
+function dump(database: DatabaseRow): void {
+    router.post(`/databases/${database.id}/dump`, {}, { preserveScroll: true });
+}
+
+function restore(database: DatabaseRow): void {
+    if (window.confirm(`Restore the last dump into ${database.name}?`)) {
+        router.post(`/databases/${database.id}/restore`, {}, { preserveScroll: true });
+    }
+}
+
+function addUser(database: DatabaseRow): void {
+    const username = window.prompt('Database user name:');
+    if (username) {
+        router.post(`/databases/${database.id}/users`, { username, host: 'localhost' }, { preserveScroll: true });
+    }
+}
+
+interface RemoteHost {
+    id: number;
+    host: string;
+    note: string | null;
+    added: string | null;
+}
+
+const remoteHosts = ref<RemoteHost[]>([]);
+const remoteHost = ref('');
+const remoteNote = ref('');
+
+async function loadRemoteHosts(): Promise<void> {
+    const response = await fetch('/remote-databases', { headers: { Accept: 'application/json' } });
+
+    if (response.ok) {
+        const body = await response.json();
+        remoteHosts.value = body.hosts ?? [];
+    }
+}
+
+function addRemoteHost(): void {
+    if (remoteHost.value.trim() === '') {
+        return;
+    }
+
+    router.post(
+        '/remote-databases',
+        { host: remoteHost.value, note: remoteNote.value },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                remoteHost.value = '';
+                remoteNote.value = '';
+                loadRemoteHosts();
+            },
+        },
+    );
+}
+
+function removeRemoteHost(row: RemoteHost): void {
+    router.delete(`/remote-databases/${row.id}`, { preserveScroll: true, onSuccess: () => loadRemoteHosts() });
+}
+
+function editPrivileges(database: DatabaseRow, user: { id: number; username: string; privileges: string[] }): void {
+    const input = window.prompt(`Privileges for ${user.username} (comma separated):`, user.privileges.join(', '));
+
+    if (!input) {
+        return;
+    }
+
+    const privileges = input
+        .split(',')
+        .map((value) => value.trim())
+        .filter((value) => value !== '');
+
+    router.post(`/databases/${database.id}/users/${user.id}/privileges`, { privileges }, { preserveScroll: true });
+}
+
 function remove(database: DatabaseRow): void {
     if (!window.confirm(`Drop the database ${database.name}?`)) {
         return;
@@ -122,6 +197,8 @@ function suggestUsername(): void {
 }
 
 onMounted(() => {
+    loadRemoteHosts();
+
     const params = new URLSearchParams(window.location.search);
     const editId = params.get('edit');
 
@@ -198,6 +275,52 @@ onMounted(() => {
                 </p>
             </div>
         </div>
+
+        <section class="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="mb-2 text-[12px] font-semibold text-slate-700">Remote access</p>
+            <p class="mb-2 text-[11.5px] text-slate-500">One address at a time. The panel opens the firewall and adds a MySQL login for each database user.</p>
+            <div class="mb-2 flex flex-wrap gap-2">
+                <input v-model="remoteHost" :class="inputClass + ' max-w-[180px]'" placeholder="203.0.113.10" />
+                <input v-model="remoteNote" :class="inputClass + ' max-w-[200px]'" placeholder="Note (optional)" />
+                <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="addRemoteHost">
+                    Allow address
+                </button>
+            </div>
+            <ul v-if="remoteHosts.length" class="divide-y divide-slate-100 text-[12px]">
+                <li v-for="row in remoteHosts" :key="row.id" class="flex items-center justify-between gap-2 py-1.5">
+                    <span class="font-mono text-[11.5px]">{{ row.host }} <span class="text-slate-400">{{ row.note ?? '' }}</span></span>
+                    <button type="button" class="text-slate-400 hover:text-rose-600" @click="removeRemoteHost(row)">
+                        <Icon name="trash" :size="13" />
+                    </button>
+                </li>
+            </ul>
+            <p v-else class="text-[12px] text-slate-500">No remote address is allowed.</p>
+        </section>
+
+        <section class="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="mb-2 text-[12px] font-semibold text-slate-700">Database tools</p>
+            <ul class="divide-y divide-slate-100 text-[12px]">
+                <li v-for="database in databases" :key="database.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span class="font-mono text-[11.5px]">{{ database.name }} <span class="text-slate-400">· {{ database.users ?? 0 }} user(s) · {{ database.dumpAt ? `dump ${database.dumpAt}` : 'no dump' }}</span></span>
+                    <span class="flex flex-wrap gap-1">
+                        <button type="button" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]" @click="dump(database)">Dump</button>
+                        <button type="button" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]" :disabled="!database.hasDump" @click="restore(database)">Restore</button>
+                        <button type="button" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]" @click="addUser(database)">Add user</button>
+                        <button
+                            v-for="user in database.userRows ?? []"
+                            :key="user.id"
+                            type="button"
+                            class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                            @click="editPrivileges(database, user)"
+                        >
+                            {{ user.username }} rights
+                        </button>
+                        <a v-if="database.phpmyadminUrl" :href="database.phpmyadminUrl" class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]">phpMyAdmin</a>
+                    </span>
+                </li>
+            </ul>
+            <p v-if="databases.length === 0" class="text-[12px] text-slate-500">No database yet.</p>
+        </section>
 
         <section
             class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"

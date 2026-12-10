@@ -167,6 +167,11 @@ export interface DatabaseRow {
     username: string;
     charset: string;
     sizeMb: number;
+    dumpAt?: string | null;
+    hasDump?: boolean;
+    users?: number;
+    userRows?: Array<{ id: number; username: string; host: string | null; privileges: string[] }>;
+    phpmyadminUrl?: string;
     status: StatusKey;
     statusLabel: string;
     createdAt: string | null;
@@ -178,6 +183,13 @@ export interface MailRow {
     domain: string;
     quotaMb: number;
     forwardTo: string | null;
+    forwarder?: boolean;
+    autoresponder?: string | null;
+    autoresponderSubject?: string | null;
+    spamFilter?: boolean;
+    usedMb?: number;
+    percent?: number;
+    checkedAt?: string | null;
     status: StatusKey;
     statusLabel: string;
     createdAt: string | null;
@@ -345,7 +357,9 @@ export interface StackHealthReport {
 export interface FlashProps {
     success: string | null;
     error: string | null;
+    info?: string | null;
     secret: string | null;
+    dryRun?: string[];
 }
 
 export interface PlanRow {
@@ -355,6 +369,8 @@ export interface PlanRow {
     limits: Record<string, number | null>;
     isReseller?: boolean;
     maxAccounts?: number | null;
+    priceCents?: number;
+    dnsTemplate?: string;
     users: number;
 }
 
@@ -415,6 +431,10 @@ export interface WebsiteBackupRow {
     filename: string;
     size: string;
     createdAt: string | null;
+    files?: number;
+    checkedAt?: string | null;
+    checkStatus?: string | null;
+    checkResult?: string | null;
 }
 
 export interface ClientRow {
@@ -491,6 +511,7 @@ export interface HostTaskRow {
     attempts: number;
     ranAt: string | null;
     createdAt: string | null;
+    waitingHours?: number | null;
     website: string | null;
     account: string | null;
     server?: string | null;
@@ -535,6 +556,14 @@ export interface AppInstallRow {
     createdAt: string | null;
 }
 
+export interface CronRunRow {
+    id: number;
+    exitCode: number | null;
+    failed: boolean;
+    at: string | null;
+    output: string | null;
+}
+
 export interface CronJobRow {
     id: number;
     label: string;
@@ -542,12 +571,57 @@ export interface CronJobRow {
     command: string;
     enabled: boolean;
     lastRunAt: string | null;
+    runs?: CronRunRow[];
 }
 
 export interface UsagePoint {
     captured_on: string;
     visits: number;
     bandwidth_mb: number;
+}
+
+export interface TrafficStats {
+    available: boolean;
+    hits: number;
+    bytes: number;
+    unique: number;
+    topPages: Array<{ path: string; hits: number }>;
+    statuses: Record<string, number>;
+    referrers: Array<{ host: string; hits: number }>;
+}
+
+export interface PreviewInfo {
+    url: string | null;
+    supported: boolean;
+    host: string | null;
+}
+
+export interface UptimeSummary {
+    available: boolean;
+    total: number;
+    up: number;
+    availability: number;
+    last: {
+        ok: boolean;
+        at: string | null;
+        status: number | null;
+        ms: number | null;
+        error: string | null;
+    } | null;
+}
+
+export interface MaintenanceInfo {
+    on: boolean;
+    note: string | null;
+    ips: string[];
+    supported: boolean;
+}
+
+export interface PoolRow {
+    used: number;
+    limit: number;
+    percent: number;
+    sold: number;
 }
 
 export interface WhmcsInfo {

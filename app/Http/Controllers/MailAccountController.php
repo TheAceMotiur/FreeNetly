@@ -6,7 +6,9 @@ use App\Enums\ResourceStatus;
 use App\Http\Requests\MailAccountRequest;
 use App\Models\ActivityLog;
 use App\Models\MailAccount;
+use App\Models\MailDomain;
 use App\Services\AccountLimits;
+use App\Services\MailOps;
 use App\Services\MailProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,7 +18,10 @@ use Inertia\Response;
 
 class MailAccountController extends Controller
 {
-    public function __construct(private readonly AccountLimits $limits) {}
+    public function __construct(
+        private readonly AccountLimits $limits,
+        private readonly MailOps $ops,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -30,6 +35,13 @@ class MailAccountController extends Controller
                 'domain' => $account->domain,
                 'quotaMb' => $account->quota_mb,
                 'forwardTo' => $account->forward_to,
+                'forwarder' => (bool) $account->forwarder,
+                'autoresponder' => $account->autoresponder,
+                'autoresponderSubject' => $account->autoresponder_subject,
+                'spamFilter' => $account->spam_filter,
+                'usedMb' => $account->disk_used_mb,
+                'percent' => $account->quota_mb > 0 ? (int) round($account->disk_used_mb / $account->quota_mb * 100) : 0,
+                'checkedAt' => $account->usage_checked_at?->diffForHumans(),
                 'status' => $account->status->value,
                 'statusLabel' => $account->status->label(),
                 'createdAt' => $account->created_at?->format('M j, Y'),
@@ -37,6 +49,16 @@ class MailAccountController extends Controller
             'domains' => $accounts->pluck('domain')->unique()->values(),
             'totalQuotaMb' => (int) $accounts->sum('quota_mb'),
             'limit' => $this->limits->row($user, 'mailboxes'),
+            'mailDomains' => MailDomain::query()
+                ->where('user_id', $user->id)
+                ->orderBy('domain')
+                ->get()
+                ->map(fn (MailDomain $domain): array => [
+                    'domain' => $domain->domain,
+                    'catchAll' => $domain->catch_all,
+                ])->values(),
+            'webmailUrl' => (string) config('panel.mail.webmail_url', ''),
+            'ops' => $this->ops->payload($user),
             'defaults' => [
                 'quotaMb' => 1024,
                 'status' => ResourceStatus::Active->value,
@@ -55,7 +77,7 @@ class MailAccountController extends Controller
             'This account reached its mailbox limit. Ask the administrator for more.',
         );
 
-        $generated = ! $request->filled('password');
+        $generated = ! $request->filled('password') && ! $request->boolean('forwarder');
         $password = $generated ? Str::password(18, symbols: true) : (string) $request->input('password');
         $email = strtolower((string) $request->string('email'));
 

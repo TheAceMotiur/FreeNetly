@@ -23,6 +23,8 @@ interface PlanForm {
     notes: string;
     is_reseller: boolean;
     max_accounts: string;
+    price_cents: string;
+    dns_template: string;
     limits: LimitForm;
 }
 
@@ -38,6 +40,8 @@ function blank(): PlanForm {
         notes: '',
         is_reseller: false,
         max_accounts: '',
+        price_cents: '0',
+        dns_template: '',
         limits: {
             websites: '',
             databases: '',
@@ -74,6 +78,8 @@ function openEdit(plan: PlanRow): void {
         notes: plan.notes ?? '',
         is_reseller: plan.isReseller === true,
         max_accounts: plan.maxAccounts === null || plan.maxAccounts === undefined ? '' : String(plan.maxAccounts),
+        price_cents: String(plan.priceCents ?? 0),
+        dns_template: plan.dnsTemplate ?? '',
         limits: {
             websites: value('websites'),
             databases: value('databases'),
@@ -114,6 +120,8 @@ function caps(plan: PlanRow): string {
 
     return [
         plan.isReseller ? `reseller plan, ${plan.maxAccounts ?? 'default'} clients` : 'account plan',
+        `${((plan.priceCents ?? 0) / 100).toFixed(2)} per month`,
+        plan.dnsTemplate ? 'DNS template' : 'no DNS template',
         `${value('websites')} sites`,
         `${value('databases')} DB`,
         `${value('mailboxes')} mail`,
@@ -232,7 +240,23 @@ function caps(plan: PlanRow): string {
                     <FormField label="Client accounts" :error="form.errors.max_accounts" hint="Empty uses the server default">
                         <input v-model="form.max_accounts" type="number" min="0" :class="inputClass" placeholder="25" />
                     </FormField>
+                    <FormField label="Price in cents per month" :error="form.errors.price_cents" hint="Used to prorate a plan change">
+                        <input v-model="form.price_cents" type="number" min="0" :class="inputClass" placeholder="1500" />
+                    </FormField>
                 </div>
+
+                <FormField
+                    label="DNS template"
+                    :error="form.errors.dns_template"
+                    hint="One record per line: name type value [priority]. Use {{domain}} and {{ip}}."
+                >
+                    <textarea
+                        v-model="form.dns_template"
+                        rows="4"
+                        :class="inputClass"
+                        placeholder="@ A {{ip}}\nwww CNAME {{domain}}\n@ MX mail.{{domain}} 10"
+                    />
+                </FormField>
 
                 <div class="grid gap-3 sm:grid-cols-3">
                     <FormField label="Websites" :error="form.errors['limits.websites']">

@@ -96,6 +96,13 @@ function sslTone(status: string): string {
     >
         <template #actions>
             <Link
+                :href="`/websites/${website.id}/hosting`"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 shadow-sm transition hover:border-slate-400"
+            >
+                <Icon name="settings" :size="14" />
+                Hosting settings
+            </Link>
+            <Link
                 :href="`/websites/${website.id}/tools`"
                 class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-[13px] font-medium text-slate-700 shadow-sm transition hover:border-slate-400"
             >

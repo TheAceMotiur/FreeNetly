@@ -95,7 +95,10 @@ return [
 
     'mail' => [
         'webmail_url' => env('PANEL_WEBMAIL_URL', ''),
+        'queue_alert' => (int) env('PANEL_MAIL_QUEUE_ALERT', 50),
+        'quota_warn_percent' => (int) env('PANEL_MAIL_QUOTA_WARN', 90),
         'directory' => 'app/private/mail',
+        'quarantine' => 'app/private/mail/quarantine',
         'virtual_map' => '/etc/postfix/virtual_mailbox_maps',
         'dovecot_passwd' => '/etc/dovecot/users',
         'dkim_directory' => '/etc/opendkim/keys',
@@ -222,6 +225,33 @@ return [
 
     'backups' => [
         'directory' => 'app/private/backups',
+        'drill_directory' => 'app/private/backups/drill',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Database hand-off
+    |--------------------------------------------------------------------------
+    |
+    | The URL of phpMyAdmin when it is installed. It must accept the one-time
+    | freenetly_token value that the panel adds to the link.
+    */
+
+    'database_tools' => [
+        'phpmyadmin_url' => env('PANEL_PHPMYADMIN_URL', '/phpmyadmin'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Address pool
+    |--------------------------------------------------------------------------
+    |
+    | Extra IPv4 and IPv6 addresses an administrator can give to a site.
+    */
+
+    'network' => [
+        'ipv4' => array_values(array_filter(explode(',', (string) env('PANEL_IPV4_POOL', '')))),
+        'ipv6' => array_values(array_filter(explode(',', (string) env('PANEL_IPV6_POOL', '')))),
     ],
 
     /*
@@ -239,6 +269,60 @@ return [
     | for an administrator instead of pretending it ran.
     |
     */
+
+    /*
+    | Host task queue
+    |--------------------------------------------------------------------------
+    |
+    | A task that keeps failing stops after max_attempts tries. An
+    | administrator can retry it from the host task page, which sets the count
+    | back to zero.
+    |
+    */
+
+    'host' => [
+        'max_attempts' => (int) env('PANEL_HOST_MAX_ATTEMPTS', 5),
+        'stale_hours' => (int) env('PANEL_HOST_STALE_HOURS', 1),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cron job results
+    |--------------------------------------------------------------------------
+    |
+    | Each crontab line writes its exit code and last output to a file in the
+    | home folder of the account. panel:cron-collect reads those files and
+    | stores one run per line. The paths are on the host, not in the panel.
+    */
+
+    'cron' => [
+        'home' => env('PANEL_HOME_ROOT', '/home'),
+        'results' => '.panel-cron',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Preview, uptime and the monthly note
+    |--------------------------------------------------------------------------
+    |
+    | preview.host: the panel domain that points at this server. A preview link
+    | gets the form <token>.<preview.host> and works before the site's own DNS.
+    | uptime: the panel opens every site and stores the answer. digest: one
+    | monthly note per account.
+    */
+
+    'preview' => [
+        'host' => env('PANEL_PREVIEW_HOST', ''),
+    ],
+
+    'uptime' => [
+        'enabled' => (bool) env('PANEL_UPTIME', true),
+        'timeout' => (int) env('PANEL_UPTIME_TIMEOUT', 8),
+    ],
+
+    'digest' => [
+        'enabled' => (bool) env('PANEL_USAGE_DIGEST', true),
+    ],
 
     'installer' => [
         'token_file' => 'panel-install.token',

@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Services\SecurityGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,8 +28,14 @@ class PasswordSetupController extends Controller
         abort_if($user->isSuspended(), 403, 'This account is suspended.');
 
         $data = $request->validate([
-            'password' => ['required', 'string', 'min:8', 'max:120', 'confirmed'],
+            'password' => ['required', 'string', 'max:120', 'confirmed'],
         ]);
+
+        $error = app(SecurityGuard::class)->passwordError((string) $data['password']);
+
+        if ($error !== null) {
+            throw ValidationException::withMessages(['password' => $error]);
+        }
 
         $user->forceFill(['password' => $data['password']])->save();
 

@@ -28,6 +28,7 @@ class SettingsController extends Controller
                 'panelDomain' => $user->panel_domain,
                 'ns1' => $user->ns1,
                 'ns2' => $user->ns2,
+                'brandLogo' => $user->brand_logo,
             ],
             'panelDomainHint' => $request->getHost(),
         ]);
@@ -50,6 +51,7 @@ class SettingsController extends Controller
             ],
             'ns1' => ['nullable', 'string', 'max:253'],
             'ns2' => ['nullable', 'string', 'max:253'],
+            'brand_logo' => ['nullable', 'url', 'max:255'],
         ]);
 
         $user->forceFill([
@@ -59,6 +61,7 @@ class SettingsController extends Controller
             'panel_domain' => isset($data['panel_domain']) ? strtolower($data['panel_domain']) : null,
             'ns1' => $data['ns1'] ?? null,
             'ns2' => $data['ns2'] ?? null,
+            'brand_logo' => $data['brand_logo'] ?? null,
         ])->save();
 
         ActivityLog::record(

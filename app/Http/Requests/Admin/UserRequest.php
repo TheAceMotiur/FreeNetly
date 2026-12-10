@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use App\Enums\UserRole;
+use App\Services\SecurityGuard;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -40,6 +41,17 @@ class UserRequest extends FormRequest
                 'string',
                 'min:8',
                 'max:120',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! is_string($value) || $value === '') {
+                        return;
+                    }
+
+                    $error = app(SecurityGuard::class)->passwordError($value);
+
+                    if ($error !== null) {
+                        $fail($error);
+                    }
+                },
             ],
             'limits' => ['array'],
             'limits.websites' => ['nullable', 'integer', 'min:0', 'max:100000'],

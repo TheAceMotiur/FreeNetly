@@ -18,4 +18,8 @@ Route::middleware('api.token:whm')->prefix('json-api')->name('whm.')->group(func
     Route::match(['get', 'post'], 'listaccts', [WhmController::class, 'listaccts'])->name('listaccts');
     Route::match(['get', 'post'], 'listpkgs', [WhmController::class, 'listpkgs'])->name('listpkgs');
     Route::match(['get', 'post'], 'accountsummary', [WhmController::class, 'accountsummary'])->name('accountsummary');
+    Route::match(['get', 'post'], 'modifyacct', [WhmController::class, 'modifyacct'])->name('modifyacct');
+    Route::match(['get', 'post'], 'editquota', [WhmController::class, 'editquota'])->name('editquota');
+    Route::match(['get', 'post'], 'listzones', [WhmController::class, 'listzones'])->name('listzones');
+    Route::match(['get', 'post'], 'myprivs', [WhmController::class, 'myprivs'])->name('myprivs');
 });

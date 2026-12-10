@@ -151,7 +151,11 @@ final class WebsiteBackupService
     {
         $root = trim((string) $website->document_root);
 
-        return $root !== '' ? $root : storage_path('app/private/sites/'.$website->domain);
+        if ($root !== '' && is_dir($root)) {
+            return $root;
+        }
+
+        return storage_path('app/private/sites/'.$website->domain);
     }
 
     /**

@@ -20,6 +20,7 @@ class HostTaskController extends Controller
     {
         $status = (string) $request->query('status', '');
         $server = $request->integer('server');
+        $staleHours = (int) config('panel.host.stale_hours', 1);
         $query = HostTask::query()->with(['website:id,domain', 'user:id,email', 'server:id,name'])->latest('id');
 
         if (in_array($status, ['pending', 'running', 'done', 'failed'], true)) {
@@ -41,6 +42,9 @@ class HostTaskController extends Controller
                 'attempts' => $task->attempts,
                 'ranAt' => $task->ran_at?->format('M j, Y H:i'),
                 'createdAt' => $task->created_at?->diffForHumans(),
+                'waitingHours' => $task->status === 'pending' && $task->created_at !== null
+                    ? (int) $task->created_at->diffInHours(now())
+                    : null,
                 'website' => $task->website?->domain,
                 'account' => $task->user?->email,
                 'server' => $task->server?->name,
@@ -60,7 +64,12 @@ class HostTaskController extends Controller
                 'pending' => HostTask::query()->where('status', 'pending')->count(),
                 'failed' => HostTask::query()->where('status', 'failed')->count(),
                 'done' => HostTask::query()->where('status', 'done')->count(),
+                'stuck' => HostTask::query()
+                    ->where('status', 'pending')
+                    ->where('created_at', '<=', now()->subHours($staleHours))
+                    ->count(),
             ],
+            'staleHours' => $staleHours,
             'hostApply' => (bool) config('panel.installer.apply_to_host'),
             'isRoot' => PHP_OS_FAMILY !== 'Windows' && function_exists('posix_geteuid') && posix_geteuid() === 0,
         ]);
@@ -76,6 +85,13 @@ class HostTaskController extends Controller
                 ? 'Task #'.$result->id.' finished.'
                 : 'Task #'.$result->id.' is still pending: '.($result->output ?: 'no answer.'),
         );
+    }
+
+    public function retry(HostTask $task): RedirectResponse
+    {
+        $this->tasks->retry($task);
+
+        return back()->with('success', 'Task #'.$task->id.' is back in the queue with a new try count.');
     }
 
     public function runAll(): RedirectResponse

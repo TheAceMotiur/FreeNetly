@@ -10,6 +10,9 @@ import type {
     CronJobRow,
     DnsRecordRow,
     FileEntry,
+    PreviewInfo,
+    TrafficStats,
+    UptimeSummary,
     UsagePoint,
 } from '@/types/panel';
 
@@ -22,6 +25,12 @@ const props = defineProps<{
         zonePath: string;
     };
     dnsTypes: string[];
+    dnssec: boolean;
+    dnsExtras: { template: string | null; axfrAllow: string[]; signedAt: string | null; templates: string[] };
+    domains: { parent: string | null; children: Array<{ id: number; domain: string }> };
+    backup: { frequency: string; keep: number; target: string | null; mail: boolean; database: boolean };
+    phpSettings: Record<string, string>;
+    hasWordPress: boolean;
     ssl: {
         status: string;
         issuer: string | null;
@@ -36,6 +45,9 @@ const props = defineProps<{
     apps: AppInstallRow[];
     appTypes: Array<{ key: string; label: string }>;
     cron: CronJobRow[];
+    traffic: TrafficStats;
+    preview: PreviewInfo;
+    uptime: UptimeSummary;
     usage: UsagePoint[];
     hostTasks: Array<{ id: number; kind: string; label: string; status: string; output: string | null; ranAt: string | null }>;
     canApplyToHost: boolean;
@@ -148,6 +160,89 @@ function renewCertificate(): void {
 
 function syncCertificate(): void {
     router.post(`/websites/${props.website.id}/ssl/sync`, {}, { preserveScroll: true });
+}
+
+/* Extra domains */
+const domainForm = useForm({ domain: '', kind: 'subdomain' });
+
+function addDomain(): void {
+    domainForm.post(`/websites/${props.website.id}/domains`, {
+        preserveScroll: true,
+        onSuccess: () => domainForm.reset('domain'),
+    });
+}
+
+function removeDomain(id: number): void {
+    if (!window.confirm('Remove this domain? Its DNS zone is removed too.')) {
+        return;
+    }
+
+    router.delete(`/websites/${props.website.id}/domains/${id}`, { preserveScroll: true });
+}
+
+/* Backups */
+const backupForm = useForm({
+    backup_frequency: props.backup.frequency,
+    backup_keep: String(props.backup.keep),
+    backup_target: props.backup.target ?? '',
+    backup_mail: props.backup.mail,
+    backup_database: props.backup.database,
+});
+
+function saveBackups(): void {
+    backupForm.post(`/websites/${props.website.id}/backup-schedule`, { preserveScroll: true });
+}
+
+/* PHP settings */
+const phpForm = useForm({
+    php_settings: {
+        memory_limit: props.phpSettings.memory_limit ?? '',
+        upload_max_filesize: props.phpSettings.upload_max_filesize ?? '',
+        post_max_size: props.phpSettings.post_max_size ?? '',
+        max_execution_time: props.phpSettings.max_execution_time ?? '',
+        max_input_vars: props.phpSettings.max_input_vars ?? '',
+    },
+});
+
+function savePhp(): void {
+    phpForm.post(`/websites/${props.website.id}/php-settings`, { preserveScroll: true });
+}
+
+/* DNS tools */
+const zoneForm = useForm({ zone: '' });
+
+function importZone(): void {
+    zoneForm.post(`/websites/${props.website.id}/dns/import`, { preserveScroll: true });
+}
+
+function enableDnssec(): void {
+    router.post(`/websites/${props.website.id}/dns/dnssec`, {}, { preserveScroll: true });
+}
+
+const templateForm = useForm({ template: 'mail' });
+const axfrForm = useForm({ ips: props.dnsExtras.axfrAllow.join(', ') });
+const ptrForm = useForm({ ip: '', target: '' });
+
+function applyTemplate(): void {
+    templateForm.post(`/websites/${props.website.id}/dns/template`, { preserveScroll: true });
+}
+
+function saveAxfr(): void {
+    axfrForm.post(`/websites/${props.website.id}/dns/axfr`, { preserveScroll: true });
+}
+
+function savePtr(): void {
+    ptrForm.post(`/websites/${props.website.id}/dns/ptr`, { preserveScroll: true });
+}
+
+function rolloverDkim(): void {
+    if (!window.confirm('Make a new DKIM key and sign the zone again?')) return;
+    router.post(`/websites/${props.website.id}/dns/rollover`, {}, { preserveScroll: true });
+}
+
+/* WordPress */
+function wordpress(action: 'core' | 'plugins'): void {
+    router.post(`/websites/${props.website.id}/wordpress`, { action }, { preserveScroll: true });
 }
 
 /* Files */
@@ -265,6 +360,14 @@ function applyCrontab(): void {
 }
 
 const maxBandwidth = computed(() => Math.max(1, ...props.usage.map((point) => point.bandwidth_mb)));
+
+function togglePreview(enabled: boolean): void {
+    router.post(`/websites/${props.website.id}/preview`, { enabled }, { preserveScroll: true });
+}
+
+function checkUptime(): void {
+    router.post(`/websites/${props.website.id}/uptime`, {}, { preserveScroll: true });
+}
 </script>
 
 <template>
@@ -279,6 +382,13 @@ const maxBandwidth = computed(() => Math.max(1, ...props.usage.map((point) => po
             >
                 <Icon name="arrow-left" :size="14" />
                 Website settings
+            </Link>
+            <Link
+                :href="`/websites/${website.id}/advanced`"
+                class="inline-flex items-center gap-1.5 rounded border border-[#1d6f9d] bg-gradient-to-b from-[#3d9ccd] to-[#2a87ba] px-3 py-1.5 text-[12px] font-semibold text-white shadow-sm"
+            >
+                <Icon name="shield" :size="14" />
+                Advanced tools
             </Link>
         </template>
 
@@ -434,6 +544,150 @@ const maxBandwidth = computed(() => Math.max(1, ...props.usage.map((point) => po
                     task and shows the real issuer and end date. Use the last button when the file
                     was written outside the panel.
                 </p>
+            </PanelSection>
+
+            <PanelSection title="Domains and add-ons" :badge="`${domains.children.length} extra`">
+                <form class="mb-3 flex flex-wrap items-end gap-2" @submit.prevent="addDomain">
+                    <FormField label="Domain" :error="domainForm.errors.domain" class="min-w-[220px] flex-1">
+                        <input v-model="domainForm.domain" type="text" :class="inputClass" placeholder="shop.example.com" />
+                    </FormField>
+                    <FormField label="Kind" :error="domainForm.errors.kind">
+                        <select v-model="domainForm.kind" :class="inputClass">
+                            <option value="subdomain">Subdomain</option>
+                            <option value="addon">Addon domain</option>
+                            <option value="alias">Alias of this site</option>
+                        </select>
+                    </FormField>
+                    <button type="submit" :disabled="domainForm.processing" class="rounded border border-[#1d6f9d] bg-gradient-to-b from-[#3d9ccd] to-[#2a87ba] px-3 py-1.5 text-[12px] font-semibold text-white">
+                        Add domain
+                    </button>
+                </form>
+                <p v-if="domains.parent" class="mb-2 text-[11.5px] text-slate-500">
+                    This site belongs to <span class="font-mono">{{ domains.parent }}</span>.
+                </p>
+                <ul class="divide-y divide-[#eef1f4] text-[12.5px]">
+                    <li v-for="child in domains.children" :key="child.id" class="flex items-center justify-between py-2">
+                        <span class="font-mono text-slate-700">{{ child.domain }}</span>
+                        <button type="button" class="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Remove domain" @click="removeDomain(child.id)">
+                            <Icon name="trash" :size="14" />
+                        </button>
+                    </li>
+                </ul>
+                <p v-if="domains.children.length === 0" class="text-[12px] text-slate-500">
+                    No extra domain yet. Each one gets its own DNS zone and certificate.
+                </p>
+            </PanelSection>
+
+            <PanelSection title="Backups and PHP">
+                <form class="mb-4 grid gap-2 sm:grid-cols-4" @submit.prevent="saveBackups">
+                    <FormField label="Automatic backup" :error="backupForm.errors.backup_frequency">
+                        <select v-model="backupForm.backup_frequency" :class="inputClass">
+                            <option value="off">Off</option>
+                            <option value="daily">Daily</option>
+                            <option value="weekly">Weekly</option>
+                        </select>
+                    </FormField>
+                    <FormField label="Keep" :error="backupForm.errors.backup_keep" hint="How many archives">
+                        <input v-model="backupForm.backup_keep" type="number" min="1" max="100" :class="inputClass" />
+                    </FormField>
+                    <FormField label="Remote target" :error="backupForm.errors.backup_target" hint="rsync destination, optional">
+                        <input v-model="backupForm.backup_target" type="text" :class="inputClass" placeholder="user@host:/backups" />
+                    </FormField>
+                    <div class="flex items-end">
+                        <button type="submit" :disabled="backupForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">
+                            Save backups
+                        </button>
+                    </div>
+                    <label class="flex items-center gap-1.5 text-[12px] text-slate-600 sm:col-span-4">
+                        <input v-model="backupForm.backup_mail" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300" />
+                        Include the mail of this account in the same backup
+                    </label>
+                    <label class="flex items-center gap-1.5 text-[12px] text-slate-600 sm:col-span-4">
+                        <input v-model="backupForm.backup_database" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300" />
+                        Include the databases of this account in the same backup
+                    </label>
+                </form>
+
+                <form class="grid gap-2 sm:grid-cols-3" @submit.prevent="savePhp">
+                    <FormField label="memory_limit" :error="phpForm.errors['php_settings.memory_limit']">
+                        <input v-model="phpForm.php_settings.memory_limit" type="text" :class="inputClass" placeholder="256M" />
+                    </FormField>
+                    <FormField label="upload_max_filesize" :error="phpForm.errors['php_settings.upload_max_filesize']">
+                        <input v-model="phpForm.php_settings.upload_max_filesize" type="text" :class="inputClass" placeholder="64M" />
+                    </FormField>
+                    <FormField label="post_max_size" :error="phpForm.errors['php_settings.post_max_size']">
+                        <input v-model="phpForm.php_settings.post_max_size" type="text" :class="inputClass" placeholder="64M" />
+                    </FormField>
+                    <FormField label="max_execution_time" :error="phpForm.errors['php_settings.max_execution_time']">
+                        <input v-model="phpForm.php_settings.max_execution_time" type="text" :class="inputClass" placeholder="300" />
+                    </FormField>
+                    <FormField label="max_input_vars" :error="phpForm.errors['php_settings.max_input_vars']">
+                        <input v-model="phpForm.php_settings.max_input_vars" type="text" :class="inputClass" placeholder="5000" />
+                    </FormField>
+                    <div class="flex items-end">
+                        <button type="submit" :disabled="phpForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">
+                            Save PHP settings
+                        </button>
+                    </div>
+                </form>
+            </PanelSection>
+
+            <PanelSection title="DNS tools" :badge="dnssec ? 'DNSSEC on' : 'unsigned'">
+                <form class="space-y-2" @submit.prevent="importZone">
+                    <FormField label="Import a zone file" :error="zoneForm.errors.zone" hint="BIND text: name TTL IN TYPE value">
+                        <textarea v-model="zoneForm.zone" rows="4" :class="inputClass" placeholder="shop 3600 IN A 203.0.113.10" />
+                    </FormField>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="submit" :disabled="zoneForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">
+                            Import records
+                        </button>
+                        <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="enableDnssec">
+                            Sign with DNSSEC
+                        </button>
+                    </div>
+                </form>
+
+                <div class="mt-4 grid gap-3 border-t border-slate-100 pt-3 sm:grid-cols-2">
+                    <form class="space-y-2" @submit.prevent="applyTemplate">
+                        <FormField label="Zone template" :error="templateForm.errors.template" hint="Adds only records that are missing">
+                            <select v-model="templateForm.template" :class="inputClass">
+                                <option v-for="name in dnsExtras.templates" :key="name" :value="name">{{ name }}</option>
+                            </select>
+                        </FormField>
+                        <button type="submit" :disabled="templateForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">Apply template</button>
+                    </form>
+                    <form class="space-y-2" @submit.prevent="saveAxfr">
+                        <FormField label="AXFR allow list" :error="axfrForm.errors.ips" hint="Comma separated IP addresses">
+                            <input v-model="axfrForm.ips" type="text" :class="inputClass" placeholder="198.51.100.10, 198.51.100.11" />
+                        </FormField>
+                        <button type="submit" :disabled="axfrForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">Save AXFR list</button>
+                    </form>
+                    <form class="space-y-2" @submit.prevent="savePtr">
+                        <FormField label="PTR address" :error="ptrForm.errors.ip">
+                            <input v-model="ptrForm.ip" type="text" :class="inputClass" placeholder="203.0.113.10" />
+                        </FormField>
+                        <FormField label="PTR host name" :error="ptrForm.errors.target">
+                            <input v-model="ptrForm.target" type="text" :class="inputClass" placeholder="mail.example.com" />
+                        </FormField>
+                        <button type="submit" :disabled="ptrForm.processing" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700">Write reverse zone</button>
+                    </form>
+                    <div class="space-y-2">
+                        <p class="text-[12px] font-medium text-slate-600">DKIM key</p>
+                        <p class="text-[11px] text-slate-500">Signed {{ dnsExtras.signedAt ?? 'not yet' }}.</p>
+                        <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="rolloverDkim">Roll DKIM key</button>
+                    </div>
+                </div>
+            </PanelSection>
+
+            <PanelSection v-if="hasWordPress" title="WordPress tools">
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="wordpress('core')">
+                        Update WordPress core
+                    </button>
+                    <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="wordpress('plugins')">
+                        Update all plugins
+                    </button>
+                </div>
             </PanelSection>
 
             <PanelSection title="File manager" :badge="files.entries.length + ' items'">
@@ -658,6 +912,33 @@ const maxBandwidth = computed(() => Math.max(1, ...props.usage.map((point) => po
                         </button>
                     </div>
                 </form>
+
+                <div v-if="cron.some((job) => (job.runs ?? []).length > 0)" class="mt-5 border-t border-[#eef1f4] pt-3">
+                    <p class="mb-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">Latest runs</p>
+                    <div v-for="job in cron" :key="`runs-${job.id}`">
+                        <div v-if="(job.runs ?? []).length > 0" class="mb-2">
+                            <p class="text-[12px] font-medium text-slate-700">{{ job.label }}</p>
+                            <ul class="mt-0.5 space-y-0.5">
+                                <li v-for="run in job.runs" :key="run.id" class="flex items-start gap-2 text-[11.5px]">
+                                    <span
+                                        class="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px]"
+                                        :class="run.failed ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'"
+                                    >
+                                        {{ run.exitCode === null ? '?' : run.exitCode }}
+                                    </span>
+                                    <span class="shrink-0 text-slate-500">{{ run.at }}</span>
+                                    <span v-if="run.output" class="truncate font-mono text-[10.5px] text-slate-500" :title="run.output">
+                                        {{ run.output }}
+                                    </span>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <p class="mt-3 text-[11px] text-slate-500">
+                    Each run writes its exit code and last output. The panel reads them every minute with
+                    <code class="font-mono">panel:cron-collect</code> and mails you when a job fails.
+                </p>
             </PanelSection>
 
             <div class="grid gap-4 lg:grid-cols-2">
@@ -688,6 +969,117 @@ const maxBandwidth = computed(() => Math.max(1, ...props.usage.map((point) => po
                     <p v-else class="text-[12px] text-slate-500">No host task for this site yet.</p>
                 </PanelSection>
             </div>
+
+            <div class="grid gap-4 lg:grid-cols-2">
+                <PanelSection title="Preview before DNS" :badge="preview.url ? 'on' : 'off'">
+                    <p class="text-[12px] text-slate-600">
+                        A preview link serves this site under a temporary name, so you can check it before
+                        the domain points at this server.
+                    </p>
+                    <div v-if="preview.url" class="mt-2 rounded border border-[#d8e0e7] bg-[#fbfcfd] px-3 py-2">
+                        <a :href="preview.url" target="_blank" rel="noreferrer" class="font-mono text-[12px] text-[#1b7fb8] hover:underline">
+                            {{ preview.url }}
+                        </a>
+                        <p class="mt-1 text-[11px] text-slate-500">
+                            Search engines are asked to stay away. The link stops when you remove it.
+                        </p>
+                    </div>
+                    <p v-if="!preview.supported" class="mt-2 text-[11.5px] text-amber-800">
+                        This site does not use the Nginx front, so it has no preview link.
+                    </p>
+                    <p v-else-if="!preview.host" class="mt-2 text-[11.5px] text-amber-800">
+                        Set <code class="font-mono">PANEL_PREVIEW_HOST</code> to the panel domain that points at this
+                        server, then make the link.
+                    </p>
+                    <div v-if="preview.supported && preview.host" class="mt-3 flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            class="rounded border border-[#1d6f9d] bg-gradient-to-b from-[#3d9ccd] to-[#2a87ba] px-3 py-1.5 text-[12px] font-semibold text-white"
+                            @click="togglePreview(true)"
+                        >
+                            {{ preview.url ? 'Make a new link' : 'Make a preview link' }}
+                        </button>
+                        <button
+                            v-if="preview.url"
+                            type="button"
+                            class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700"
+                            @click="togglePreview(false)"
+                        >
+                            Remove the link
+                        </button>
+                    </div>
+                </PanelSection>
+
+                <PanelSection title="Uptime" :badge="uptime.available ? `${uptime.availability}%` : 'no check'">
+                    <div v-if="uptime.last" class="space-y-1 text-[12px] text-slate-600">
+                        <p>
+                            Last check <strong :class="uptime.last.ok ? 'text-emerald-700' : 'text-rose-700'">{{ uptime.last.ok ? 'answered' : 'failed' }}</strong>
+                            {{ uptime.last.at }}.
+                        </p>
+                        <p class="font-mono text-[11px] text-slate-500">
+                            {{ uptime.last.status ?? 'no status' }} · {{ uptime.last.ms ?? '?' }} ms
+                        </p>
+                        <p v-if="uptime.last.error" class="text-[11px] text-rose-700">{{ uptime.last.error }}</p>
+                        <p class="text-[11px] text-slate-500">
+                            {{ uptime.up }} of {{ uptime.total }} checks passed in the last 24 hours.
+                        </p>
+                    </div>
+                    <p v-else class="text-[12px] text-slate-500">
+                        No check yet. The panel opens every site every five minutes and mails the owner of a site that
+                        is down.
+                    </p>
+                    <button
+                        type="button"
+                        class="mt-3 rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700"
+                        @click="checkUptime"
+                    >
+                        Check now
+                    </button>
+                </PanelSection>
+            </div>
+
+            <PanelSection title="Traffic" :badge="traffic.available ? `${traffic.hits} hits` : 'no log'">
+                <div v-if="traffic.available" class="grid gap-4 sm:grid-cols-3">
+                    <div>
+                        <p class="text-[11px] tracking-wide text-slate-500 uppercase">Busiest pages</p>
+                        <ul v-if="traffic.topPages.length" class="mt-1 space-y-0.5 text-[11.5px]">
+                            <li v-for="row in traffic.topPages" :key="row.path" class="flex justify-between gap-2">
+                                <span class="truncate font-mono text-[11px] text-slate-700">{{ row.path }}</span>
+                                <span class="shrink-0 text-slate-500">{{ row.hits }}</span>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-1 text-[11.5px] text-slate-500">No page in the log yet.</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] tracking-wide text-slate-500 uppercase">Answers</p>
+                        <ul v-if="Object.keys(traffic.statuses).length" class="mt-1 space-y-0.5 text-[11.5px]">
+                            <li v-for="(count, code) in traffic.statuses" :key="code" class="flex justify-between gap-2">
+                                <span class="font-mono text-[11px] text-slate-700">{{ code }}</span>
+                                <span class="text-slate-500">{{ count }}</span>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-1 text-[11.5px] text-slate-500">No answer in the log yet.</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] tracking-wide text-slate-500 uppercase">From other sites</p>
+                        <ul v-if="traffic.referrers.length" class="mt-1 space-y-0.5 text-[11.5px]">
+                            <li v-for="row in traffic.referrers" :key="row.host" class="flex justify-between gap-2">
+                                <span class="truncate text-slate-700">{{ row.host }}</span>
+                                <span class="shrink-0 text-slate-500">{{ row.hits }}</span>
+                            </li>
+                        </ul>
+                        <p v-else class="mt-1 text-[11.5px] text-slate-500">No outside link yet.</p>
+                    </div>
+                </div>
+                <p v-if="traffic.available" class="mt-3 text-[11px] text-slate-500">
+                    {{ traffic.unique }} address(es) and {{ sizeLabel(traffic.bytes) }} in this log.
+                    The count starts when the log rotates.
+                </p>
+                <p v-else class="text-[12px] text-slate-500">
+                    No access log on this machine yet. The panel reads
+                    <code class="font-mono">{{ website.domain }}.access.log</code> in the log folder.
+                </p>
+            </PanelSection>
         </div>
     </AppLayout>
 </template>

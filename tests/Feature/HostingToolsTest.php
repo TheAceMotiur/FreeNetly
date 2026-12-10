@@ -199,7 +199,10 @@ it('checks a cron schedule and writes the crontab', function () {
 
     expect($task->command)->toContain('crontab')
         ->and(file_get_contents(storage_path('app/private/cron/'.$this->owner->username.'.cron')))
-        ->toContain('0 3 * * * /usr/bin/php cron.php');
+        ->toContain('0 3 * * * /bin/sh -c')
+        ->toContain('/usr/bin/php cron.php')
+        ->toContain('.panel-cron/results')
+        ->toContain('# Nightly');
 });
 
 it('rejects a cron job with a bad schedule', function () {

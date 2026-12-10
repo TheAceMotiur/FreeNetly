@@ -15,9 +15,13 @@ use Illuminate\Support\Carbon;
  * @property int|null $user_id
  * @property string $filename
  * @property int $size_bytes
+ * @property int $files
+ * @property Carbon|null $checked_at
+ * @property string|null $check_status
+ * @property string|null $check_result
  * @property Carbon|null $created_at
  */
-#[Fillable(['website_id', 'user_id', 'filename', 'size_bytes'])]
+#[Fillable(['website_id', 'user_id', 'filename', 'size_bytes', 'manifest', 'files', 'checked_at', 'check_status', 'check_result'])]
 class WebsiteBackup extends Model
 {
     public const UPDATED_AT = null;
@@ -29,6 +33,9 @@ class WebsiteBackup extends Model
     {
         return [
             'size_bytes' => 'integer',
+            'manifest' => 'array',
+            'files' => 'integer',
+            'checked_at' => 'datetime',
             'created_at' => 'datetime',
         ];
     }

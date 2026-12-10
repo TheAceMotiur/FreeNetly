@@ -2,6 +2,8 @@
 
 use App\Http\Middleware\AccountGuard;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\BlockSandboxWrites;
+use App\Http\Middleware\EnsureIdempotency;
 use App\Http\Middleware\EnsureInstallerAccess;
 use App\Http\Middleware\EnsureStackComponent;
 use App\Http\Middleware\EnsureStackInstalled;
@@ -9,6 +11,7 @@ use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureUserIsReseller;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequireTwoFactor;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -39,12 +42,16 @@ return Application::configure(basePath: dirname(__DIR__))
             'reseller' => EnsureUserIsReseller::class,
             'active' => EnsureUserIsActive::class,
             'api.token' => AuthenticateApiToken::class,
+            'api.idempotency' => EnsureIdempotency::class,
+            'api.sandbox' => BlockSandboxWrites::class,
+            'two-factor.policy' => RequireTwoFactor::class,
         ]);
 
         $middleware->web(append: [
             AccountGuard::class,
             HandleInertiaRequests::class,
             EnsureStackInstalled::class,
+            RequireTwoFactor::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);
     })

@@ -76,9 +76,15 @@ use Illuminate\Support\Carbon;
     'company_name',
     'support_email',
     'brand_color',
+    'brand_logo',
     'panel_domain',
     'ns1',
     'ns2',
+    'shell_enabled',
+    'cancel_at',
+    'max_cpu_percent',
+    'max_memory_mb',
+    'max_processes',
 ])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable
@@ -149,7 +155,17 @@ class User extends Authenticatable
             'role' => UserRole::class,
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
+            'shell_enabled' => 'boolean',
+            'cancel_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return HasMany<SshKey, covariant $this>
+     */
+    public function sshKeys(): HasMany
+    {
+        return $this->hasMany(SshKey::class);
     }
 
     /**

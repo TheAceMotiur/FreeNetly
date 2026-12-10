@@ -27,6 +27,8 @@ const icons: Record<string, string[]> = {
     plus: ['M12 5v14', 'M5 12h14'],
     pencil: ['M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17z', 'M14.5 6.5l3 3'],
     trash: ['M4 7h16', 'M9.5 7V4.5h5V7', 'M6.5 7l.9 12.5h9.2L17.5 7'],
+    'credit-card': ['M3 6h18v12H3z', 'M3 10h18', 'M7 15h4'],
+    book: ['M5 4h9a3 3 0 013 3v13H8a3 3 0 01-3-3z', 'M17 7h2v13h-2'],
     copy: ['M8.5 8.5h11v11h-11z', 'M5.5 15.5V4.5h11'],
     check: ['M5 12.5l4.5 4.5L19 6.5'],
     x: ['M6 6l12 12', 'M18 6L6 18'],
