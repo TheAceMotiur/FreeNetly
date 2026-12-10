@@ -2,13 +2,11 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\UserRole;
 use App\Models\StackInstall;
 use App\Models\User;
 use App\Services\StackInstaller;
 use App\Services\StackManager;
 use Illuminate\Console\Command;
-use Illuminate\Support\Str;
 
 class InstallStackCommand extends Command
 {
@@ -64,7 +62,7 @@ class InstallStackCommand extends Command
 
     /**
      * The panel needs one way in. When no account exists yet, create the first
-     * administrator and print the password once for the operator.
+     * administrator from the server user and print the password once.
      */
     private function ensureAdministrator(): void
     {
@@ -72,19 +70,9 @@ class InstallStackCommand extends Command
             return;
         }
 
-        $password = Str::password(16, symbols: true);
-
-        User::query()->create([
-            'name' => 'Panel Admin',
-            'email' => 'admin@freenetly.local',
-            'password' => $password,
-            'role' => UserRole::Admin,
-        ]);
-
         $this->newLine();
-        $this->line('<comment>First administrator created</comment>');
-        $this->line('  E-mail: admin@freenetly.local');
-        $this->line('  Password: '.$password);
-        $this->line('Sign in at /login and change the password on the account page.');
+        $this->line('<comment>First administrator</comment>');
+
+        $this->call('panel:admin', ['--name' => 'Server Administrator']);
     }
 }

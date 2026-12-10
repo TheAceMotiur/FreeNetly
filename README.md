@@ -35,23 +35,35 @@ administrator. It never pretends a command ran.
 
 ```bash
 chmod +x install.sh
-./install.sh --demo
+./install.sh --prod
 ```
 
 Then open <http://127.0.0.1:8000/installer> and press **One-click install**.
 
-- `--demo` loads sample websites, databases, mailboxes and FTP accounts.
+The setup is fresh. It adds no websites, databases, mailboxes or sample
+accounts. The panel starts empty.
+
 - `--prod` installs PHP dependencies without dev packages.
+- `PANEL_ADMIN_PASSWORD` sets the password of the first administrator. Without
+  it, the script makes a random password and prints it.
 - `PORT` (default 8000) and `HOST` (default 127.0.0.1) change the address.
 
 The script checks for PHP, Composer and npm, installs dependencies, creates
-`.env`, makes the schema, records the stack, builds the frontend and starts the
-panel.
+`.env`, makes the schema, creates the first administrator, records the stack,
+builds the frontend and starts the panel.
 
-The first administrator is made for you. Without `--demo`, `panel:install`
-prints the e-mail and password of the first account. With `--demo`, sign in as
-`admin@freenetly.test` (administrator) or `maya@freenetly.test` (account); both
-use the password `password`. Change them on the account page.
+### First sign in
+
+The login works like WHM: the login name is the server user, usually `root`.
+
+- The panel makes one administrator. Its login name is the user that ran the
+  script, usually `root`.
+- Its password is `PANEL_ADMIN_PASSWORD`, or the random one the script prints.
+  Set `PANEL_ADMIN_PASSWORD` to the root password to sign in with `root` and
+  the root password, as in WHM.
+- The panel keeps its own password. It does not read the system password.
+- Open `/login` and sign in with that name and password.
+- Change the password on the account page after the first sign in.
 
 ### Manual start
 
@@ -64,6 +76,9 @@ php artisan panel:install
 npm install && npm run build
 php artisan serve
 ```
+
+`panel:install` creates the first administrator when none exists. It uses the
+server user name and prints the password once.
 
 ## What the installer does
 
@@ -144,14 +159,16 @@ still owns items cannot be deleted, so its data is never orphaned.
 php artisan panel:install                 # install or reinstall the stack
 php artisan panel:install --install-id=3  # continue a record from the panel
 php artisan panel:admin                   # create or promote an administrator
-php artisan panel:admin --email=you@example.com --password=...
+php artisan panel:admin --username=root --password=...
 php artisan panel:installer-token         # show the remote access token
-php artisan db:seed --class=PanelSeeder   # demo accounts and demo data
 php artisan migrate                       # schema
 php artisan test --compact                # tests
 vendor/bin/pint                           # code style
 npm run build                             # frontend bundle
 ```
+
+`panel:admin` uses the server user as the login name when `--username` is
+empty. It prints the login name and the password.
 
 ## Installer access
 

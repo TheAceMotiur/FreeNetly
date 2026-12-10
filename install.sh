@@ -12,7 +12,6 @@ cd "$(dirname "$0")"
 
 PORT="${PORT:-8000}"
 HOST="${HOST:-127.0.0.1}"
-DEMO=0
 PROD=0
 
 usage() {
@@ -21,21 +20,19 @@ FreeNetly one-click installer
 
 Usage: ./install.sh [options]
 
-  --demo      Load the sample websites, databases, mailboxes and FTP accounts
   --prod      Install PHP dependencies without dev packages
   -h, --help  Show this help
 
-Environment: PORT (default 8000), HOST (default 127.0.0.1)
+Environment: PORT (default 8000), HOST (default 127.0.0.1),
+             PANEL_ADMIN_PASSWORD (default: one is generated and printed)
 
 The Apache + Nginx hybrid stack is installed automatically.
+The setup is fresh: it adds no websites, databases, mailboxes or demo accounts.
 EOF
 }
 
 for arg in "$@"; do
     case "$arg" in
-        --demo)
-            DEMO=1
-            ;;
         --prod)
             PROD=1
             ;;
@@ -94,11 +91,10 @@ chmod -R u+rwX storage bootstrap/cache 2>/dev/null || true
 step "Creating the database schema"
 php artisan migrate --force
 
-if [ "$DEMO" -eq 1 ]; then
-    step "Loading the demo data"
-    php artisan db:seed --class=PanelSeeder --force
-    printf 'Demo sign-in: admin@freenetly.test or maya@freenetly.test, password "password".\n'
-fi
+step "Creating the first administrator"
+SERVER_USER="$(id -un)"
+ADMIN_PASSWORD="${PANEL_ADMIN_PASSWORD:-$(php -r 'echo bin2hex(random_bytes(9));')}"
+php artisan panel:admin --username="$SERVER_USER" --password="$ADMIN_PASSWORD" --no-interaction
 
 step "Installing the Apache + Nginx hybrid stack"
 php artisan panel:install --no-interaction
@@ -132,7 +128,7 @@ TOKEN="$(php artisan panel:installer-token --no-interaction 2>/dev/null | head -
 
 printf '\n\033[1;32mFreeNetly is ready.\033[0m\n'
 printf 'Apache + Nginx hybrid installed. Open http://%s:%s/login\n' "$HOST" "$PORT"
-printf 'No sign-in details above? Run: php artisan panel:admin\n'
+printf 'Sign in as %s with the password printed above.\n' "$SERVER_USER"
 printf 'Installer token (for remote access): %s\n' "$TOKEN"
 printf 'Press Ctrl+C to stop the server.\n\n'
 

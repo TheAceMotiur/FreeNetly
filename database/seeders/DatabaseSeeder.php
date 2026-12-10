@@ -2,19 +2,16 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
-     * Seed the demo panel: one administrator and four accounts, each with its
-     * own websites, databases, mailboxes and FTP users.
+     * A fresh install seeds nothing. The panel starts empty and the first
+     * administrator is made by panel:install or install.sh.
      */
     public function run(): void
     {
-        $this->call(PanelSeeder::class);
+        //
     }
 }
