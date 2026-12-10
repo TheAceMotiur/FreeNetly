@@ -62,7 +62,7 @@ class PanelImporter
             $website = Website::query()->create([
                 'user_id' => $owner->id,
                 'domain' => $domain,
-                'engine' => WebServerEngine::Hybrid,
+                'engine' => WebServerEngine::Apache,
                 'document_root' => '/var/www/'.$domain.'/public_html',
                 'php_version' => (string) config('panel.php_versions.0', '8.4'),
                 'port' => 80,

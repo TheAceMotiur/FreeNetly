@@ -33,72 +33,99 @@ interface NavItem {
     icon: string;
 }
 
+interface NavGroup {
+    label: string;
+    items: NavItem[];
+}
+
 const page = usePage<SharedProps>();
 
 const stack = computed<InstalledStack | null>(() => page.props.stack ?? null);
 
-const navigation = computed<NavItem[]>(() => {
+const navGroups = computed<NavGroup[]>(() => {
     const installed = stack.value?.installed === true;
     const available = stack.value?.available ?? {};
+    const role = page.props.auth?.user?.role;
 
-    return [
-        { name: 'Software', href: installerIndex().url, icon: 'bolt' },
-        ...(installed
-            ? [
-                  { name: 'Dashboard', href: dashboard().url, icon: 'grid' },
-                  { name: 'Websites', href: websitesIndex().url, icon: 'globe' },
-                  ...(available.database
-                      ? [
-                            {
-                                name: 'Databases',
-                                href: databasesIndex().url,
-                                icon: 'database',
-                            },
-                        ]
-                      : []),
-                  ...(available.mail
-                      ? [{ name: 'E-Mail', href: mailIndex().url, icon: 'mail' }]
-                      : []),
-                  ...(available.ftp
-                      ? [
-                            {
-                                name: 'FTP / SFTP',
-                                href: ftpIndex().url,
-                                icon: 'folder',
-                            },
-                        ]
-                      : []),
-                  { name: 'Services', href: services().url, icon: 'server' },
-                  { name: 'Billing', href: '/billing', icon: 'credit-card' },
-                  ...(page.props.auth?.user?.role === 'reseller'
-                      ? [
-                            { name: 'Clients', href: '/reseller/clients', icon: 'users' },
-                            { name: 'Plans', href: '/reseller/plans', icon: 'layers' },
-                            { name: 'Reseller settings', href: '/reseller/settings', icon: 'settings' },
-                        ]
-                      : []),
-                  ...(page.props.auth?.user?.role === 'admin'
-                      ? [
-                            { name: 'Accounts', href: '/admin/users', icon: 'users' },
-                            { name: 'Plans', href: '/admin/plans', icon: 'layers' },
-                            { name: 'Servers', href: '/admin/servers', icon: 'server' },
-                            { name: 'Provisioning', href: '/admin/provision', icon: 'layers' },
-                            { name: 'Health', href: '/admin/health', icon: 'server' },
-                            { name: 'Security', href: '/admin/security', icon: 'shield' },
-                            { name: 'Import', href: '/admin/import', icon: 'upload' },
-                            { name: 'Transfers', href: '/admin/transfers', icon: 'arrow' },
-                            { name: 'WordPress', href: '/admin/wordpress', icon: 'globe' },
-                            { name: 'Activity', href: '/admin/activity', icon: 'clock' },
-                            { name: 'Host steps', href: '/admin/commands', icon: 'terminal' },
-                            { name: 'Host tasks', href: '/admin/host-tasks', icon: 'play' },
-                            { name: 'API log', href: '/admin/api-log', icon: 'key' },
-                            { name: 'API docs', href: '/admin/openapi', icon: 'book' },
-                        ]
-                      : []),
-              ]
-            : []),
+    if (!installed) {
+        return [
+            {
+                label: 'Setup',
+                items: [{ name: 'Software', href: installerIndex().url, icon: 'bolt' }],
+            },
+        ];
+    }
+
+    const hosting: NavItem[] = [
+        { name: 'Dashboard', href: dashboard().url, icon: 'grid' },
+        { name: 'Websites', href: websitesIndex().url, icon: 'globe' },
     ];
+
+    if (available.database) {
+        hosting.push({ name: 'Databases', href: databasesIndex().url, icon: 'database' });
+    }
+
+    if (available.mail) {
+        hosting.push({ name: 'E-Mail', href: mailIndex().url, icon: 'mail' });
+    }
+
+    if (available.ftp) {
+        hosting.push({ name: 'FTP / SFTP', href: ftpIndex().url, icon: 'folder' });
+    }
+
+    hosting.push({ name: 'Services', href: services().url, icon: 'server' });
+
+    const groups: NavGroup[] = [{ label: 'Web hosting', items: hosting }];
+
+    if (role === 'reseller') {
+        groups.push({
+            label: 'Reseller',
+            items: [
+                { name: 'Clients', href: '/reseller/clients', icon: 'users' },
+                { name: 'Plans', href: '/reseller/plans', icon: 'layers' },
+                { name: 'Reseller settings', href: '/reseller/settings', icon: 'settings' },
+            ],
+        });
+    }
+
+    if (role === 'admin') {
+        groups.push(
+            {
+                label: 'Server admin',
+                items: [
+                    { name: 'Accounts', href: '/admin/users', icon: 'users' },
+                    { name: 'Plans', href: '/admin/plans', icon: 'layers' },
+                    { name: 'Servers', href: '/admin/servers', icon: 'server' },
+                    { name: 'Provisioning', href: '/admin/provision', icon: 'layers' },
+                    { name: 'Health', href: '/admin/health', icon: 'server' },
+                    { name: 'Security', href: '/admin/security', icon: 'shield' },
+                    { name: 'Import', href: '/admin/import', icon: 'upload' },
+                    { name: 'Transfers', href: '/admin/transfers', icon: 'arrow' },
+                    { name: 'WordPress', href: '/admin/wordpress', icon: 'globe' },
+                    { name: 'Activity', href: '/admin/activity', icon: 'clock' },
+                ],
+            },
+            {
+                label: 'System',
+                items: [
+                    { name: 'Host steps', href: '/admin/commands', icon: 'terminal' },
+                    { name: 'Host tasks', href: '/admin/host-tasks', icon: 'play' },
+                    { name: 'API log', href: '/admin/api-log', icon: 'key' },
+                    { name: 'API docs', href: '/admin/openapi', icon: 'book' },
+                ],
+            },
+        );
+    }
+
+    groups.push({
+        label: 'Setup',
+        items: [{ name: 'Software', href: installerIndex().url, icon: 'bolt' }],
+    });
+
+    return groups;
 });
+
+const navigation = computed<NavItem[]>(() => navGroups.value.flatMap((group) => group.items));
 
 const currentPath = computed(() => page.url.split('?')[0]);
 
@@ -123,6 +150,7 @@ const userRole = computed(() => {
     return role === 'reseller' ? 'Reseller' : 'Account';
 });
 const menuOpen = ref(false);
+const navOpen = ref(false);
 
 function signOut(): void {
     router.post('/logout');
@@ -208,6 +236,13 @@ watch(
     },
     { immediate: true },
 );
+
+watch(
+    () => page.url,
+    () => {
+        navOpen.value = false;
+    },
+);
 </script>
 
 <template>
@@ -252,13 +287,30 @@ watch(
                 that the scheduler and the worker run.
             </span>
         </div>
+
         <header class="sticky top-0 z-40">
             <div
                 class="bg-gradient-to-b from-[#2389c2] to-[#156c9b] shadow-[0_2px_6px_rgba(10,40,60,0.25)]"
             >
-                <div
-                    class="mx-auto flex h-[62px] max-w-[1600px] items-center gap-3 px-3 sm:px-5"
-                >
+                <div class="flex h-[62px] items-center gap-3 px-3 sm:px-5">
+                    <button
+                        type="button"
+                        class="flex h-9 w-9 shrink-0 items-center justify-center rounded text-white transition hover:bg-white/15 lg:hidden"
+                        aria-label="Open menu"
+                        :aria-expanded="navOpen"
+                        @click="navOpen = true"
+                    >
+                        <svg viewBox="0 0 24 24" class="h-5 w-5" aria-hidden="true">
+                            <path
+                                d="M4 7h16M4 12h16M4 17h16"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                            />
+                        </svg>
+                    </button>
+
                     <Link
                         :href="dashboard().url"
                         class="flex shrink-0 items-center gap-2.5"
@@ -285,7 +337,7 @@ watch(
                                 stroke-linejoin="round"
                             />
                         </svg>
-                        <span class="leading-none">
+                        <span class="hidden leading-none sm:block">
                             <span
                                 class="block text-[19px] font-bold tracking-tight text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.2)]"
                             >
@@ -428,58 +480,123 @@ watch(
                         </div>
                     </div>
                 </div>
-
-                <div class="border-t border-white/15 bg-[#12628f]/35">
-                    <nav
-                        class="mx-auto flex max-w-[1600px] items-center gap-0.5 overflow-x-auto px-2 sm:px-4"
-                        aria-label="Main navigation"
-                    >
-                        <Link
-                            v-for="item in navigation"
-                            :key="item.href"
-                            :href="item.href"
-                            class="flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12.5px] font-medium whitespace-nowrap transition"
-                            :class="
-                                isActive(item.href)
-                                    ? 'border-white bg-white/10 text-white'
-                                    : 'border-transparent text-[#cde9fb] hover:bg-white/10 hover:text-white'
-                            "
-                            :aria-current="isActive(item.href) ? 'page' : undefined"
-                        >
-                            <Icon :name="item.icon" :size="14" />
-                            {{ item.name }}
-                        </Link>
-                        <span
-                            class="ml-auto hidden pr-1 font-mono text-[10.5px] text-[#a9d6ee] sm:block"
-                        >
-                            v{{ panelVersion }}
-                        </span>
-                    </nav>
-                </div>
             </div>
         </header>
 
-        <main class="mx-auto max-w-[1600px] px-3 py-4 sm:px-5">
-            <div
-                class="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-[#d8e0e7] pb-3"
+        <div class="flex items-start">
+            <aside
+                class="sticky top-[62px] hidden h-[calc(100vh-62px)] w-[240px] shrink-0 flex-col overflow-y-auto border-r border-[#d8e0e7] bg-white lg:flex"
+                aria-label="Main navigation"
             >
-                <div>
-                    <h1
-                        class="text-[18px] leading-6 font-semibold tracking-tight text-[#1d3d52]"
-                    >
-                        {{ title }}
-                    </h1>
-                    <p v-if="subtitle" class="mt-0.5 text-[12px] text-slate-500">
-                        {{ subtitle }}
-                    </p>
+                <nav class="flex-1 py-3">
+                    <div v-for="group in navGroups" :key="group.label" class="mb-3 last:mb-0">
+                        <p
+                            class="px-4 pb-1.5 text-[10px] font-semibold tracking-[0.1em] text-[#7b93a5] uppercase"
+                        >
+                            {{ group.label }}
+                        </p>
+                        <Link
+                            v-for="item in group.items"
+                            :key="item.href"
+                            :href="item.href"
+                            class="mx-2 flex items-center gap-2.5 rounded px-2.5 py-[7px] text-[12.5px] font-medium transition"
+                            :class="
+                                isActive(item.href)
+                                    ? 'bg-[#e3f1fb] text-[#12628f] shadow-[inset_3px_0_0_#2389c2]'
+                                    : 'text-slate-600 hover:bg-[#f2f7fb] hover:text-[#156c9b]'
+                            "
+                            :aria-current="isActive(item.href) ? 'page' : undefined"
+                        >
+                            <Icon
+                                :name="item.icon"
+                                :size="15"
+                                :class="isActive(item.href) ? 'text-[#2389c2]' : 'text-[#7b93a5]'"
+                            />
+                            {{ item.name }}
+                        </Link>
+                    </div>
+                </nav>
+                <div class="border-t border-[#eef1f4] px-4 py-2.5 font-mono text-[10.5px] text-[#93a8b8]">
+                    v{{ panelVersion }}
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <slot name="actions" />
-                </div>
-            </div>
+            </aside>
 
-            <slot />
-        </main>
+            <main class="min-w-0 flex-1 px-3 py-4 sm:px-5">
+                <div
+                    class="mb-3 flex flex-wrap items-end justify-between gap-3 border-b border-[#d8e0e7] pb-3"
+                >
+                    <div>
+                        <h1
+                            class="text-[18px] leading-6 font-semibold tracking-tight text-[#1d3d52]"
+                        >
+                            {{ title }}
+                        </h1>
+                        <p v-if="subtitle" class="mt-0.5 text-[12px] text-slate-500">
+                            {{ subtitle }}
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <slot name="actions" />
+                    </div>
+                </div>
+
+                <slot />
+            </main>
+        </div>
+
+        <div
+            v-if="navOpen"
+            class="fixed inset-0 z-50 lg:hidden"
+            role="dialog"
+            aria-modal="true"
+        >
+            <div class="absolute inset-0 bg-slate-900/45" @click="navOpen = false" />
+            <aside
+                class="relative flex h-full w-[260px] flex-col overflow-y-auto bg-white shadow-xl"
+                aria-label="Main navigation"
+            >
+                <div class="flex h-[62px] shrink-0 items-center justify-between bg-[#156c9b] px-4">
+                    <span class="text-[15px] font-bold text-white">FreeNetly</span>
+                    <button
+                        type="button"
+                        class="flex h-8 w-8 items-center justify-center rounded text-white/90 transition hover:bg-white/15"
+                        aria-label="Close menu"
+                        @click="navOpen = false"
+                    >
+                        <Icon name="x" :size="16" />
+                    </button>
+                </div>
+                <nav class="flex-1 py-3">
+                    <div v-for="group in navGroups" :key="group.label" class="mb-3 last:mb-0">
+                        <p
+                            class="px-4 pb-1.5 text-[10px] font-semibold tracking-[0.1em] text-[#7b93a5] uppercase"
+                        >
+                            {{ group.label }}
+                        </p>
+                        <Link
+                            v-for="item in group.items"
+                            :key="item.href"
+                            :href="item.href"
+                            class="mx-2 flex items-center gap-2.5 rounded px-2.5 py-[7px] text-[12.5px] font-medium transition"
+                            :class="
+                                isActive(item.href)
+                                    ? 'bg-[#e3f1fb] text-[#12628f] shadow-[inset_3px_0_0_#2389c2]'
+                                    : 'text-slate-600 hover:bg-[#f2f7fb] hover:text-[#156c9b]'
+                            "
+                            :aria-current="isActive(item.href) ? 'page' : undefined"
+                            @click="navOpen = false"
+                        >
+                            <Icon
+                                :name="item.icon"
+                                :size="15"
+                                :class="isActive(item.href) ? 'text-[#2389c2]' : 'text-[#7b93a5]'"
+                            />
+                            {{ item.name }}
+                        </Link>
+                    </div>
+                </nav>
+            </aside>
+        </div>
 
         <div
             class="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 sm:items-end"

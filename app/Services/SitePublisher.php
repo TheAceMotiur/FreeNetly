@@ -132,9 +132,7 @@ final class SitePublisher
             $index++;
         }
 
-        $commands[] = 'nginx -t';
         $commands[] = 'apache2ctl configtest';
-        $commands[] = 'systemctl reload nginx';
         $commands[] = 'systemctl reload apache2';
 
         return $commands;

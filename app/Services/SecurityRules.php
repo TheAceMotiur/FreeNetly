@@ -44,8 +44,9 @@ class SecurityRules
         file_put_contents($path, $this->allowListSnippet($website, $list));
 
         $task = $this->tasks->queue($actor, 'security', 'Limit wp-admin of '.$website->domain, [
-            'install -m 644 '.escapeshellarg($path).' '.escapeshellarg('/etc/nginx/snippets/'.$website->domain.'-admin.conf'),
-            'nginx -t && systemctl reload nginx',
+            'install -d -m 755 '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain),
+            'install -m 644 '.escapeshellarg($path).' '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain.'/30-admin.conf'),
+            'apache2ctl configtest && systemctl reload apache2',
         ], $website);
 
         app(Auditor::class)->record($actor, 'site.admin_allow_ips', $website, ['ips' => $list]);
@@ -63,6 +64,7 @@ class SecurityRules
             ($enabled ? 'Turn on' : 'Turn off').' ModSecurity for '.$website->domain,
             [
                 ($enabled ? 'a2enmod' : 'a2dismod').' security2',
+                'apache2ctl configtest',
                 'systemctl reload apache2',
             ],
             $website,
@@ -129,10 +131,9 @@ class SecurityRules
 
         $lines = [
             '# Written by FreeNetly: wp-admin allow list for '.$website->domain,
-            'location ~* ^/wp-admin/ {',
-            '    allow '.implode("\n    allow ", $ips).';',
-            '    deny all;',
-            '}',
+            '<LocationMatch "^/wp-admin/">',
+            '    Require ip '.implode(' ', $ips),
+            '</LocationMatch>',
         ];
 
         return implode(PHP_EOL, $lines).PHP_EOL;

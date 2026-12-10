@@ -13,7 +13,7 @@ class InstallStackCommand extends Command
     protected $signature = 'panel:install
                             {--install-id= : Continue an install record created by the panel}';
 
-    protected $description = 'Install the Apache + Nginx hybrid stack and move every website onto it';
+    protected $description = 'Install the Apache stack and move every website onto it';
 
     public function handle(StackInstaller $installer, StackManager $stacks): int
     {
@@ -30,7 +30,7 @@ class InstallStackCommand extends Command
 
             $install = $installer->resume($existing);
         } else {
-            $this->info('Installing the Apache + Nginx hybrid stack…');
+            $this->info('Installing Apache…');
             $install = $installer->run();
         }
 

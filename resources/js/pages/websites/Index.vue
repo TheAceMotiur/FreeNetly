@@ -397,7 +397,7 @@ onMounted(() => {
                     <p class="mt-0.5 text-[12px] text-slate-500">
                         {{
                             websites.length === 0
-                                ? 'Create a virtual host on the Apache + Nginx hybrid setup.'
+                                ? 'Create a virtual host on Apache.'
                                 : 'Try a different search term.'
                         }}
                     </p>

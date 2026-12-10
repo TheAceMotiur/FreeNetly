@@ -19,7 +19,6 @@ Schedule::command('panel:backups')->dailyAt('02:30');
 Schedule::command('panel:lifecycle')->dailyAt('05:00');
 Schedule::command('panel:prune')->weeklyOn(1, '04:00');
 Schedule::command('panel:monitor --mail')->hourlyAt(20);
-Schedule::command('panel:billing')->dailyAt('07:00');
 Schedule::command('panel:deliverability')->dailyAt('04:30');
 Schedule::command('panel:wp-audit')->dailyAt('05:10');
 Schedule::command('panel:quarantine')->hourly();

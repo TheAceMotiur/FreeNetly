@@ -28,12 +28,12 @@ final class StackManager
 
     public function engine(): ?WebServerEngine
     {
-        return $this->installed() === null ? null : WebServerEngine::Hybrid;
+        return $this->installed() === null ? null : WebServerEngine::Apache;
     }
 
     /**
-     * Every website runs on the hybrid front/back pair, so there is no engine
-     * choice left to make in the panel.
+     * Every website runs on Apache, so there is no engine choice left to make
+     * in the panel.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -41,7 +41,7 @@ final class StackManager
     {
         return array_values(array_filter(
             WebServerEngine::options(),
-            static fn (array $option): bool => $option['value'] === WebServerEngine::Hybrid->value,
+            static fn (array $option): bool => $option['value'] === WebServerEngine::Apache->value,
         ));
     }
 
@@ -50,7 +50,7 @@ final class StackManager
      */
     public function engineValues(): array
     {
-        return [WebServerEngine::Hybrid->value];
+        return [WebServerEngine::Apache->value];
     }
 
     public function hasComponent(string $key): bool

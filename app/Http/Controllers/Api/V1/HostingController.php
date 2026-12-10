@@ -11,6 +11,7 @@ use App\Models\SslCertificate;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteBackup;
+use App\Services\AccountHome;
 use App\Services\AccountLimits;
 use App\Services\DnsZoneService;
 use App\Services\SslService;
@@ -61,8 +62,8 @@ class HostingController extends Controller
         $site = Website::query()->create([
             'user_id' => $actor->id,
             'domain' => strtolower((string) $data['domain']),
-            'engine' => WebServerEngine::Hybrid,
-            'document_root' => $data['document_root'] ?? '/var/www/'.$data['domain'].'/public_html',
+            'engine' => WebServerEngine::Apache,
+            'document_root' => $data['document_root'] ?? app(AccountHome::class)->documentRoot($actor, strtolower((string) $data['domain'])),
             'php_version' => $data['php_version'] ?? (string) config('panel.php_versions.0', '8.4'),
             'port' => 80,
             'ssl_enabled' => true,

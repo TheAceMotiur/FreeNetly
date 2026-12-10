@@ -27,7 +27,7 @@ class WebsiteRequest extends FormRequest
                 'regex:/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/i',
                 Rule::unique('websites', 'domain')->ignore($this->route('website')),
             ],
-            'document_root' => ['required', 'string', 'max:255', 'starts_with:/'],
+            'document_root' => ['nullable', 'string', 'max:255', 'starts_with:/'],
             'php_version' => ['required', 'string', Rule::in(app(StackManager::class)->phpVersions())],
             'port' => ['required', 'integer', 'between:1,65535'],
             'ssl_enabled' => ['boolean'],
@@ -49,9 +49,7 @@ class WebsiteRequest extends FormRequest
 
         $this->merge([
             'domain' => $domain,
-            'document_root' => $documentRoot !== ''
-                ? rtrim($documentRoot, '/')
-                : '/var/www/'.$domain.'/public_html',
+            'document_root' => $documentRoot !== '' ? rtrim($documentRoot, '/') : '',
         ]);
     }
 }

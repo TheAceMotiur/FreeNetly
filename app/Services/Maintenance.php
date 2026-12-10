@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The maintenance switch of one site. Nginx reads one small snippet from a
+ * The maintenance switch of one site. Apache reads one small snippet from a
  * folder that is empty when the site is open, so nothing else must change.
  */
 class Maintenance
@@ -19,7 +19,7 @@ class Maintenance
 
     public function supports(Website $website): bool
     {
-        return in_array($website->engine, [WebServerEngine::Hybrid, WebServerEngine::Nginx], true);
+        return in_array($website->engine, [WebServerEngine::Apache, WebServerEngine::Hybrid], true);
     }
 
     /**
@@ -29,7 +29,7 @@ class Maintenance
     {
         if (! $this->supports($website)) {
             throw ValidationException::withMessages([
-                'maintenance' => 'Maintenance mode needs the Nginx front. This site uses '.$website->engine->label().'.',
+                'maintenance' => 'Maintenance mode needs Apache. This site uses '.$website->engine->label().'.',
             ]);
         }
 
@@ -44,55 +44,60 @@ class Maintenance
             'maintenance_ips' => $on && $ips !== [] ? $ips : null,
         ])->save();
 
-        $target = '/etc/nginx/snippets/'.$website->domain.'-maintenance.d/503.conf';
+        $directory = '/etc/apache2/freenetly/'.$website->domain;
+        $target = $directory.'/20-maintenance.conf';
 
         if (! $on) {
             return $this->tasks->queue($actor, 'maintenance', 'Close the maintenance page of '.$website->domain, [
                 'rm -f '.escapeshellarg($target),
-                'nginx -t',
-                'systemctl reload nginx',
+                'apache2ctl configtest',
+                'systemctl reload apache2',
             ], $website);
         }
+
+        app(WebsiteFileService::class)->write($website, 'errors/maintenance.html', $this->page($website));
 
         $file = storage_path('app/private/maintenance/'.$website->domain.'.conf');
         File::ensureDirectoryExists(dirname($file), 0750, true);
         File::put($file, $this->rules($website));
 
         return $this->tasks->queue($actor, 'maintenance', 'Open maintenance mode for '.$website->domain, [
-            'install -d -m 755 '.escapeshellarg(dirname($target)),
+            'install -d -m 755 '.escapeshellarg($directory),
             'install -m 644 '.escapeshellarg($file).' '.escapeshellarg($target),
-            'nginx -t',
-            'systemctl reload nginx',
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 
     /**
-     * The snippet Nginx reads. Every address in the list still sees the site,
+     * The page a visitor sees while the site is closed.
+     */
+    private function page(Website $website): string
+    {
+        $note = trim(strip_tags((string) $website->maintenance_note));
+        $note = $note === '' ? 'This site is down for a short update.' : $note;
+
+        return '<!doctype html><html><body><h1>Down for maintenance</h1><p>'.e($note).'</p></body></html>';
+    }
+
+    /**
+     * The snippet Apache reads. Every address in the list still sees the site,
      * and certificate renewal keeps its path.
      */
     private function rules(Website $website): string
     {
-        $note = trim(strip_tags((string) $website->maintenance_note));
-        $note = $note === '' ? 'This site is down for a short update.' : $note;
-        $body = '<h1>Down for maintenance</h1><p>'.e(str_replace('\\', '', $note)).'</p>';
-
         $lines = [
             '# Maintenance mode for '.$website->domain.' set by the FreeNetly control panel.',
-            'set $freenetly_maint 1;',
-            'if ($request_uri ~ ^/\.well-known/acme-challenge/) { set $freenetly_maint 0; }',
+            'RewriteEngine On',
+            'ErrorDocument 503 /errors/maintenance.html',
+            'RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/',
         ];
 
-        $ips = array_values((array) ($website->maintenance_ips ?? []));
-
-        if ($ips !== []) {
-            $pattern = implode('|', array_map(
-                static fn (string $ip): string => preg_quote($ip, '/'),
-                $ips,
-            ));
-            $lines[] = 'if ($remote_addr ~ "^('.$pattern.')$") { set $freenetly_maint 0; }';
+        foreach ((array) ($website->maintenance_ips ?? []) as $ip) {
+            $lines[] = 'RewriteCond %{REMOTE_ADDR} !='.preg_quote((string) $ip, '/');
         }
 
-        $lines[] = 'if ($freenetly_maint = 1) { return 503 "<!doctype html><html><body>'.$body.'</body></html>"; }';
+        $lines[] = 'RewriteRule ^ - [R=503,L]';
 
         return implode(PHP_EOL, $lines).PHP_EOL;
     }

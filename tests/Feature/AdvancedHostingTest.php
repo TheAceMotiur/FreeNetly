@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteBackup;
 use App\Services\BackupManager;
-use App\Services\Billing;
 use App\Services\DatabaseToolkit;
 use App\Services\Deliverability;
 use App\Services\DnsExtras;
@@ -175,7 +174,8 @@ it('finds obfuscated php and writes a waf rule', function () {
         ->assertRedirect();
 
     expect($this->site->fresh()->waf_enabled)->toBeTrue()
-        ->and(file_get_contents(storage_path('app/private/hardening/'.$this->domain.'/site.conf')))->toContain('modsecurity on');
+        ->and(file_get_contents(storage_path('app/private/hardening/'.$this->domain.'/site.conf')))->toContain('Hotlink protection')
+        ->and(HostTask::query()->latest('id')->value('command'))->toContain('a2enmod security2');
 });
 
 it('connects a repository and verifies a webhook signature', function () {
@@ -262,21 +262,6 @@ it('checks a backup and restores it into a new site', function () {
         ->and(file_get_contents(app(WebsiteFileService::class)->root($new).'/index.html'))->toBe('backup me');
 
     File::deleteDirectory(storage_path('app/private/sites/'.$new->domain));
-});
-
-it('makes an invoice and marks it overdue', function () {
-    $billing = app(Billing::class);
-    $invoice = $billing->invoice($this->owner, [['label' => 'Hosting', 'amount_cents' => 999]], now()->subDays(5));
-
-    expect($invoice->amount())->toBe('USD 9.99')
-        ->and($invoice->status)->toBe('open');
-
-    $billing->overdue();
-
-    expect($invoice->fresh()->status)->toBe('overdue');
-
-    $paid = $billing->markPaid($invoice->fresh());
-    expect($paid->status)->toBe('paid');
 });
 
 it('provisions a server with roles and a worker task', function () {

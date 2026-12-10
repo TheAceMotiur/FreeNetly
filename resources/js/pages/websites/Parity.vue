@@ -264,7 +264,7 @@ function csrf(): string {
                     Save the switch
                 </button>
                 <p v-if="!maintenance.supported" class="mt-2 text-[11.5px] text-amber-800">
-                    This site does not use the Nginx front, so it has no maintenance page.
+                    This site does not use Apache, so it has no maintenance page.
                 </p>
             </PanelSection>
 

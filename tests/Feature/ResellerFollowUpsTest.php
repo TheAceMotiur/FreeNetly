@@ -102,8 +102,8 @@ it('makes a preview link before the DNS of the site points here', function () {
 
     expect($this->site->preview_token)->not->toBeNull()
         ->and($task)->not->toBeNull()
-        ->and($task->command)->toContain('nginx -t')
-        ->and($task->command)->toContain('/etc/nginx/sites-enabled/freenetly-preview-');
+        ->and($task->command)->toContain('apache2ctl configtest')
+        ->and($task->command)->toContain('/etc/apache2/sites-enabled/freenetly-preview-');
 
     $this->actingAs($this->owner)
         ->get('/websites/'.$this->site->id.'/tools')
@@ -188,12 +188,13 @@ it('closes a site with a maintenance page and opens it again', function () {
 
     $this->site->refresh();
     $rules = File::get(storage_path('app/private/maintenance/'.$this->site->domain.'.conf'));
+    $page = File::get(storage_path('app/private/sites/'.$this->site->domain.'/errors/maintenance.html'));
 
     expect($this->site->maintenance_at)->not->toBeNull()
-        ->and($rules)->toContain('return 503')
+        ->and($rules)->toContain('[R=503,L]')
         ->and($rules)->toContain('acme-challenge')
         ->and($rules)->toContain('203\\.0\\.113\\.10')
-        ->and($rules)->toContain('Back in ten minutes');
+        ->and($page)->toContain('Back in ten minutes');
 
     $this->actingAs($this->owner)
         ->post('/websites/'.$this->site->id.'/maintenance', ['enabled' => false])

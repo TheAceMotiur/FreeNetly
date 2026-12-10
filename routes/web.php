@@ -22,8 +22,6 @@ use App\Http\Controllers\Admin\WordPressController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupArchiveController;
-use App\Http\Controllers\BillingController;
-use App\Http\Controllers\BillingLifecycleController;
 use App\Http\Controllers\CronJobController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseInstanceController;
@@ -117,9 +115,6 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     Route::delete('account/ssh/{key}', [SshKeyController::class, 'destroy'])->name('account.ssh.destroy');
     Route::post('account/shell', [SshKeyController::class, 'shell'])->name('account.shell');
 
-    Route::get('billing', [BillingController::class, 'index'])->name('billing.index');
-    Route::post('billing', [BillingController::class, 'store'])->name('billing.store');
-    Route::post('billing/{invoice}/pay', [BillingController::class, 'pay'])->name('billing.pay');
     Route::post('account/sessions', [AccountController::class, 'sessions'])->name('account.sessions');
     Route::delete('account/sessions/{session}', [AccountController::class, 'destroySession'])->name('account.sessions.destroy');
     Route::post('account/two-factor', [AccountController::class, 'startTwoFactor'])->name('account.two-factor.start');
@@ -220,10 +215,6 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     Route::post('mail/rules/catch-all', [MailRuleController::class, 'catchAll'])->name('mail.rules.catch-all');
     Route::post('mail/rules/enforce', [MailRuleController::class, 'enforce'])->name('mail.rules.enforce');
     Route::post('mail/{mailAccount}/send-limit', [MailRuleController::class, 'sendLimit'])->name('mail.send-limit');
-
-    Route::post('billing/{invoice}/renew', [BillingLifecycleController::class, 'renew'])->name('billing.renew');
-    Route::post('account/cancel', [BillingLifecycleController::class, 'cancel'])->name('account.cancel');
-    Route::post('account/resume', [BillingLifecycleController::class, 'resume'])->name('account.resume');
 
     Route::get('account/bandwidth', [AccountDataController::class, 'bandwidth'])->name('account.bandwidth');
     Route::post('account/plan', [AccountDataController::class, 'changePlan'])->name('account.plan');

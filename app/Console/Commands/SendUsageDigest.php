@@ -9,7 +9,7 @@ class SendUsageDigest extends Command
 {
     protected $signature = 'panel:usage-digest';
 
-    protected $description = 'Send each account one monthly note with its disk, traffic, sites and open invoices';
+    protected $description = 'Send each account one monthly note with its disk, traffic, sites and mailboxes';
 
     public function handle(UsageDigest $digest): int
     {

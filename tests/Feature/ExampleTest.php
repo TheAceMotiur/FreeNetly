@@ -25,6 +25,6 @@ it('renders the one-click hybrid installer', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('installer/Index')
             ->where('stack.value', 'hybrid')
-            ->has('stack.components', 8)
+            ->has('stack.components', 7)
             ->where('current.installed', false));
 });

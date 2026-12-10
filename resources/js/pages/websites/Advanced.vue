@@ -244,7 +244,7 @@ function readAlerts(): void {
                         <button type="button" class="rounded border border-slate-300 bg-white px-3 py-1.5 text-[12px] font-medium text-slate-700" @click="post(`/websites/${website.id}/runtime/stop`)">Stop app</button>
                     </div>
                 </form>
-                <p class="mt-2 text-[11px] text-slate-500">Files: <span class="font-mono">{{ runtime.proxyPath }}</span>. A root host worker must copy them to Nginx and systemd.</p>
+                <p class="mt-2 text-[11px] text-slate-500">Files: <span class="font-mono">{{ runtime.proxyPath }}</span>. A root host worker must copy them to Apache and systemd.</p>
             </PanelSection>
 
             <PanelSection title="Security" :badge="security.waf ? 'WAF on' : 'WAF off'">

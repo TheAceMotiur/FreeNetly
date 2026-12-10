@@ -10,6 +10,7 @@ use App\Models\LoginEvent;
 use App\Models\Plan;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\AccountHome;
 use App\Services\AccountLimits;
 use App\Services\Impersonation;
 use App\Services\TwoFactorService;
@@ -297,17 +298,25 @@ class UserController extends Controller
             ...$this->limitAttributes($request),
         ]);
 
+        $home = app(AccountHome::class)->provision($user);
+
         ActivityLog::record(
             'user.created',
             $user->email.' was created as '.$user->role->label().'.',
             $user,
-            [],
+            ['linux_user' => $home['status'], 'home' => $user->fresh()?->home_directory],
             $actor->email,
             $actor->id,
         );
 
+        $message = 'Account '.$user->email.' was created.';
+
+        $message .= $home['status'] === 'ok'
+            ? ' Linux user '.$user->username.' is ready in '.$user->homePath().'.'
+            : ' '.$home['detail'];
+
         return to_route('admin.users.index')
-            ->with('success', 'Account '.$user->email.' was created.');
+            ->with('success', $message);
     }
 
     public function update(UserRequest $request, User $user): RedirectResponse
@@ -503,6 +512,7 @@ class UserController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'username' => $user->username,
+            'homeDirectory' => $user->isHostingAccount() ? $user->homePath() : null,
             'role' => $user->role->value,
             'roleLabel' => $user->role->label(),
             'parentId' => $user->parent_id,

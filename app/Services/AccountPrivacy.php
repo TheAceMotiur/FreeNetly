@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\DatabaseInstance;
 use App\Models\FtpAccount;
-use App\Models\Invoice;
 use App\Models\MailAccount;
 use App\Models\User;
 use App\Models\Website;
@@ -58,11 +57,6 @@ class AccountPrivacy
                 'status' => $mailbox->status->value,
             ])->values()->all(),
             'ftp' => $ftp->pluck('username')->all(),
-            'invoices' => Invoice::query()->where('user_id', $user->id)->get()->map(fn (Invoice $invoice): array => [
-                'number' => $invoice->number,
-                'amount_cents' => $invoice->amount_cents,
-                'status' => $invoice->status,
-            ])->values()->all(),
         ];
 
         $directory = storage_path('app/private/exports');
@@ -139,7 +133,6 @@ class AccountPrivacy
         $target->mailAccounts()->delete();
         $target->ftpAccounts()->delete();
         $target->apiTokens()->delete();
-        Invoice::query()->where('user_id', $target->id)->delete();
         $target->delete();
 
         $this->audit->record($actor, 'account.erased', null, ['email' => $email, 'rows' => $rows]);

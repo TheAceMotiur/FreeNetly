@@ -118,51 +118,28 @@ final class HostExecutor
     }
 
     /**
-     * Check that the web servers accept the new files. Nothing is reloaded
-     * when this fails.
+     * Check that Apache accepts the new files. Nothing is reloaded when this
+     * fails.
      *
      * @return array{status: string, detail: string, command: string|null, output: string|null, exit: int|null}
      */
     public function testConfiguration(): array
     {
         if (! $this->canManageHost()) {
-            return $this->result('pending', 'nginx -t and the Apache config test run when the installer has root.');
-        }
-
-        $commands = [];
-        $nginx = $this->probe->path(['nginx']);
-
-        if ($nginx !== null) {
-            $commands[] = [$nginx, '-t'];
+            return $this->result('pending', 'apache2ctl configtest runs when the installer has root.');
         }
 
         $apache = $this->probe->path(['apache2ctl', 'apachectl', 'httpd']);
 
-        if ($apache !== null) {
-            $commands[] = [$apache, 'configtest'];
+        if ($apache === null) {
+            return $this->result('warn', 'No Apache binary was found, the configuration was not tested.');
         }
 
-        if ($commands === []) {
-            return $this->result('warn', 'No web server binary was found, the configuration was not tested.');
-        }
+        $run = $this->runner->run([$apache, 'configtest'], 30.0);
 
-        $output = [];
-        $failed = null;
-
-        foreach ($commands as $command) {
-            $run = $this->runner->run($command, 30.0);
-            $output[] = $run['command'].': '.($run['output'] === '' ? 'no output' : $run['output']);
-
-            if ($run['exit'] !== 0) {
-                $failed = $run;
-            }
-        }
-
-        $combined = ['command' => implode(' && ', array_column($commands, 0)), 'output' => implode("\n", $output), 'exit' => $failed['exit'] ?? 0];
-
-        return $failed === null
-            ? $this->result('ok', 'Nginx and Apache accepted the new files.', $combined)
-            : $this->result('failed', 'The configuration test failed, the files were not reloaded.', $combined);
+        return $run['exit'] === 0
+            ? $this->result('ok', 'Apache accepted the new files.', $run)
+            : $this->result('failed', 'The configuration test failed, the files were not reloaded.', $run);
     }
 
     /**
@@ -171,35 +148,24 @@ final class HostExecutor
     public function reloadServices(): array
     {
         if (! $this->canManageHost()) {
-            return $this->result('pending', WebServerEngine::Hybrid->restartCommand().' is queued for an administrator.');
+            return $this->result('pending', WebServerEngine::Apache->restartCommand().' is queued for an administrator.');
         }
 
-        $commands = array_values(array_filter([
-            $this->probe->path(['nginx']) === null ? null : $this->reloadCommandFor('nginx'),
-            $this->probe->path(['apache2', 'httpd', 'apache2ctl']) === null ? null : $this->reloadCommandFor('apache2'),
-        ]));
-
-        if ($commands === []) {
-            return $this->result('warn', 'Neither Nginx nor Apache is installed, there was nothing to reload.');
+        if ($this->probe->path(['apache2', 'httpd', 'apache2ctl']) === null) {
+            return $this->result('warn', 'Apache is not installed, there was nothing to reload.');
         }
 
-        $output = [];
-        $failed = null;
+        $command = $this->reloadCommandFor('apache2');
 
-        foreach ($commands as $command) {
-            $run = $this->runner->run($command, 60.0);
-            $output[] = $run['command'].': '.($run['output'] === '' ? 'no output' : $run['output']);
-
-            if ($run['exit'] !== 0) {
-                $failed = $run;
-            }
+        if ($command === null) {
+            return $this->result('warn', 'Apache has no reload command on this host.');
         }
 
-        $combined = ['command' => implode(' && ', array_map(fn (array $command): string => $this->runner->describe($command), $commands)), 'output' => implode("\n", $output), 'exit' => $failed['exit'] ?? 0];
+        $run = $this->runner->run($command, 60.0);
 
-        return $failed === null
-            ? $this->result('ok', 'Nginx and Apache reloaded with the new files.', $combined)
-            : $this->result('failed', 'A web server did not reload.', $combined);
+        return $run['exit'] === 0
+            ? $this->result('ok', 'Apache reloaded with the new files.', $run)
+            : $this->result('failed', 'Apache did not reload.', $run);
     }
 
     /**
@@ -265,7 +231,7 @@ final class HostExecutor
         }
 
         if (! $this->canManageHost()) {
-            return $this->result('pending', 'The end-to-end call runs through Nginx when the installer has root.');
+            return $this->result('pending', 'The end-to-end call runs through Apache when the installer has root.');
         }
 
         $curl = $this->probe->path(['curl']);
@@ -307,7 +273,7 @@ final class HostExecutor
             return $this->result('failed', $passed.' of '.$active->count().' site(s) answered; '.implode(', ', $failures).' did not.', $run);
         }
 
-        return $this->result('ok', $passed.' of '.$active->count().' site(s) answered through Nginx, Apache and PHP-FPM.', $run);
+        return $this->result('ok', $passed.' of '.$active->count().' site(s) answered through Apache and PHP-FPM.', $run);
     }
 
     /**

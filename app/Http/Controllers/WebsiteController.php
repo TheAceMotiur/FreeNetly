@@ -9,6 +9,7 @@ use App\Models\ActivityLog;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteBackup;
+use App\Services\AccountHome;
 use App\Services\AccountLimits;
 use App\Services\DnsZoneService;
 use App\Services\HostExecutor;
@@ -56,11 +57,12 @@ class WebsiteController extends Controller
             'phpVersions' => $phpVersions,
             'stack' => $this->stacks->payload(),
             'accounts' => $user->isAdmin()
-                ? User::query()->orderBy('name')->get(['id', 'name', 'email'])
+                ? User::query()->orderBy('name')->get(['id', 'name', 'email', 'username'])
                     ->map(fn (User $account): array => [
                         'id' => $account->id,
                         'name' => $account->name,
                         'email' => $account->email,
+                        'username' => $account->username,
                     ])->values()
                 : [],
             'canAssign' => $user->isAdmin(),
@@ -86,14 +88,24 @@ class WebsiteController extends Controller
 
         $this->limits->ensureDisk($user, 'domain');
 
+        $ownerId = $this->ownerId($request, $user);
+        $owner = User::query()->find($ownerId) ?? $user;
+        $attributes = $request->safe()->except(['ssl_enabled', 'force_https', 'gzip_enabled', 'user_id']);
+
+        if (! filled($attributes['document_root'] ?? null)) {
+            $attributes['document_root'] = app(AccountHome::class)->documentRoot($owner, (string) $attributes['domain']);
+        }
+
         $website = Website::query()->create([
-            ...$request->safe()->except(['ssl_enabled', 'force_https', 'gzip_enabled', 'user_id']),
-            'user_id' => $this->ownerId($request, $user),
-            'engine' => WebServerEngine::Hybrid,
+            ...$attributes,
+            'user_id' => $ownerId,
+            'engine' => WebServerEngine::Apache,
             'ssl_enabled' => $request->boolean('ssl_enabled'),
             'force_https' => $request->boolean('force_https'),
             'gzip_enabled' => $request->boolean('gzip_enabled'),
         ]);
+
+        app(AccountHome::class)->ensureSite($website);
 
         ActivityLog::record(
             'website.created',
@@ -106,7 +118,7 @@ class WebsiteController extends Controller
         $this->webhooks->dispatch($user, 'website.created', ['id' => $website->id, 'domain' => $website->domain]);
 
         return to_route('websites.show', $website)
-            ->with('success', 'Website '.$website->domain.' was created on the Apache + Nginx hybrid setup.')
+            ->with('success', 'Website '.$website->domain.' was created on Apache.')
             ->with('error', $this->host->ensureCertificate($website));
     }
 
@@ -142,7 +154,7 @@ class WebsiteController extends Controller
         $website->update([
             ...$request->safe()->except(['ssl_enabled', 'force_https', 'gzip_enabled', 'user_id']),
             'user_id' => $this->ownerId($request, $user, $website),
-            'engine' => WebServerEngine::Hybrid,
+            'engine' => WebServerEngine::Apache,
             'ssl_enabled' => $request->boolean('ssl_enabled'),
             'force_https' => $request->boolean('force_https'),
             'gzip_enabled' => $request->boolean('gzip_enabled'),
@@ -246,21 +258,21 @@ class WebsiteController extends Controller
 
         $previous = $website->engine->label();
         $website->update([
-            'engine' => WebServerEngine::Hybrid,
+            'engine' => WebServerEngine::Apache,
             'php_version' => $this->stacks->phpVersions()[0] ?? $website->php_version,
         ]);
 
         ActivityLog::record(
             'website.converted',
-            $website->domain.' moved from '.$previous.' to the Apache + Nginx hybrid setup.',
+            $website->domain.' moved from '.$previous.' to Apache.',
             $website,
-            ['from' => $previous, 'to' => WebServerEngine::Hybrid->label()],
+            ['from' => $previous, 'to' => WebServerEngine::Apache->label()],
             $user->email,
         );
 
         return to_route('websites.index')->with(
             'success',
-            $website->domain.' now runs on Apache + Nginx with PHP '.$website->php_version.'.',
+            $website->domain.' now runs on Apache with PHP '.$website->php_version.'.',
         );
     }
 

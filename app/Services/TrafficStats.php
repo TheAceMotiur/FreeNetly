@@ -83,7 +83,7 @@ class TrafficStats
 
     private function path(Website $website): ?string
     {
-        $directory = rtrim((string) config('panel.usage.access_logs', '/var/log/nginx'), '/');
+        $directory = rtrim((string) config('panel.usage.access_logs', '/var/log/apache2'), '/');
 
         foreach ([$website->domain.'.access.log', $website->domain.'.log'] as $candidate) {
             $path = $directory.'/'.$candidate;

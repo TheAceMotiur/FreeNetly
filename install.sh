@@ -2,9 +2,9 @@
 #
 # FreeNetly control panel — one-click installer
 #
-# Installs dependencies, prepares the database, records the Apache + Nginx
-# hybrid stack and builds the panel. There is nothing to choose afterwards:
-# every site runs Nginx in front and Apache behind it.
+# Installs dependencies, prepares the database, records the Apache stack and
+# builds the panel. There is nothing to choose afterwards: every site runs on
+# Apache on ports 80 and 443.
 #
 set -euo pipefail
 
@@ -26,7 +26,7 @@ Usage: ./install.sh [options]
 Environment: PORT (default 8000), HOST (default 127.0.0.1),
              PANEL_ADMIN_PASSWORD (default: one is generated and printed)
 
-The Apache + Nginx hybrid stack is installed automatically.
+The Apache stack is installed automatically.
 The setup is fresh: it adds no websites, databases, mailboxes or demo accounts.
 EOF
 }
@@ -96,7 +96,7 @@ SERVER_USER="$(id -un)"
 ADMIN_PASSWORD="${PANEL_ADMIN_PASSWORD:-$(php -r 'echo bin2hex(random_bytes(9));')}"
 php artisan panel:admin --username="$SERVER_USER" --password="$ADMIN_PASSWORD" --no-interaction
 
-step "Installing the Apache + Nginx hybrid stack"
+step "Installing the Apache stack"
 php artisan panel:install --no-interaction
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -127,7 +127,7 @@ php artisan optimize:clear >/dev/null
 TOKEN="$(php artisan panel:installer-token --no-interaction 2>/dev/null | head -n 1 || true)"
 
 printf '\n\033[1;32mFreeNetly is ready.\033[0m\n'
-printf 'Apache + Nginx hybrid installed. Open http://%s:%s/login\n' "$HOST" "$PORT"
+printf 'Apache installed. Open http://%s:%s/login\n' "$HOST" "$PORT"
 printf 'Sign in as %s with the password printed above.\n' "$SERVER_USER"
 printf 'Installer token (for remote access): %s\n' "$TOKEN"
 printf 'Press Ctrl+C to stop the server.\n\n'

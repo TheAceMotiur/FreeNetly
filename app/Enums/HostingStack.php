@@ -8,22 +8,22 @@ enum HostingStack: string
 
     public function label(): string
     {
-        return 'Apache + Nginx';
+        return 'Apache';
     }
 
     public function tagline(): string
     {
-        return 'Nginx in front, Apache behind it';
+        return 'Apache serves every site on ports 80 and 443';
     }
 
     public function description(): string
     {
-        return 'Nginx terminates TLS, compresses and serves static files on port 80/443, then proxies every request to Apache on 127.0.0.1:8080. Apache keeps .htaccess and mod_rewrite working, so existing WordPress and legacy sites need no changes.';
+        return 'Apache answers on ports 80 and 443 for every site, so .htaccess, mod_rewrite and legacy code work without changes. PHP runs through PHP-FPM over a Unix socket. One web server keeps the setup easy to read and to debug.';
     }
 
     public function webServer(): WebServerEngine
     {
-        return WebServerEngine::Hybrid;
+        return WebServerEngine::Apache;
     }
 
     /**
@@ -32,13 +32,12 @@ enum HostingStack: string
     public function features(): array
     {
         return [
-            ['label' => 'Front server', 'value' => 'Nginx on ports 80 and 443'],
-            ['label' => 'Backend server', 'value' => 'Apache on 127.0.0.1:8080'],
-            ['label' => 'PHP handler', 'value' => 'PHP-FPM through Apache mod_proxy_fcgi'],
+            ['label' => 'Web server', 'value' => 'Apache on ports 80 and 443'],
+            ['label' => 'PHP handler', 'value' => 'PHP-FPM over a Unix socket with mod_proxy_fcgi'],
             ['label' => 'Per-directory overrides', 'value' => '.htaccess honoured by Apache (AllowOverride All)'],
-            ['label' => 'URL rewriting', 'value' => 'mod_rewrite in Apache, try_files in Nginx'],
-            ['label' => 'HTTP/2', 'value' => 'Enabled on TLS server blocks'],
-            ['label' => 'Reload command', 'value' => WebServerEngine::Hybrid->restartCommand()],
+            ['label' => 'URL rewriting', 'value' => 'mod_rewrite in Apache'],
+            ['label' => 'HTTP/2', 'value' => 'Enabled on TLS virtual hosts'],
+            ['label' => 'Reload command', 'value' => WebServerEngine::Apache->restartCommand()],
         ];
     }
 

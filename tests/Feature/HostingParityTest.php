@@ -346,16 +346,15 @@ it('checks dns propagation and uses the zone ttl', function () {
         ->and(app(DnsZoneService::class)->render($zone->fresh()))->toContain('$TTL 600');
 });
 
-it('changes a plan with a prorated invoice', function () {
+it('changes a plan and reports a plan that is too small', function () {
     $old = Plan::query()->create(['name' => 'Small', 'max_websites' => 1, 'price_cents' => 0]);
     $new = Plan::query()->create(['name' => 'Large', 'max_websites' => 5, 'price_cents' => 2000]);
 
     $this->owner->forceFill(['plan_id' => $old->id])->save();
 
-    $result = app(PlanChange::class)->change($this->owner, $this->owner->fresh(), $new, 15);
+    $result = app(PlanChange::class)->change($this->owner, $this->owner->fresh(), $new);
 
-    expect($result['amount_cents'])->toBe(1000)
-        ->and($result['invoice']?->amount_cents)->toBe(1000)
+    expect($result['over'])->toBe([])
         ->and($this->owner->fresh()->plan_id)->toBe($new->id);
 
     $small = Plan::query()->create(['name' => 'Tiny', 'max_websites' => 0, 'price_cents' => 0]);
@@ -368,13 +367,12 @@ it('limits wp-admin and writes the fail2ban jail', function () {
 
     $task = $rules->setAdminAllowList($this->site, $this->owner, ['203.0.113.10']);
 
-    expect($task->command)->toContain('nginx -t')
-        ->and(app(WebServerConfigGenerator::class)->generate($this->site->fresh()))
-        ->toContain('include /etc/nginx/snippets/'.$this->domain.'-admin.conf;');
+    expect($task->command)->toContain('apache2ctl configtest')
+        ->and($task->command)->toContain('/etc/apache2/freenetly/'.$this->domain.'/30-admin.conf');
 
     expect(file_get_contents($rules->allowListPath($this->site->fresh())))
-        ->toContain('allow 203.0.113.10;')
-        ->toContain('deny all;');
+        ->toContain('Require ip 203.0.113.10')
+        ->toContain('<LocationMatch "^/wp-admin/">');
 
     $jail = $rules->fail2ban($this->admin, $this->owner, ['maxretry' => 3, 'bantime' => 7200]);
 

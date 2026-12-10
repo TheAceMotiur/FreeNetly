@@ -3,20 +3,20 @@
 A small web hosting control panel built with Laravel 13, Inertia v3 and Vue 3.
 
 It manages websites, databases, mailboxes and FTP accounts. It installs one web
-server stack and keeps every site on it: **Nginx in front, Apache behind it**.
+server and keeps every site on it: **Apache on ports 80 and 443**.
 
 ## The stack
 
 | Part | Role |
 |---|---|
-| Nginx | Owns ports 80 and 443. Ends TLS, compresses and proxies every request. |
-| Apache | Listens on `127.0.0.1:8080` only. Runs PHP and honours `.htaccess`. |
+| Apache | Owns ports 80 and 443. Ends TLS, compresses and serves every site. |
 | PHP-FPM | Serves PHP through a Unix socket, reached by Apache `mod_proxy_fcgi`. |
+| MySQL | Stores the panel data and the databases of the accounts. |
 
-Why this pair: WordPress and other legacy sites often need `.htaccess` and
-`mod_rewrite`. Apache gives that, and Nginx gives fast TLS and static files in
-front of it. There is no second stack to choose, so the panel has no stack
-picker.
+Why Apache alone: WordPress and other legacy sites often need `.htaccess` and
+`mod_rewrite`, and Apache gives that without a second server in front. One web
+server also means one place to read when a site does not answer. There is no
+second stack to choose, so the panel has no stack picker.
 
 ## Requirements
 
@@ -91,13 +91,13 @@ shows the stage, a progress bar and the output of each step.
 | OS packages | Installs the missing packages with `apt-get`, `dnf` or `apk` |
 | PHP runtime | Records the runtime PHP version |
 | TLS certificates | Creates a self-signed certificate for each SSL site |
-| Virtual host files | Writes the Nginx front and Apache backend for every site |
+| Virtual host files | Writes the Apache virtual host for every site |
 | Host files | Copies them to `/etc`, enables the sites, keeps a backup |
-| Configuration test | Runs `nginx -t` and `apachectl configtest` |
-| Service reload | Reloads Nginx and Apache, only if the test passed |
+| Configuration test | Runs `apache2ctl configtest` |
+| Service reload | Reloads Apache, only if the test passed |
 | Start at boot | `systemctl enable --now` for each service, or `/etc/init.d` |
-| End-to-end check | Calls each active site through Nginx and reports the status code |
-| Stack recorded | Moves every site to the hybrid setup and saves the detected versions |
+| End-to-end check | Calls each active site through Apache and reports the status code |
+| Stack recorded | Moves every site to Apache and saves the detected versions |
 
 When the panel runs as root on Linux it starts the work in its own process
 (`php artisan panel:install --install-id=N`) and the page polls the progress.
@@ -183,11 +183,9 @@ The installer rewrites every website, so it is locked:
 
 | Path | Contents |
 |---|---|
-| `storage/app/private/generated/hybrid/<domain>-nginx.conf` | Nginx front block |
-| `storage/app/private/generated/hybrid/<domain>-apache.conf` | Apache backend vhost |
-| `/etc/nginx/sites-available/<domain>.conf` | Enabled through `sites-enabled` |
+| `storage/app/private/generated/apache/<domain>.conf` | Apache virtual host |
 | `/etc/apache2/sites-available/<domain>.conf` | Enabled through `sites-enabled` |
-| `/etc/apache2/conf-available/freenetly-ports.conf` | `Listen 127.0.0.1:8080` |
+| `/etc/apache2/freenetly/<domain>/*.conf` | Maintenance, hardening and proxy snippets |
 | `/etc/letsencrypt/live/<domain>/fullchain.pem` | Self-signed certificate |
 | `/etc/letsencrypt/live/<domain>/privkey.pem` | Its key |
 | `storage/app/installer-backups/<install id>/` | Backup used by rollback |

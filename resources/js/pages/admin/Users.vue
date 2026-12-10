@@ -470,6 +470,10 @@ function caps(user: UserRow): string {
                                     </span>
                                 </Link>
                                 <p class="font-mono text-[11px] text-slate-500">{{ user.email }}</p>
+                                <p v-if="user.username" class="font-mono text-[11px] text-slate-500">
+                                    {{ user.username }}
+                                    <span v-if="user.homeDirectory"> · {{ user.homeDirectory }}</span>
+                                </p>
                                 <p v-if="user.planName" class="text-[11px] text-slate-400">
                                     Plan: {{ user.planName }}
                                     <span v-if="user.parentName"> · Reseller: {{ user.parentName }}</span>

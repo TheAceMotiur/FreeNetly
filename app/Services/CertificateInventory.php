@@ -37,8 +37,8 @@ class CertificateInventory
             'certbot certonly --manual --preferred-challenges dns --cert-name '.escapeshellarg($website->domain)
                 .' -d '.escapeshellarg($website->domain).' -d '.escapeshellarg('*.'.$website->domain)
                 .' --agree-tos --non-interactive',
-            'nginx -t',
-            'systemctl reload nginx',
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 
@@ -65,8 +65,8 @@ class CertificateInventory
         $website->forceFill(['hsts' => $hsts, 'ocsp_stapling' => $ocsp])->save();
 
         return $this->tasks->queue($actor, 'ssl', 'TLS settings for '.$website->domain, [
-            'nginx -t',
-            'systemctl reload nginx',
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 

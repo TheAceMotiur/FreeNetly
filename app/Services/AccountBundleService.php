@@ -128,8 +128,8 @@ class AccountBundleService
             Website::query()->create([
                 'user_id' => $user->id,
                 'domain' => $domain,
-                'engine' => $website['engine'] ?? 'hybrid',
-                'document_root' => '/var/www/'.$domain.'/public_html',
+                'engine' => $website['engine'] ?? 'apache',
+                'document_root' => app(AccountHome::class)->documentRoot($user, $domain),
                 'php_version' => $website['php_version'] ?? '8.4',
                 'port' => (int) ($website['port'] ?? 80),
                 'ssl_enabled' => (bool) ($website['ssl_enabled'] ?? true),

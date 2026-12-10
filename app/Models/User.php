@@ -19,6 +19,8 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string $email
  * @property string|null $username
+ * @property string|null $home_directory
+ * @property Carbon|null $system_user_at
  * @property int|null $parent_id
  * @property int|null $max_accounts
  * @property Carbon|null $email_verified_at
@@ -49,6 +51,8 @@ use Illuminate\Support\Carbon;
     'name',
     'email',
     'username',
+    'home_directory',
+    'system_user_at',
     'password',
     'role',
     'plan_id',
@@ -145,6 +149,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'system_user_at' => 'datetime',
             'suspended_at' => 'datetime',
             'last_login_at' => 'datetime',
             'limit_notice_at' => 'datetime',
@@ -251,6 +256,27 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return $this->role === UserRole::Admin;
+    }
+
+    /**
+     * An administrator works as the server user. Every other account gets its
+     * own Linux user, like a cPanel account.
+     */
+    public function isHostingAccount(): bool
+    {
+        return ! $this->isAdmin() && filled($this->username);
+    }
+
+    /**
+     * The home folder of the account before the Linux user exists.
+     */
+    public function homePath(): string
+    {
+        if (filled($this->home_directory)) {
+            return rtrim((string) $this->home_directory, '/');
+        }
+
+        return $this->isHostingAccount() ? '/home/'.$this->username : '/var/www';
     }
 
     public function isReseller(): bool

@@ -985,7 +985,7 @@ function checkUptime(): void {
                         </p>
                     </div>
                     <p v-if="!preview.supported" class="mt-2 text-[11.5px] text-amber-800">
-                        This site does not use the Nginx front, so it has no preview link.
+                        This site does not use Apache, so it has no preview link.
                     </p>
                     <p v-else-if="!preview.host" class="mt-2 text-[11.5px] text-amber-800">
                         Set <code class="font-mono">PANEL_PREVIEW_HOST</code> to the panel domain that points at this

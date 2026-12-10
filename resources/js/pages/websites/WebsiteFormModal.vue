@@ -72,7 +72,10 @@ const form = useForm<WebsiteForm>(initialValues());
 
 function suggestDocumentRoot(): void {
     const domain = form.domain.trim().toLowerCase() || 'example.com';
-    form.document_root = `/var/www/${domain}/public_html`;
+    const account = props.accounts?.find((item) => item.id === form.user_id);
+    const home = account?.username ? `/home/${account.username}` : '/var/www';
+
+    form.document_root = `${home}/${domain}/public_html`;
 }
 
 function submit(): void {

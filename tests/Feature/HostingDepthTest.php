@@ -8,7 +8,6 @@ use App\Models\AuditLog;
 use App\Models\CronJob;
 use App\Models\DatabaseInstance;
 use App\Models\HostTask;
-use App\Models\Invoice;
 use App\Models\MailAccount;
 use App\Models\ResourceSample;
 use App\Models\SiteMember;
@@ -19,7 +18,6 @@ use App\Services\ApiSurface;
 use App\Services\AppLifecycle;
 use App\Services\Auditor;
 use App\Services\BackupManager;
-use App\Services\Billing;
 use App\Services\Branding;
 use App\Services\CertificateInventory;
 use App\Services\CronJobService;
@@ -459,22 +457,7 @@ it('renders the audit page for an administrator', function () {
         ->assertInertia(fn (Assert $page) => $page->component('admin/Audit')->has('rows', 1));
 });
 
-it('renews an invoice and sets an account to close', function () {
-    $billing = app(Billing::class);
-    $invoice = $billing->invoice($this->owner, [['label' => 'Hosting', 'amount_cents' => 900]]);
-
-    $billing->renew($invoice);
-    $billing->cancel($this->owner, 'Moving away');
-    $billing->resume($this->owner);
-
-    expect($invoice->fresh()->status)->toBe('open')
-        ->and($invoice->fresh()->due_at?->isFuture())->toBeTrue()
-        ->and($this->owner->fresh()->cancel_at)->toBeNull()
-        ->and(AuditLog::query()->where('action', 'billing.renew')->exists())->toBeTrue();
-});
-
 it('reports the api bridge and events to the panel', function () {
     expect(app(ApiSurface::class)->events())->toContain('account.created')
-        ->and(app(WhmcsBridge::class))->toBeInstanceOf(WhmcsBridge::class)
-        ->and(Invoice::query()->count())->toBeGreaterThanOrEqual(0);
+        ->and(app(WhmcsBridge::class))->toBeInstanceOf(WhmcsBridge::class);
 });

@@ -6,7 +6,6 @@ use App\Services\ConfigPublisher;
 use App\Services\PreflightInspector;
 use App\Services\ServiceProbe;
 use App\Services\StackManager;
-use App\Services\WebServerConfigGenerator;
 use Inertia\Testing\AssertableInertia as Assert;
 
 it('records progress and every host step in the receipt', function () {
@@ -25,6 +24,8 @@ it('records progress and every host step in the receipt', function () {
 });
 
 it('queues the host commands instead of pretending they ran', function () {
+    Website::factory()->create(['domain' => 'example.com']);
+
     app(StackManager::class)->install();
 
     $steps = collect(StackInstall::query()->sole()->steps);
@@ -38,34 +39,32 @@ it('queues the host commands instead of pretending they ran', function () {
 });
 
 it('asks for room for the queued packages', function () {
-    $report = app(PreflightInspector::class)->inspect(['nginx', 'apache', 'database', 'php', 'ftp', 'phpmyadmin', 'mail', 'dns']);
+    $report = app(PreflightInspector::class)->inspect(['apache', 'database', 'php', 'ftp', 'phpmyadmin', 'mail', 'dns']);
     $disk = collect($report['checks'])->firstWhere('key', 'disk');
 
     expect($disk['detail'])->toContain('queued package')
         ->and($disk['detail'])->toContain('MB base');
 });
 
-it('prepares host files with a loopback listener and one pair per site', function () {
+it('prepares one Apache virtual host per site', function () {
     app(StackManager::class)->install();
     Website::factory()->create(['domain' => 'example.com', 'ssl_enabled' => true]);
 
     $files = app(ConfigPublisher::class)->hostFiles();
 
-    expect($files)->toHaveKey('/etc/nginx/sites-available/example.com.conf')
-        ->and($files)->toHaveKey('/etc/apache2/sites-available/example.com.conf')
-        ->and($files['/etc/apache2/conf-available/freenetly-ports.conf'])->toContain('Listen 127.0.0.1:8080')
-        ->and($files['/etc/nginx/sites-available/example.com.conf'])->toContain('proxy_pass http://127.0.0.1:8080;')
-        ->and($files['/etc/apache2/sites-available/example.com.conf'])->toContain('<VirtualHost 127.0.0.1:8080>');
+    expect($files)->toHaveKey('/etc/apache2/sites-available/example.com.conf')
+        ->and($files)->not->toHaveKey('/etc/nginx/sites-available/example.com.conf')
+        ->and($files['/etc/apache2/sites-available/example.com.conf'])->toContain('<VirtualHost *:80>')
+        ->and($files['/etc/apache2/sites-available/example.com.conf'])->toContain('<VirtualHost *:443>')
+        ->and($files['/etc/apache2/sites-available/example.com.conf'])->toContain('SetHandler "proxy:unix:/run/php/php');
 });
 
-it('follows the configured backend port in every generated file', function () {
-    config(['panel.stack.components.apache.port' => 9080]);
+it('serves Apache alone on ports 80 and 443', function () {
+    $components = config('panel.stack.components');
 
-    $website = Website::factory()->create(['engine' => 'hybrid']);
-    $generator = app(WebServerConfigGenerator::class);
-
-    expect($generator->hybridFront($website))->toContain('proxy_pass http://127.0.0.1:9080;')
-        ->and($generator->hybridBackend($website))->toContain('<VirtualHost 127.0.0.1:9080>');
+    expect($components)->toHaveKey('apache')
+        ->and($components)->not->toHaveKey('nginx')
+        ->and($components['apache']['port'])->toBe(80);
 });
 
 it('sees phpMyAdmin through its files, not a binary', function () {

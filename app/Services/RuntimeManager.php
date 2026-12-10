@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Runs a site on PHP, Node.js or Python. PHP gets an FPM pool. Node and Python
- * get a systemd unit and an Nginx proxy. The panel writes the files, then one
+ * get a systemd unit and an Apache proxy. The panel writes the files, then one
  * host task copies them and reloads the services.
  */
 class RuntimeManager
@@ -142,11 +142,12 @@ class RuntimeManager
 
         return $this->tasks->queue($actor, 'runtime', ucfirst($runtime).' app for '.$website->domain, [
             'cp '.escapeshellarg($unit).' '.escapeshellarg('/etc/systemd/system/'.$unitName.'.service'),
-            'cp '.escapeshellarg($proxy).' '.escapeshellarg('/etc/nginx/snippets/'.$unitName.'.conf'),
+            'install -d -m 755 '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain),
+            'install -m 644 '.escapeshellarg($proxy).' '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain.'/40-proxy.conf'),
             'systemctl daemon-reload',
             'systemctl enable --now '.$unitName,
-            'nginx -t',
-            'systemctl reload nginx',
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 
@@ -245,16 +246,9 @@ class RuntimeManager
     {
         return implode("\n", [
             '# Written by FreeNetly for '.$website->domain,
-            'location / {',
-            '    proxy_pass http://127.0.0.1:'.$port.';',
-            '    proxy_http_version 1.1;',
-            '    proxy_set_header Host $host;',
-            '    proxy_set_header X-Real-IP $remote_addr;',
-            '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
-            '    proxy_set_header X-Forwarded-Proto $scheme;',
-            '    proxy_set_header Upgrade $http_upgrade;',
-            '    proxy_set_header Connection "upgrade";',
-            '}',
+            'ProxyPreserveHost On',
+            'ProxyPass / http://127.0.0.1:'.$port.'/ retry=0',
+            'ProxyPassReverse / http://127.0.0.1:'.$port.'/',
             '',
         ]);
     }

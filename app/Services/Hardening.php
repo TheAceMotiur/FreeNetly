@@ -47,18 +47,19 @@ class Hardening
         file_put_contents($path, $rules);
 
         $commands = [
-            'cp '.escapeshellarg($path).' '.escapeshellarg('/etc/nginx/snippets/'.$website->domain.'-hardening.conf'),
+            'install -d -m 755 '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain),
+            'install -m 644 '.escapeshellarg($path).' '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain.'/10-hardening.conf'),
         ];
 
         if ($website->waf_enabled) {
             $modsec = $directory.'/modsec.conf';
             file_put_contents($modsec, $this->modsecurityRules($website));
-            $commands[] = 'mkdir -p /etc/nginx/modsec';
-            $commands[] = 'cp '.escapeshellarg($modsec).' '.escapeshellarg('/etc/nginx/modsec/'.$website->domain.'.conf');
+            $commands[] = 'a2enmod security2';
+            $commands[] = 'install -m 644 '.escapeshellarg($modsec).' '.escapeshellarg('/etc/apache2/freenetly/'.$website->domain.'/05-modsec.conf');
         }
 
-        $commands[] = 'nginx -t';
-        $commands[] = 'systemctl reload nginx';
+        $commands[] = 'apache2ctl configtest';
+        $commands[] = 'systemctl reload apache2';
 
         return $this->tasks->queue($actor, 'hardening', 'Security rules for '.$website->domain, $commands, $website);
     }
@@ -135,17 +136,12 @@ class Hardening
     {
         $lines = [];
 
-        if ($website->waf_enabled) {
-            $lines[] = '# ModSecurity rules for '.$website->domain;
-            $lines[] = 'modsecurity on;';
-            $lines[] = 'modsecurity_rules_file /etc/nginx/modsec/'.$website->domain.'.conf;';
-        }
-
         if ($website->hotlink_protection) {
-            $lines[] = 'location ~* \\.(jpg|jpeg|png|gif|webp|svg|mp4|pdf)$ {';
-            $lines[] = '    valid_referers none blocked server_names *.'.$website->domain.' '.$website->domain.';';
-            $lines[] = '    if ($invalid_referer) { return 403; }';
-            $lines[] = '}';
+            $lines[] = '# Hotlink protection for '.$website->domain;
+            $lines[] = 'RewriteEngine On';
+            $lines[] = 'RewriteCond %{HTTP_REFERER} !^$';
+            $lines[] = 'RewriteCond %{HTTP_REFERER} !^https?://(www\\.)?'.$website->domain.' [NC]';
+            $lines[] = 'RewriteRule \\.(jpg|jpeg|png|gif|webp|svg|mp4|pdf)$ - [F,NC]';
         }
 
         return implode("\n", $lines)."\n";
@@ -165,8 +161,10 @@ class Hardening
     private function authRule(string $path): string
     {
         return implode("\n", [
-            'auth_basic "Restricted";',
-            'auth_basic_user_file '.$path.';',
+            'AuthType Basic',
+            'AuthName "Restricted"',
+            'AuthUserFile '.$path,
+            'Require valid-user',
         ]);
     }
 }

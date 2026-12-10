@@ -61,7 +61,7 @@ class InstallerController extends Controller
             );
         }
 
-        $message = 'Apache + Nginx hybrid was installed.';
+        $message = 'Apache was installed.';
 
         if ($result['converted'] > 0) {
             $message .= ' '.$result['converted'].' existing '.str('website')->plural($result['converted']).' moved onto it.';
@@ -106,11 +106,11 @@ class InstallerController extends Controller
 
         ServerStack::query()->delete();
 
-        ActivityLog::record('stack.uninstalled', 'Apache + Nginx hybrid was uninstalled from the panel.');
+        ActivityLog::record('stack.uninstalled', 'Apache was uninstalled from the panel.');
 
         return to_route('installer.index')->with(
             'success',
-            'The panel forgot the hybrid stack. Packages, web server files, certificates and data stay on disk, so the sites keep serving.',
+            'The panel forgot the Apache stack. Packages, web server files, certificates and data stay on disk, so the sites keep serving.',
         );
     }
 

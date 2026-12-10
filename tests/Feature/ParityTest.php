@@ -298,10 +298,10 @@ it('shows server health and queues a restart', function () {
         ->assertInertia(fn (Assert $page) => $page->component('admin/Health')->has('server'));
 
     $this->actingAs($this->admin)
-        ->post('/admin/health/restart', ['service' => 'nginx'])
+        ->post('/admin/health/restart', ['service' => 'apache2'])
         ->assertRedirect();
 
-    expect(HostTask::query()->where('kind', 'other')->where('command', 'like', '%systemctl restart%nginx%')->exists())->toBeTrue();
+    expect(HostTask::query()->where('kind', 'other')->where('command', 'like', '%systemctl restart%apache2%')->exists())->toBeTrue();
 });
 
 it('shows blocked addresses and removes one', function () {

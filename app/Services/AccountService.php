@@ -611,8 +611,8 @@ final class AccountService
         return Website::query()->create([
             'user_id' => $user->id,
             'domain' => $domain,
-            'engine' => WebServerEngine::Hybrid,
-            'document_root' => '/var/www/'.$domain.'/public_html',
+            'engine' => WebServerEngine::Apache,
+            'document_root' => app(AccountHome::class)->documentRoot($user, $domain),
             'php_version' => $phpVersion,
             'port' => 80,
             'ssl_enabled' => true,

@@ -28,21 +28,21 @@ function websitePayload(array $overrides = []): array
     ], $overrides);
 }
 
-it('creates every website on the hybrid setup whatever engine was submitted', function () {
+it('creates every website on Apache whatever engine was submitted', function () {
     $this->post(route('websites.store'), websitePayload())
         ->assertRedirect();
 
     $website = Website::query()->sole();
 
     expect($website->domain)->toBe('example.com')
-        ->and($website->engine)->toBe(WebServerEngine::Hybrid)
+        ->and($website->engine)->toBe(WebServerEngine::Apache)
         ->and($website->ssl_enabled)->toBeTrue();
 });
 
-it('renders the Apache + Nginx hybrid virtual host', function () {
+it('renders the Apache virtual host', function () {
     $website = Website::factory()->create([
         'domain' => 'shop.example.com',
-        'engine' => WebServerEngine::Hybrid,
+        'engine' => WebServerEngine::Apache,
         'php_version' => '8.4',
     ]);
 
@@ -51,13 +51,14 @@ it('renders the Apache + Nginx hybrid virtual host', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('websites/Show')
             ->where('website.domain', 'shop.example.com')
-            ->where('engine', 'hybrid')
-            ->where('configPath', '/etc/nginx/sites-available/shop.example.com.conf')
-            ->where('config', fn (string $config): bool => str_contains($config, 'proxy_pass http://127.0.0.1:8080;')
-                && str_contains($config, '<VirtualHost 127.0.0.1:8080>')
+            ->where('engine', 'apache')
+            ->where('configPath', '/etc/apache2/sites-available/shop.example.com.conf')
+            ->where('config', fn (string $config): bool => str_contains($config, '<VirtualHost *:80>')
+                && str_contains($config, '<VirtualHost *:443>')
                 && str_contains($config, 'SetHandler "proxy:unix:/run/php/php8.4-fpm.sock|fcgi://localhost"')
-                && str_contains($config, 'server_name shop.example.com www.shop.example.com;')
-                && str_contains($config, 'return 301 https://$host$request_uri;')));
+                && str_contains($config, 'ServerName shop.example.com')
+                && str_contains($config, 'IncludeOptional /etc/apache2/freenetly/shop.example.com/*.conf')
+                && str_contains($config, 'RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]')));
 });
 
 it('normalises the domain before storing it', function () {

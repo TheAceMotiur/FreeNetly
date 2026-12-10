@@ -126,7 +126,6 @@ class ApiSurface
             'ssl.issued', 'ssl.expiring',
             'backup.completed', 'backup.failed',
             'mailbox.created', 'mailbox.full',
-            'invoice.created', 'invoice.paid',
         ];
     }
 

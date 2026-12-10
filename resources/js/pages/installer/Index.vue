@@ -70,7 +70,7 @@ function regenerate(): void {
 
 function forget(): void {
     const confirmed = window.confirm(
-        'Forget the hybrid stack? Packages, web server files, certificates and data stay on disk.',
+        'Forget the Apache stack? Packages, web server files, certificates and data stay on disk.',
     );
 
     if (!confirmed) {
@@ -109,7 +109,7 @@ function toneFor(status: string): string {
 <template>
     <AppLayout
         title="One-click installer"
-        subtitle="Nginx serves in front, Apache runs PHP behind it. One install sets up everything the panel manages."
+        subtitle="Apache serves every site on ports 80 and 443 with PHP-FPM behind it. One install sets up everything the panel manages."
     >
         <template #actions>
             <button
@@ -140,7 +140,7 @@ function toneFor(status: string): string {
                 >
                     <Icon name="check" :size="10" />
                 </span>
-                <strong class="font-semibold">Hybrid stack installed</strong>
+                <strong class="font-semibold">Apache stack installed</strong>
             </span>
             <span class="text-[#3f7690]">
                 {{ current.installedAt }} · PHP
@@ -150,13 +150,13 @@ function toneFor(status: string): string {
                 v-if="mismatchCount > 0"
                 class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200 ring-inset"
             >
-                {{ mismatchCount }} legacy site(s) not yet on the hybrid setup
+                {{ mismatchCount }} legacy site(s) not yet on Apache
             </span>
             <span
                 v-else
                 class="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium ring-1 ring-[#bcd9ec] ring-inset"
             >
-                All {{ websiteCount }} site(s) on Apache + Nginx
+                All {{ websiteCount }} site(s) on Apache
             </span>
         </div>
 
@@ -194,8 +194,8 @@ function toneFor(status: string): string {
             </span>
             <p class="leading-5">
                 <strong class="font-semibold">Nothing installed yet.</strong>
-                Press One-click install below. It records the Nginx + Apache
-                hybrid stack, aligns every website and unlocks the rest of the
+                Press One-click install below. It records the Apache stack,
+                aligns every website and unlocks the rest of the
                 panel.
             </p>
         </div>
@@ -297,7 +297,7 @@ function toneFor(status: string): string {
                         v-if="current.installed"
                         class="mt-2 text-center text-[11px] text-slate-400"
                     >
-                        Re-running keeps existing sites on the hybrid setup and
+                        Re-running keeps existing sites on Apache and
                         only realigns anything that drifted.
                     </p>
 
@@ -423,7 +423,7 @@ function toneFor(status: string): string {
         </div>
 
         <PanelSection
-            title="How the hybrid setup works"
+            title="How the Apache setup works"
             badge="nothing to configure"
             collapsible
             class="mt-4"

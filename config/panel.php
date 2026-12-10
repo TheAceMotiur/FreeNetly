@@ -67,7 +67,7 @@ return [
     */
 
     'logs' => [
-        'directory' => env('PANEL_LOG_DIRECTORY', '/var/log/nginx'),
+        'directory' => env('PANEL_LOG_DIRECTORY', '/var/log/apache2'),
     ],
 
     'ssl' => [
@@ -211,7 +211,7 @@ return [
     ],
 
     'usage' => [
-        'access_logs' => env('PANEL_ACCESS_LOG_DIRECTORY', '/var/log/nginx'),
+        'access_logs' => env('PANEL_ACCESS_LOG_DIRECTORY', '/var/log/apache2'),
         'history_days' => 90,
     ],
 
@@ -259,9 +259,9 @@ return [
     | One-click installer
     |--------------------------------------------------------------------------
     |
-    | There is one stack: Nginx terminates traffic in front and proxies to
-    | Apache behind it, so .htaccess and mod_rewrite keep working while Nginx
-    | handles TLS and compression. Installing it once is all the panel needs.
+    | There is one stack: Apache alone answers on ports 80 and 443, so
+    | .htaccess and mod_rewrite work and there is only one web server to read
+    | in a log or a config file. Installing it once is all the panel needs.
     |
     | apply_to_host: when the panel runs as root on Linux it installs the
     | packages, writes the web server files, tests them and reloads the
@@ -332,8 +332,7 @@ return [
 
     'stack' => [
         /*
-         | Nginx owns the public ports; Apache listens on loopback only, so the
-         | backend port is never reachable from outside TLS.
+         | Apache alone owns the public ports 80 and 443.
          */
         'ports' => [
             'http' => 80,
@@ -341,19 +340,8 @@ return [
         ],
 
         'components' => [
-            'nginx' => [
-                'label' => 'Nginx (front)',
-                'icon' => 'server',
-                'version' => 'Nginx 1.27.4',
-                'package' => 'nginx',
-                'binaries' => ['nginx'],
-                'paths' => [],
-                'service' => 'nginx',
-                'size_mb' => 5,
-                'port' => 80,
-            ],
             'apache' => [
-                'label' => 'Apache (backend)',
+                'label' => 'Apache',
                 'icon' => 'server',
                 'version' => 'Apache 2.4.62',
                 'package' => 'apache2',
@@ -361,7 +349,7 @@ return [
                 'paths' => [],
                 'service' => 'apache2',
                 'size_mb' => 25,
-                'port' => 8080,
+                'port' => 80,
             ],
             'database' => [
                 'label' => 'Database',
@@ -377,11 +365,11 @@ return [
             'php' => [
                 'label' => 'PHP-FPM',
                 'icon' => 'code',
-                'version' => 'PHP 8.4',
-                'package' => 'php8.4-fpm',
-                'binaries' => ['php-fpm', 'php'],
+                'version' => 'PHP 8.5',
+                'package' => 'php8.5-fpm',
+                'binaries' => ['php-fpm8.5', 'php-fpm', 'php'],
                 'paths' => [],
-                'service' => 'php8.4-fpm',
+                'service' => 'php8.5-fpm',
                 'size_mb' => 60,
                 'port' => null,
             ],

@@ -40,7 +40,7 @@ class CommandController extends Controller
                 'message' => $install->message,
             ],
             'commands' => $commands,
-            'reloadCommand' => 'nginx -t && systemctl reload nginx && apache2ctl configtest && systemctl reload apache2',
+            'reloadCommand' => 'apache2ctl configtest && systemctl reload apache2',
         ]);
     }
 }

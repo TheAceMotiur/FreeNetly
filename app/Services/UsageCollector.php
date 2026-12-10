@@ -72,7 +72,7 @@ class UsageCollector
     public function collect(?Carbon $day = null): int
     {
         $day = ($day ?? Carbon::today())->startOfDay();
-        $directory = (string) config('panel.usage.access_logs', '/var/log/nginx');
+        $directory = (string) config('panel.usage.access_logs', '/var/log/apache2');
         $written = 0;
 
         foreach (Website::query()->with('user')->get() as $website) {

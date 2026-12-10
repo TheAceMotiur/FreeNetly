@@ -64,10 +64,6 @@ class AccountDataController extends Controller
 
         $message = 'The plan of '.$target->email.' is now '.$result['user']->plan?->name.'.';
 
-        if ($result['amount_cents'] > 0) {
-            $message .= ' Invoice '.$result['invoice']?->number.' is open for '.number_format($result['amount_cents'] / 100, 2).'.';
-        }
-
         if ($result['over'] !== []) {
             $message .= ' The account is over its new limit for: '.implode(', ', $result['over']).'.';
         }

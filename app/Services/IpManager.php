@@ -65,8 +65,8 @@ class IpManager
             $commands[] = 'ip addr show dev eth0 | grep -q '.escapeshellarg($ipv6.'/128').' || ip addr add '.escapeshellarg($ipv6.'/128').' dev eth0';
         }
 
-        $commands[] = 'nginx -t';
-        $commands[] = 'systemctl reload nginx';
+        $commands[] = 'apache2ctl configtest';
+        $commands[] = 'systemctl reload apache2';
 
         $zone = $website->dnsZone;
 

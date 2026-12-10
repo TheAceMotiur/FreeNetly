@@ -23,7 +23,7 @@ class WebsiteFactory extends Factory
 
         return [
             'domain' => $domain,
-            'engine' => WebServerEngine::Hybrid,
+            'engine' => WebServerEngine::Apache,
             'document_root' => '/var/www/'.$domain.'/public_html',
             'php_version' => fake()->randomElement(config('panel.php_versions')),
             'port' => 80,

@@ -225,8 +225,8 @@ final class StackInstaller
         try {
             [$converted, $realigned] = DB::transaction(function () use ($components, $phpVersions): array {
                 $converted = Website::query()
-                    ->where('engine', '!=', WebServerEngine::Hybrid->value)
-                    ->update(['engine' => WebServerEngine::Hybrid->value]);
+                    ->where('engine', '!=', WebServerEngine::Apache->value)
+                    ->update(['engine' => WebServerEngine::Apache->value]);
 
                 $realigned = Website::query()
                     ->whereNotIn('php_version', $phpVersions)
@@ -265,7 +265,7 @@ final class StackInstaller
                 'message' => $exception->getMessage(),
             ]);
 
-            ActivityLog::record('stack.rolled_back', 'Hybrid install rolled back: '.$exception->getMessage());
+            ActivityLog::record('stack.rolled_back', 'Apache install rolled back: '.$exception->getMessage());
 
             return $install->fresh();
         }
@@ -274,11 +274,11 @@ final class StackInstaller
             'record',
             'Stack recorded',
             'ok',
-            $converted.' website(s) moved to the hybrid setup, '.$realigned.' PHP version(s) aligned to '.$phpVersions[0].'.',
+            $converted.' website(s) moved to Apache, '.$realigned.' PHP version(s) aligned to '.$phpVersions[0].'.',
         );
 
         $pending = count(array_filter($steps, static fn (array $step): bool => $step['status'] === 'pending'));
-        $message = 'Apache + Nginx hybrid installed with '.count($components).' components.';
+        $message = 'Apache installed with '.count($components).' components.';
 
         if ($pending > 0) {
             $message .= ' '.$pending.' step(s) wait for an administrator.';
@@ -299,7 +299,7 @@ final class StackInstaller
 
         ActivityLog::record(
             'stack.'.$install->mode,
-            'Apache + Nginx hybrid '.$install->mode.' completed.',
+            'Apache '.$install->mode.' completed.',
             null,
             ['converted' => $converted, 'realigned' => $realigned, 'pending' => $pending],
         );
@@ -486,7 +486,7 @@ final class StackInstaller
             'message' => $message,
         ]);
 
-        ActivityLog::record('stack.failed', 'Hybrid install failed: '.$message);
+        ActivityLog::record('stack.failed', 'Apache install failed: '.$message);
 
         return $install->fresh();
     }

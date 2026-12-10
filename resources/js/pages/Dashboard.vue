@@ -145,7 +145,7 @@ const adminTiles: Tile[] = [
 
 const advancedTiles: Tile[] = [
     {
-        label: 'Nginx Proxy Rules',
+        label: 'Apache Rules',
         icon: 'redirect',
         href: servicesUrl,
         tone: 'blue',

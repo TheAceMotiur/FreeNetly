@@ -43,6 +43,7 @@ export interface UserRow {
     name: string;
     email: string;
     username?: string | null;
+    homeDirectory?: string | null;
     parentId?: number | null;
     parentName?: string | null;
     serverName?: string | null;
@@ -84,6 +85,7 @@ export interface AccountOption {
     id: number;
     name: string;
     email: string;
+    username?: string | null;
 }
 
 export interface AdminSummary {

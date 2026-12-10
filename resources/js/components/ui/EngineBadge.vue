@@ -23,8 +23,8 @@ const dots: Record<EngineKey, string> = {
     lighttpd: 'bg-sky-500',
 };
 
-const tone = computed(() => tones[props.engine] ?? tones.nginx);
-const dot = computed(() => dots[props.engine] ?? dots.nginx);
+const tone = computed(() => tones[props.engine] ?? tones.apache);
+const dot = computed(() => dots[props.engine] ?? dots.apache);
 </script>
 
 <template>

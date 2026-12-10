@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ResourceStatus;
 use App\Enums\WebServerEngine;
+use App\Models\User;
 use App\Models\Website;
 use Illuminate\Validation\ValidationException;
 
@@ -37,10 +38,10 @@ class DomainManager
             'user_id' => $parent->user_id,
             'parent_id' => $parent->id,
             'domain' => $domain,
-            'engine' => WebServerEngine::Hybrid,
+            'engine' => WebServerEngine::Apache,
             'document_root' => $kind === 'alias'
                 ? $parent->document_root
-                : '/var/www/'.$domain.'/public_html',
+                : app(AccountHome::class)->documentRoot($parent->user ?? User::query()->findOrFail($parent->user_id), $domain),
             'php_version' => $parent->php_version,
             'port' => 80,
             'ssl_enabled' => true,

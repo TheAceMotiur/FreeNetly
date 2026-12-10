@@ -3,13 +3,11 @@
 namespace App\Services;
 
 use App\Enums\UserRole;
-use App\Models\Invoice;
 use App\Models\User;
 
 /**
  * One note a month with the use of an account: disk, traffic, sites and
- * mailboxes, plus the invoices that are still open. It is a summary, not a
- * bill, and the owner can turn it off with PANEL_USAGE_DIGEST=false.
+ * mailboxes. The owner can turn it off with PANEL_USAGE_DIGEST=false.
  */
 class UsageDigest
 {
@@ -25,10 +23,6 @@ class UsageDigest
         }
 
         $rows = $this->limits->summary($user);
-        $invoices = Invoice::query()
-            ->where('user_id', $user->id)
-            ->whereIn('status', ['open', 'overdue'])
-            ->get();
 
         $lines = [
             'Hello '.$user->name.',',
@@ -49,11 +43,6 @@ class UsageDigest
 
         if ($user->isReseller()) {
             $lines[] = '- Client accounts: '.$user->clients()->count().' of '.$user->clientQuota().'.';
-        }
-
-        if ($invoices->isNotEmpty()) {
-            $total = number_format($invoices->sum('amount_cents') / 100, 2);
-            $lines[] = '- Open invoices: '.$invoices->count().' for '.$invoices->first()?->currency.' '.$total.'.';
         }
 
         $lines[] = '';

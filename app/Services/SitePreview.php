@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * A temporary address for a site before its own DNS points at this server.
- * The panel writes one Nginx server block that serves the site under
+ * The panel writes one Apache virtual host that serves the site under
  * <token>.<preview host> and asks search engines to stay away.
  */
 class SitePreview
@@ -43,7 +43,7 @@ class SitePreview
 
     public function supports(Website $website): bool
     {
-        return in_array($website->engine, [WebServerEngine::Hybrid, WebServerEngine::Nginx], true);
+        return in_array($website->engine, [WebServerEngine::Apache, WebServerEngine::Hybrid], true);
     }
 
     public function enable(Website $website, User $actor): HostTask
@@ -58,7 +58,7 @@ class SitePreview
 
         if (! $this->supports($website)) {
             throw ValidationException::withMessages([
-                'preview' => 'The preview link needs the Nginx front. This site uses '.$website->engine->label().'.',
+                'preview' => 'The preview link needs Apache. This site uses '.$website->engine->label().'.',
             ]);
         }
 
@@ -72,14 +72,14 @@ class SitePreview
         File::put($file, $this->config($website, $token, $host));
 
         $name = 'freenetly-preview-'.$token.'.conf';
-        $available = '/etc/nginx/sites-available/'.$name;
-        $enabled = '/etc/nginx/sites-enabled/'.$name;
+        $available = '/etc/apache2/sites-available/'.$name;
+        $enabled = '/etc/apache2/sites-enabled/'.$name;
 
         return $this->tasks->queue($actor, 'preview', 'Preview link for '.$website->domain, [
             'install -m 644 '.escapeshellarg($file).' '.escapeshellarg($available),
             'ln -sfn '.escapeshellarg($available).' '.escapeshellarg($enabled),
-            'nginx -t',
-            'systemctl reload nginx',
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 
@@ -106,9 +106,9 @@ class SitePreview
         $name = 'freenetly-preview-'.$token.'.conf';
 
         return $this->tasks->queue($actor, 'preview', 'Remove the preview link of '.$website->domain, [
-            'rm -f '.escapeshellarg('/etc/nginx/sites-enabled/'.$name).' '.escapeshellarg('/etc/nginx/sites-available/'.$name),
-            'nginx -t',
-            'systemctl reload nginx',
+            'rm -f '.escapeshellarg('/etc/apache2/sites-enabled/'.$name).' '.escapeshellarg('/etc/apache2/sites-available/'.$name),
+            'apache2ctl configtest',
+            'systemctl reload apache2',
         ], $website);
     }
 
@@ -120,33 +120,25 @@ class SitePreview
         $lines = [
             '# Preview of '.$website->domain.' before its DNS points here.',
             '# Made by the FreeNetly control panel. Remove it when the site is live.',
-            'server {',
-            '    listen 80;',
-            '    listen [::]:80;',
-            '    server_name '.$token.'.'.$host.';',
+            '<VirtualHost *:80>',
+            '    ServerName '.$token.'.'.$host,
+            '    DocumentRoot "'.$root.'"',
             '',
-            '    root '.$root.';',
-            '    index index.php index.html index.htm;',
+            '    <Directory "'.$root.'">',
+            '        Options -Indexes +FollowSymLinks',
+            '        AllowOverride All',
+            '        Require all granted',
+            '    </Directory>',
             '',
-            '    add_header X-Robots-Tag "noindex, nofollow" always;',
+            '    Header always set X-Robots-Tag "noindex, nofollow"',
             '',
-            '    location / {',
-            '        try_files $uri $uri/ /index.php?$query_string;',
-            '    }',
+            '    <FilesMatch \\.php$>',
+            '        SetHandler "proxy:unix:'.$socket.'|fcgi://localhost"',
+            '    </FilesMatch>',
             '',
-            '    location ~ \.php$ {',
-            '        include fastcgi_params;',
-            '        fastcgi_pass unix:'.$socket.';',
-            '        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;',
-            '    }',
-            '',
-            '    location ~ /\.(?!well-known).* {',
-            '        deny all;',
-            '    }',
-            '',
-            '    access_log /var/log/nginx/'.$token.'.access.log;',
-            '    error_log /var/log/nginx/'.$token.'.error.log;',
-            '}',
+            '    ErrorLog "/var/log/apache2/'.$token.'-error.log"',
+            '    CustomLog "/var/log/apache2/'.$token.'-access.log" combined',
+            '</VirtualHost>',
         ];
 
         return implode(PHP_EOL, $lines).PHP_EOL;
