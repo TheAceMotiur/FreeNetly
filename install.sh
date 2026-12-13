@@ -18,6 +18,7 @@
 #   --name="Administrator"      Admin display name
 #   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
 #   --ref=main                  Branch of that page
+#   --ip=203.0.113.10           Address for the panel URL and its certificate
 #   --check                     Test the server and stop. Change nothing.
 #
 # To install without a local copy, pipe this file from GitHub:
@@ -35,6 +36,7 @@ ADMIN_NAME="${ADMIN_NAME:-Administrator}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
 GITHUB_REF="${PANEL_GITHUB_REF:-main}"
+SERVER_IP_OPTION="${PANEL_SERVER_IP:-}"
 CHECK_ONLY=0
 
 PANEL_DIR="/var/www/freenetly-panel"
@@ -56,6 +58,20 @@ log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Never stop without a word. This says which line failed and why.
+on_error() {
+    local code="$1"
+    local line="$2"
+    local command="$3"
+
+    printf '\n\033[1;31mERROR:\033[0m The installer stopped at line %s.\n' "$line" >&2
+    printf '    Command: %s\n' "$command" >&2
+    printf '    Exit code: %s\n' "$code" >&2
+    printf '    Run it again and send this text: sudo bash install.sh 2>&1 | tee /root/install.log\n' >&2
+    exit "$code"
+}
+trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
+
 for argument in "$@"; do
     case "$argument" in
         --port=*) PANEL_PORT="${argument#*=}" ;;
@@ -67,12 +83,13 @@ for argument in "$@"; do
         --name=*) ADMIN_NAME="${argument#*=}" ;;
         --github=*) GITHUB_REPO="${argument#*=}" ;;
         --ref=*) GITHUB_REF="${argument#*=}" ;;
+        --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
             if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
-                sed -n '2,26p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+                sed -n '2,27p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
             else
-                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --password= --name= --github= --ref= --check\n'
+                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --password= --name= --github= --ref= --ip= --check\n'
             fi
             exit 0
             ;;
@@ -86,6 +103,10 @@ for port in $PORTS; do
     [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Every port must be between 1 and 65535."
 done
 [ "$(printf '%s\n' $PORTS | sort -u | wc -l)" -eq 4 ] || die "The four ports must be different."
+
+if [ -n "$SERVER_IP_OPTION" ]; then
+    [[ "$SERVER_IP_OPTION" =~ ^[0-9A-Fa-f:.]+$ ]] || die "--ip must be an IPv4 or an IPv6 address."
+fi
 
 [ "$(id -u)" -eq 0 ] || die "Run this script as root: sudo ./install.sh"
 
@@ -161,6 +182,14 @@ if [ "$CHECK_ONLY" = "1" ]; then
     log "Preflight check only. Nothing is changed."
     info "OS: ${PRETTY_NAME:-unknown}"
     info "Panel folder: $SOURCE_DIR"
+    info "Addresses: $(hostname -I 2>/dev/null | xargs)"
+
+    CHECK_IP="${SERVER_IP_OPTION:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+    info "Panel address: ${CHECK_IP:-unknown}"
+    case "${CHECK_IP:-}" in
+        10.*|192.168.*|127.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*)
+            info "Warning: $CHECK_IP is a private address. Add --ip=<public address> so the panel URL and the panel certificate are right." ;;
+    esac
 
     for port in $PORTS; do
         if ss -ltn 2>/dev/null | grep -qE "[:.]$port[[:space:]]"; then
@@ -325,6 +354,9 @@ if [ -f "$PANEL_DIR/.env" ]; then
     cp "$PANEL_DIR/.env" "/root/freenetly-panel.env.bak.$(date +%s)"
 fi
 
+command -v rsync >/dev/null 2>&1 || die "rsync is missing. Run: apt-get install -y rsync"
+info "Copying from $SOURCE_DIR to $PANEL_DIR..."
+
 rsync -a --delete \
     --exclude '.git' \
     --exclude 'node_modules' \
@@ -339,8 +371,15 @@ rsync -a --delete \
     --exclude 'bootstrap/cache/*.php' \
     "$SOURCE_DIR"/ "$PANEL_DIR"/
 
-SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+info "Files are copied."
+
+SERVER_IP="${SERVER_IP_OPTION:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 [ -n "$SERVER_IP" ] || SERVER_IP="127.0.0.1"
+
+case "$SERVER_IP" in
+    10.*|192.168.*|127.*|172.1[6-9].*|172.2[0-9].*|172.3[0-1].*)
+        info "Note: $SERVER_IP is a private address. If this server has a public address, run the installer with --ip=<public address>." ;;
+esac
 
 # Keep the admin allow list and the alert address over an update.
 # Read a value from the old .env and drop the quotes around it. The value is

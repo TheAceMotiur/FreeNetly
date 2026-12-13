@@ -40,9 +40,20 @@ Options:
 sudo ./install.sh --port=2083 --admin-port=2087 --email=you@example.com
 ```
 
+Give the public address of the server with `--ip=` when the server has more
+than one address, for example a private address on a VPS network. The installer
+puts the address in the panel URL, in the panel certificate and in new DNS
+zones.
+
+```sh
+sudo ./install.sh --ip=203.0.113.10
+```
+
+The installer warns when the address it picked is private.
+
 Environment variables `PANEL_PORT`, `PANEL_ADMIN_PORT`, `PANEL_HTTP_PORT`,
-`PANEL_ADMIN_HTTP_PORT`, `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` and
-`PANEL_DB_PASS` work too.
+`PANEL_ADMIN_HTTP_PORT`, `PANEL_SERVER_IP`, `ADMIN_EMAIL`, `ADMIN_NAME`,
+`ADMIN_PASSWORD` and `PANEL_DB_PASS` work too.
 
 The installer writes `PANEL_GITHUB_REPO` and `PANEL_GITHUB_REF` to `.env`. For a
 fork, run it with `--github=owner/repo` and `--ref=main`. The admin panel then

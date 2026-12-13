@@ -82,13 +82,17 @@ class FileManagerController extends Controller
             return back()->with('error', $problem);
         }
 
+        // A failed read must stop the upload. An empty string would save an
+        // empty file and hide the problem.
+        $source = $request->file('file')->getRealPath();
+        $content = $source !== false && is_readable($source) ? file_get_contents($source) : false;
+
+        if ($content === false) {
+            return back()->with('error', 'The file could not be read from this computer. Try the upload again.');
+        }
+
         try {
-            $files->write(
-                $website->domain,
-                $target,
-                (string) file_get_contents($request->file('file')->getRealPath()),
-                $request->boolean('overwrite'),
-            );
+            $files->write($website->domain, $target, $content, $request->boolean('overwrite'));
         } catch (RuntimeException $exception) {
             return back()->with('error', 'The upload failed: '.$exception->getMessage());
         }

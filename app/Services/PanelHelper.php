@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Exception\RuntimeException as ProcessException;
 use Symfony\Component\Process\Process;
 
 /**
@@ -68,14 +70,40 @@ class PanelHelper
             $timeout,
         );
 
-        $process->run();
+        try {
+            $process->run();
+        } catch (ProcessTimedOutException) {
+            // A stopped task must give a clear message, not a server error.
+            throw new RuntimeException(
+                'The server helper did not finish in '.$timeout.' seconds. The task was stopped. Try again, or check the task on the admin task page.',
+            );
+        } catch (ProcessException $exception) {
+            throw new RuntimeException('The server helper cannot start: '.$exception->getMessage());
+        }
 
         if (! $process->isSuccessful()) {
-            $output = trim($process->getErrorOutput()."\n".$process->getOutput());
+            $output = self::summary($process->getErrorOutput()."\n".$process->getOutput());
 
-            throw new RuntimeException($output !== '' ? $output : 'The server helper failed.');
+            throw new RuntimeException($output !== ''
+                ? $output
+                : 'The server helper failed with exit code '.$process->getExitCode().'.');
         }
 
         return $trim ? trim($process->getOutput()) : $process->getOutput();
+    }
+
+    /**
+     * Helper output can hold many lines. The panel shows three short lines.
+     */
+    public static function summary(string $output): string
+    {
+        $lines = array_values(array_filter(
+            array_map('trim', preg_split('/\R/', $output) ?: []),
+            fn (string $line): bool => $line !== '',
+        ));
+
+        $text = implode(' ', array_slice($lines, 0, 3));
+
+        return mb_strlen($text) > 300 ? mb_substr($text, 0, 297).'...' : $text;
     }
 }
