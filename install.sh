@@ -385,7 +385,9 @@ esac
 # Read a value from the old .env and drop the quotes around it. The value is
 # written again with one pair of quotes, so a quoted value would break it.
 env_prev() {
-    sed -n "s/^$1=//p" "$PANEL_DIR/.env" 2>/dev/null | tail -n1 | sed -e 's/^"*//' -e 's/"*$//'
+    # The file is missing on a first install. Return nothing, do not fail.
+    [ -f "$PANEL_DIR/.env" ] || return 0
+    sed -n "s/^$1=//p" "$PANEL_DIR/.env" | tail -n1 | sed -e 's/^"*//' -e 's/"*$//'
 }
 ALERTS_PREV="$(env_prev PANEL_ALERTS)"
 ALERT_EMAIL_PREV="$(env_prev PANEL_ALERT_EMAIL)"
