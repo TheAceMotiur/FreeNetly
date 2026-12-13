@@ -16,7 +16,13 @@
 #   --email=admin@example.com   Admin login
 #   --password=secret           Admin password (generated when empty)
 #   --name="Administrator"      Admin display name
+#   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
+#   --ref=main                  Branch of that page
 #   --check                     Test the server and stop. Change nothing.
+#
+# To install without a local copy, pipe this file from GitHub:
+#
+#   curl -fsSL https://raw.githubusercontent.com/TheAceMotiur/FreeNetly/main/install.sh | sudo bash
 #
 set -euo pipefail
 
@@ -27,6 +33,8 @@ PANEL_ADMIN_HTTP_PORT="${PANEL_ADMIN_HTTP_PORT:-2086}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@freenetly.local}"
 ADMIN_NAME="${ADMIN_NAME:-Administrator}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
+GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
+GITHUB_REF="${PANEL_GITHUB_REF:-main}"
 CHECK_ONLY=0
 
 PANEL_DIR="/var/www/freenetly-panel"
@@ -36,7 +44,13 @@ HELPER="/usr/local/sbin/freenetly-helper"
 VHOST_TEMPLATE="/usr/local/share/freenetly/vhost.stub"
 CREDENTIALS_FILE="/root/freenetly-panel-credentials.txt"
 
-SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The path is empty when the file is piped from GitHub, for example with
+# "curl ... | bash". The panel is then read from GitHub a few lines below.
+SOURCE_DIR=""
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
+    SOURCE_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+fi
 
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
@@ -51,9 +65,15 @@ for argument in "$@"; do
         --email=*) ADMIN_EMAIL="${argument#*=}" ;;
         --password=*) ADMIN_PASSWORD="${argument#*=}" ;;
         --name=*) ADMIN_NAME="${argument#*=}" ;;
+        --github=*) GITHUB_REPO="${argument#*=}" ;;
+        --ref=*) GITHUB_REF="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
-            sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
+                sed -n '2,26p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+            else
+                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --password= --name= --github= --ref= --check\n'
+            fi
             exit 0
             ;;
         *) die "Unknown option: $argument" ;;
@@ -114,7 +134,27 @@ wait_for_apt() {
     done
 }
 
-[ -f "$SOURCE_DIR/deploy/freenetly-helper" ] || die "Run this script from the project folder."
+# When the project files are not next to the script, read them from GitHub.
+if [ ! -f "$SOURCE_DIR/deploy/freenetly-helper" ]; then
+    [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "PANEL_GITHUB_REPO must look like owner/repo."
+    [[ "$GITHUB_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "PANEL_GITHUB_REF has an unsupported name."
+    command -v curl >/dev/null 2>&1 || die "This installer needs curl to download the panel from GitHub."
+
+    WORK_DIR="$(mktemp -d)"
+    trap 'rm -rf "$WORK_DIR"' EXIT
+
+    info "Downloading the panel from GitHub ($GITHUB_REPO, $GITHUB_REF). This can take a minute."
+    curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
+        --output "$WORK_DIR/source.tar.gz" \
+        "https://github.com/$GITHUB_REPO/archive/refs/heads/$GITHUB_REF.tar.gz" \
+        || die "The download from GitHub failed. Check the network and the repository name."
+    tar -xzf "$WORK_DIR/source.tar.gz" -C "$WORK_DIR" || die "The GitHub archive cannot be opened."
+
+    SOURCE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 2 -name artisan -printf '%h\n' 2>/dev/null | head -n 1)" || true
+    [ -n "$SOURCE_DIR" ] || die "The GitHub archive has no panel files."
+fi
+
+[ -f "$SOURCE_DIR/deploy/freenetly-helper" ] || die "Missing deploy/freenetly-helper."
 [ -f "$SOURCE_DIR/deploy/vhost.stub" ] || die "Missing deploy/vhost.stub."
 
 if [ "$CHECK_ONLY" = "1" ]; then
@@ -316,7 +356,11 @@ WEBHOOK_PREV="$(env_prev PANEL_WEBHOOK_URL)"
 SESSION_MINUTES_PREV="$(env_prev PANEL_SESSION_MINUTES)"
 BACKUP_KEEP_PREV="$(env_prev PANEL_BACKUP_KEEP_DAYS)"
 WEBMAIL_PREV="$(env_prev PANEL_WEBMAIL_URL)"
+GITHUB_REPO_PREV="$(env_prev PANEL_GITHUB_REPO)"
+GITHUB_REF_PREV="$(env_prev PANEL_GITHUB_REF)"
 [ -n "$BACKUP_KEEP_PREV" ] || BACKUP_KEEP_PREV=14
+[ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
+[ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
 [ -n "$ALERTS_PREV" ] || ALERTS_PREV=true
 [ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$ADMIN_EMAIL"
 [ -n "$SESSION_MINUTES_PREV" ] || SESSION_MINUTES_PREV=30
@@ -362,6 +406,8 @@ PANEL_HELPER=$HELPER
 PANEL_ACME_EMAIL=$ADMIN_EMAIL
 PANEL_BACKUP_DIR=/var/backups/freenetly
 PANEL_UPDATE_SOURCE=$SOURCE_DIR
+PANEL_GITHUB_REPO=$GITHUB_REPO_PREV
+PANEL_GITHUB_REF=$GITHUB_REF_PREV
 PANEL_ALERTS=$ALERTS_PREV
 PANEL_ALERT_EMAIL=$ALERT_EMAIL_PREV
 PANEL_ADMIN_IPS=$ADMIN_IPS_PREV

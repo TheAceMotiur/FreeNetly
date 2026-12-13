@@ -25,6 +25,7 @@ expect_fail 'bad alias' alias:add example.com 'bad alias'
 expect_fail 'unknown PHP' site:php example.com 9.9
 expect_fail 'path outside the site' file:read example.com '../etc/passwd'
 expect_fail 'bad archive name' file:zip example.com public_html 'x.php'
+expect_fail 'update from another site' panel:update 'https://example.com/panel.tar.gz'
 expect_fail 'bad file mode' file:chmod example.com public_html/a 9999
 expect_fail 'bad FTP name' ftp:delete 'root'
 expect_fail 'long search text' file:search example.com "$(printf 'a%.0s' {1..90})"

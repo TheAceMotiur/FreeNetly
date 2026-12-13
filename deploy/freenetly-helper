@@ -1546,7 +1546,32 @@ EOF
     panel:update)
         source="${1:-}"
 
-        if [ ! -d "$source" ] || [ ! -f "$source/artisan" ] || [ ! -f "$source/deploy/freenetly-helper" ]; then
+        # A GitHub archive: download it, then use the folder inside it. The
+        # address is checked here, so the panel can only read from GitHub.
+        if [[ "$source" == https://* ]]; then
+            if ! [[ "$source" =~ ^https://(github\.com|codeload\.github\.com)/[A-Za-z0-9._/-]+$ ]]; then
+                fail "The panel can download an update only from GitHub."
+            fi
+
+            command -v curl >/dev/null 2>&1 || fail "curl is missing."
+
+            work=$(mktemp -d /tmp/freenetly-update-XXXXXX)
+            trap 'rm -rf "$work"' EXIT
+
+            if ! curl --fail --silent --show-error --location --proto '=https' \
+                --max-filesize 268435456 --output "$work/source.tar.gz" "$source"; then
+                fail "The download from GitHub failed. Check the network, then try again."
+            fi
+
+            if ! tar -xzf "$work/source.tar.gz" -C "$work"; then
+                fail "The GitHub archive cannot be opened."
+            fi
+
+            # A GitHub archive holds one top folder.
+            source=$(find "$work" -mindepth 1 -maxdepth 2 -name artisan -printf '%h\n' | head -n 1) || true
+        fi
+
+        if [ -z "$source" ] || [ ! -d "$source" ] || [ ! -f "$source/artisan" ] || [ ! -f "$source/deploy/freenetly-helper" ]; then
             fail "The update folder must contain artisan and deploy/freenetly-helper."
         fi
 

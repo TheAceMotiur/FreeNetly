@@ -14,6 +14,12 @@ On a new Debian, Ubuntu, Linux Mint or Pop!_OS server:
 sudo ./install.sh
 ```
 
+Or install straight from GitHub, without a local copy:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheAceMotiur/FreeNetly/main/install.sh | sudo bash
+```
+
 The script:
 
 - installs Apache, MariaDB, PHP with PHP-FPM, certbot, phpMyAdmin, vsftpd
@@ -37,6 +43,12 @@ sudo ./install.sh --port=2083 --admin-port=2087 --email=you@example.com
 Environment variables `PANEL_PORT`, `PANEL_ADMIN_PORT`, `PANEL_HTTP_PORT`,
 `PANEL_ADMIN_HTTP_PORT`, `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` and
 `PANEL_DB_PASS` work too.
+
+The installer writes `PANEL_GITHUB_REPO` and `PANEL_GITHUB_REF` to `.env`. For a
+fork, run it with `--github=owner/repo` and `--ref=main`. The admin panel then
+reads the newest release from that GitHub page and downloads the update from
+it. The Panel update page has a button for the newest release and one for the
+branch.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
 nothing. Then run the installer. It keeps the app key, the admin password and

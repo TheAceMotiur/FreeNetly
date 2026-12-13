@@ -15,11 +15,19 @@ return [
 
     'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
 
-    'version' => '1.18.1',
+    'version' => '1.19.0',
+
+    /*
+    | The GitHub page the panel downloads its updates from. install.sh writes
+    | both values. An empty name turns the GitHub part of the update page off.
+    */
+    'github_repo' => env('PANEL_GITHUB_REPO', 'TheAceMotiur/FreeNetly'),
+    'github_ref' => env('PANEL_GITHUB_REF', 'main'),
 
     /*
     | Where the panel update action copies the new files from. install.sh
-    | sets this to the folder it was run from.
+    | sets this to the folder it was run from. When the panel runs from
+    | GitHub, this folder is not needed.
     */
     'update_source' => env('PANEL_UPDATE_SOURCE', ''),
 

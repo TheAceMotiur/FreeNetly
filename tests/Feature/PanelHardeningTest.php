@@ -21,6 +21,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
@@ -291,11 +292,14 @@ class PanelHardeningTest extends TestCase
 
     public function test_the_panel_update_page_shows_for_an_admin(): void
     {
+        // The page asks GitHub for the newest release.
+        Http::fake();
+
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get(route('panel-update.index'))
             ->assertOk()
             ->assertSee('Update the panel')
-            ->assertSee('1.18.1');
+            ->assertSee((string) config('panel.version'));
     }
 
     public function test_a_file_can_be_downloaded(): void
