@@ -69,6 +69,12 @@ class AccountManager
         $versions = PhpVersions::available();
         $default = (string) config('panel.default_php');
 
-        return in_array($default, $versions, true) ? $default : ($versions[0] ?? '8.3');
+        // The default may name a version this server does not have. Use a
+        // version that has FPM, or the helper stops with an error.
+        if (in_array($default, $versions, true)) {
+            return $default;
+        }
+
+        return $versions[0] ?? $default;
     }
 }

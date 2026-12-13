@@ -19,10 +19,14 @@ class PhpVersions
             $versions[] = basename(dirname(dirname($path)));
         }
 
-        $versions[] = (string) config('panel.default_php');
         $versions = array_values(array_unique(array_filter($versions)));
-
         sort($versions, SORT_NATURAL);
+
+        // Never offer a version that has no FPM service: the helper would
+        // refuse it. Only when this server has no FPM at all, show the default.
+        if ($versions === []) {
+            return [(string) config('panel.default_php')];
+        }
 
         return $versions;
     }
