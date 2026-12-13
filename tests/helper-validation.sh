@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# Checks that the helper refuses bad input before it changes anything.
+# Run as a normal user: bash tests/helper-validation.sh
+#
+set -u
+
+HELPER="$(dirname "$0")/../deploy/freenetly-helper"
+FAILED=0
+
+expect_fail() {
+    local name="$1"
+    shift
+
+    if output=$(bash "$HELPER" "$@" 2>&1); then
+        echo "FAIL $name: the helper accepted bad input"
+        FAILED=1
+    else
+        echo "ok   $name"
+    fi
+}
+
+expect_fail 'bad domain' site:create 'not a domain' 8.3
+expect_fail 'bad alias' alias:add example.com 'bad alias'
+expect_fail 'unknown PHP' site:php example.com 9.9
+expect_fail 'path outside the site' file:read example.com '../etc/passwd'
+expect_fail 'bad archive name' file:zip example.com public_html 'x.php'
+expect_fail 'bad file mode' file:chmod example.com public_html/a 9999
+expect_fail 'bad FTP name' ftp:delete 'root'
+expect_fail 'long search text' file:search example.com "$(printf 'a%.0s' {1..90})"
+expect_fail 'search text with a glob' file:search example.com 'a*'
+expect_fail 'missing argument' file:read
+expect_fail 'bad DNS zone' dns:zone:sync 'not a domain'
+expect_fail 'unknown action' does:not-exist
+
+if [ "$FAILED" -ne 0 ]; then
+    echo 'The helper checks failed.'
+    exit 1
+fi
+
+echo 'All helper checks passed.'

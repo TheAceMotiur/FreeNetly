@@ -1,0 +1,3082 @@
+#!/bin/bash
+#
+# Privileged helper for the FreeNetly control panel.
+# www-data may run this file through sudo, see /etc/sudoers.d/freenetly-panel.
+# All arguments are checked here, so the web panel cannot ask for anything else.
+#
+set -euo pipefail
+
+SITES_AVAILABLE="/etc/apache2/sites-available"
+WEB_ROOT="/var/www"
+LOG_DIR="/var/log/apache2"
+TEMPLATE="/usr/local/share/freenetly/vhost.stub"
+SSL_TEMPLATE="/usr/local/share/freenetly/vhost-ssl.stub"
+BACKUP_DIR="/var/backups/freenetly"
+PHP_SETTINGS_DIR="/etc/freenetly/php-settings"
+SITE_EXTRA_DIR="/etc/freenetly/site-extra"
+BANDWIDTH_ROOT="/var/www/freenetly-bandwidth"
+PANEL_DIR="/var/www/freenetly-panel"
+HELPER="/usr/local/sbin/freenetly-helper"
+VHOST_TEMPLATE="/usr/local/share/freenetly/vhost.stub"
+CATALOG="/usr/local/share/freenetly/packages.conf"
+PROTECTED_PACKAGES="apache2 mariadb-server mariadb-client php php-cli php-fpm libapache2-mod-fcgid certbot"
+
+DOMAIN_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+VERSION_RE='^[0-9][0-9.]*$'
+DB_RE='^[a-z][a-z0-9_]{1,24}$'
+ARCHIVE_RE='^[a-z0-9][a-z0-9.-]*\.tar\.gz$'
+SCHEDULE_RE='^[0-9*/,.-]+([[:space:]]+[0-9*/,.-]+){4}$'
+EMAIL_RE='^[a-z0-9]([a-z0-9._-]{0,31}[a-z0-9])?@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+SITE_PATH_RE='^/[A-Za-z0-9._~!$&()*+,;=:@%/-]*$'
+URL_RE='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%+-]+$'
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+# The queue worker runs the panel update and the rollback. A restart from
+# inside that worker would kill the task, so it happens a few seconds later.
+# Put the server parts of a full backup back. The caller keeps a copy of
+# the current state first.
+restore_system() {
+    local src="$1"
+
+    if [ -d "$src/mail" ]; then
+        install -d -o 5000 -g 5000 -m 0755 /var/mail/vhosts
+        cp -a "$src/mail/." /var/mail/vhosts/ || fail "The mail folders could not be restored."
+        chown -R 5000:5000 /var/mail/vhosts
+    fi
+
+    if [ -d "$src/bind" ]; then
+        install -d -m 0755 /etc/bind/freenetly
+        cp -a "$src/bind/." /etc/bind/freenetly/ || fail "The DNS zones could not be restored."
+        chown -R root:bind /etc/bind/freenetly
+    fi
+
+    if [ -f "$src/bind-zones.conf" ]; then
+        install -m 0644 -o root -g bind "$src/bind-zones.conf" /etc/bind/freenetly-zones.conf
+    fi
+
+    if [ -d "$src/apache" ]; then
+        cp -a "$src/apache/." /etc/apache2/sites-available/ || fail "The Apache sites could not be restored."
+
+        if [ -f "$src/apache-enabled.txt" ]; then
+            while IFS= read -r enabled; do
+                case "$enabled" in
+                    *.conf) ;;
+                    *) continue ;;
+                esac
+
+                if [ -f "/etc/apache2/sites-available/$enabled" ]; then
+                    a2ensite "$enabled" >/dev/null 2>&1 || true
+                fi
+            done < "$src/apache-enabled.txt"
+        fi
+    fi
+
+    if [ -d "$src/etc-freenetly" ]; then
+        install -d -m 0755 /etc/freenetly
+        cp -a "$src/etc-freenetly/." /etc/freenetly/ || fail "The site settings could not be restored."
+    fi
+
+    if [ -d "$src/cron" ]; then
+        cp -a "$src/cron/." /etc/cron.d/ || fail "The cron files could not be restored."
+        chown root:root /etc/cron.d/freenetly-* 2>/dev/null || true
+        chmod 0644 /etc/cron.d/freenetly-* 2>/dev/null || true
+    fi
+}
+
+restart_queue_later() {
+    if command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --on-active=5 --unit=freenetly-queue-restart --collect \
+            /bin/systemctl restart freenetly-queue >/dev/null 2>&1 && return 0
+    fi
+
+    nohup sh -c 'sleep 5; systemctl restart freenetly-queue' >/dev/null 2>&1 &
+    return 0
+}
+
+require_domain() {
+    local domain="${1:-}"
+
+    if [ -z "$domain" ]; then
+        fail "A domain name is required."
+    fi
+
+    if [ "${#domain}" -gt 253 ]; then
+        fail "The domain name is too long."
+    fi
+
+    if [[ ! "$domain" =~ $DOMAIN_RE ]]; then
+        fail "The domain name is not valid."
+    fi
+
+    printf '%s' "$domain"
+}
+
+require_version() {
+    local version="${1:-}"
+
+    if [[ ! "$version" =~ $VERSION_RE ]]; then
+        fail "The PHP version is not valid."
+    fi
+
+    if [ ! -f "/etc/php/$version/fpm/php-fpm.conf" ]; then
+        fail "PHP $version FPM is not installed."
+    fi
+
+    printf '%s' "$version"
+}
+
+site_user() {
+    printf 'site_%s' "$(printf '%s' "$1" | sha1sum | cut -c1-8)"
+}
+
+site_socket() {
+    printf '/run/php/freenetly-%s.sock' "$1"
+}
+
+fix_owner() {
+    local domain="$1"
+    local user="$2"
+    local root="$WEB_ROOT/$domain"
+
+    chown -R "$user:$user" "$root"
+    chmod -R u+rwX,g+rwX,o-rwx "$root"
+
+    # Apache reads static files, but other site users must not.
+    if command -v setfacl >/dev/null 2>&1; then
+        setfacl -R -m u:www-data:rX "$root"
+        setfacl -R -d -m u:www-data:rX "$root"
+    fi
+}
+
+site_ftp_users() {
+    local domain="$1"
+
+    getent passwd | awk -F: -v home="$WEB_ROOT/$domain" \
+        '$6 == home && $1 ~ /^ftp_/ { print $1 }'
+}
+
+site_cron_file() {
+    printf '/var/spool/cron/crontabs/%s' "$(site_user "$1")"
+}
+
+# Read the PHP settings of one site. The file holds only the four values,
+# and only this helper writes it.
+load_site_settings() {
+    local domain="$1"
+    local settings="$PHP_SETTINGS_DIR/$domain.conf"
+
+    PHP_MEMORY="256M"
+    PHP_EXECUTION="120"
+    PHP_UPLOAD="64M"
+    PHP_CHILDREN="8"
+
+    if [ -f "$settings" ]; then
+        # shellcheck disable=SC1090
+        . "$settings"
+    fi
+}
+
+write_pool() {
+    local domain="$1"
+    local version="$2"
+    local user="$3"
+    local pool="/etc/php/$version/fpm/pool.d/freenetly-$domain.conf"
+
+    load_site_settings "$domain"
+    mkdir -p "$(dirname "$pool")"
+
+    cat > "$pool" <<EOF
+[freenetly-$domain]
+user = $user
+group = $user
+listen = $(site_socket "$domain")
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = ondemand
+pm.max_children = $PHP_CHILDREN
+pm.max_requests = 500
+pm.process_idle_timeout = 10s
+php_admin_value[open_basedir] = $WEB_ROOT/$domain:/tmp:/var/lib/php/sessions
+php_admin_value[disable_functions] = exec,passthru,shell_exec,system,proc_open,popen
+php_admin_value[memory_limit] = $PHP_MEMORY
+php_admin_value[max_execution_time] = $PHP_EXECUTION
+php_admin_value[upload_max_filesize] = $PHP_UPLOAD
+php_admin_value[post_max_size] = $PHP_UPLOAD
+EOF
+    chmod 0644 "$pool"
+}
+
+reload_fpm() {
+    local version="$1"
+
+    systemctl enable "php$version-fpm" >/dev/null 2>&1 || true
+
+    if ! systemctl is-active "php$version-fpm" >/dev/null 2>&1; then
+        systemctl restart "php$version-fpm" || fail "PHP $version FPM could not start."
+        return 0
+    fi
+
+    # The panel itself runs in this FPM service. A reload during the request
+    # would end the panel request that is waiting for this helper, so start
+    # the reload one second later, when the response is gone.
+    if command -v systemd-run >/dev/null 2>&1; then
+        if systemd-run --quiet --collect --on-active=1 \
+            --unit="freenetly-fpm-reload-$version-$RANDOM" /bin/systemctl reload "php$version-fpm" >/dev/null 2>&1; then
+            return 0
+        fi
+    fi
+
+    systemctl reload "php$version-fpm" || fail "PHP $version FPM could not reload."
+}
+
+restart_fpm_all() {
+    for conf in /etc/php/*/fpm/php-fpm.conf; do
+        [ -f "$conf" ] || continue
+        version=$(basename "$(dirname "$(dirname "$conf")")")
+        systemctl restart "php$version-fpm" >/dev/null 2>&1 || true
+    done
+}
+
+catalog_has() {
+    local name="$1"
+
+    [ -f "$CATALOG" ] || return 1
+    awk -F'|' -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$CATALOG"
+}
+
+require_packages() {
+    if [ "$#" -eq 0 ]; then
+        fail "At least one package is required."
+    fi
+
+    for package in "$@"; do
+        if [[ ! "$package" =~ ^[a-z0-9][a-z0-9+.-]{1,60}$ ]]; then
+            fail "The package name $package is not valid."
+        fi
+
+        catalog_has "$package" || fail "The package $package is not in the catalog."
+    done
+}
+
+reload_apache() {
+    local output
+
+    if ! output=$(apache2ctl configtest 2>&1); then
+        printf '%s\n' "$output" >&2
+        fail "The Apache configuration test failed."
+    fi
+
+    # A graceful restart can end the panel request that is waiting for this
+    # helper. Start it two seconds later, when the response is gone.
+    if command -v systemd-run >/dev/null 2>&1; then
+        if systemd-run --quiet --collect --on-active=2 \
+            --unit="freenetly-apache-reload-$RANDOM" /bin/systemctl reload apache2 >/dev/null 2>&1; then
+            return 0
+        fi
+    fi
+
+    systemctl reload apache2 || fail "Apache could not reload."
+}
+
+# Print the full path of a file inside one site, after safety checks.
+# The site root is /var/www/<domain>. A path must stay inside it.
+require_site_file() {
+    local domain rel root target parent real_root real_parent
+
+    domain=$(require_domain "${1:-}")
+    rel="${2:-}"
+    root="$WEB_ROOT/$domain"
+
+    if [ ! -d "$root" ]; then
+        fail "The site directory does not exist."
+    fi
+
+    rel="${rel#/}"
+
+    if [[ "$rel" == *$'\n'* || "$rel" == *$'\r'* ]]; then
+        fail "The path is not valid."
+    fi
+
+    if [ -n "$rel" ]; then
+        case "/$rel/" in
+            *"/../"*|*//*) fail "The path is not valid." ;;
+        esac
+    fi
+
+    target="$root${rel:+/$rel}"
+
+    # The site root is its own parent. A path below it uses the real parent.
+    if [ -n "$rel" ]; then
+        parent=$(dirname -- "$target")
+    else
+        parent="$root"
+    fi
+
+    if [ ! -d "$parent" ]; then
+        fail "The folder does not exist."
+    fi
+
+    real_root=$(realpath -e -- "$root")
+    real_parent=$(realpath -e -- "$parent")
+
+    case "$real_parent/" in
+        "$real_root"/*) ;;
+        *) fail "The path is outside the site." ;;
+    esac
+
+    printf '%s' "$target"
+}
+
+action="${1:-}"
+shift || true
+
+case "$action" in
+    site:create)
+        domain=$(require_domain "${1:-}")
+        version=$(require_version "${2:-}")
+        config="$SITES_AVAILABLE/$domain.conf"
+
+        if [ -f "$config" ]; then
+            fail "The site $domain already exists."
+        fi
+
+        if [ ! -f "$TEMPLATE" ]; then
+            fail "The vhost template is missing."
+        fi
+
+        user=$(site_user "$domain")
+
+        if ! id -u "$user" >/dev/null 2>&1; then
+            useradd --system --shell /usr/sbin/nologin --home-dir "$WEB_ROOT/$domain" --no-create-home "$user" \
+                || fail "The user for the site could not be created."
+        fi
+
+        docroot="$WEB_ROOT/$domain/public_html"
+        mkdir -p "$docroot"
+
+        if [ ! -f "$docroot/index.html" ]; then
+            printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body><h1>%s</h1><p>The site is ready. Add your files to %s.</p></body></html>\n' \
+                "$domain" "$domain" "$docroot" > "$docroot/index.html"
+        fi
+
+        fix_owner "$domain" "$user"
+        write_pool "$domain" "$version" "$user"
+        reload_fpm "$version"
+
+        sed -e "s|__DOMAIN__|$domain|g" \
+            -e "s|__DOCROOT__|$docroot|g" \
+            -e "s|__LOG_DIR__|$LOG_DIR|g" \
+            -e "s|__SOCKET__|$(site_socket "$domain")|g" \
+            "$TEMPLATE" > "$config"
+        chmod 0644 "$config"
+
+        if ! a2ensite "$domain" >/dev/null 2>&1; then
+            rm -f "$config" "/etc/php/$version/fpm/pool.d/freenetly-$domain.conf"
+            fail "Apache could not enable the site."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            a2dissite "$domain" >/dev/null 2>&1 || true
+            rm -f "$config" "/etc/php/$version/fpm/pool.d/freenetly-$domain.conf"
+            reload_fpm "$version" || true
+            fail "Apache rejected the configuration for $domain."
+        fi
+
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "The site $domain is created with user $user and PHP $version."
+        ;;
+
+    site:delete)
+        domain=$(require_domain "${1:-}")
+        user=$(site_user "$domain")
+
+        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+            [ -f "$pool" ] || continue
+            version=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+            rm -f "$pool"
+            reload_fpm "$version" || true
+        done
+
+        a2dissite "$domain-bandwidth" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$domain-bandwidth.conf" "$PHP_SETTINGS_DIR/$domain.conf"
+        a2dissite "$domain" >/dev/null 2>&1 || true
+        a2dissite "$domain-ssl" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$domain.conf" "$SITES_AVAILABLE/$domain-ssl.conf"
+
+        if [ -d "$WEB_ROOT/$domain" ]; then
+            chown -R www-data:www-data "$WEB_ROOT/$domain"
+        fi
+
+        if id -u "$user" >/dev/null 2>&1; then
+            userdel "$user" >/dev/null 2>&1 || true
+        fi
+
+        reload_apache || true
+        echo "The site $domain is removed. Files in $WEB_ROOT/$domain are kept."
+        ;;
+
+    site:enable)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        a2ensite "$domain" >/dev/null 2>&1 || fail "Apache could not enable the site."
+
+        if [ -f "$SITES_AVAILABLE/$domain-ssl.conf" ]; then
+            a2ensite "$domain-ssl" >/dev/null 2>&1 || true
+        fi
+
+        reload_apache
+        echo "The site $domain is enabled."
+        ;;
+
+    site:disable)
+        domain=$(require_domain "${1:-}")
+        a2dissite "$domain" >/dev/null 2>&1 || true
+        a2dissite "$domain-ssl" >/dev/null 2>&1 || true
+        reload_apache
+        echo "The site $domain is disabled."
+        ;;
+
+    site:suspend)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        cat > "$SITES_AVAILABLE/$domain-suspended.conf" <<EOF
+<VirtualHost *:80>
+    ServerName $domain
+    DocumentRoot /var/www/freenetly-suspended
+    <Directory /var/www/freenetly-suspended>
+        Require all granted
+        Options -Indexes
+    </Directory>
+    ErrorLog $LOG_DIR/$domain-error.log
+    CustomLog $LOG_DIR/$domain-access.log combined
+</VirtualHost>
+EOF
+        chmod 0644 "$SITES_AVAILABLE/$domain-suspended.conf"
+
+        a2dissite "$domain-bandwidth" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$domain-bandwidth.conf"
+        a2dissite "$domain" >/dev/null 2>&1 || true
+        a2dissite "$domain-ssl" >/dev/null 2>&1 || true
+        a2ensite "$domain-suspended" >/dev/null 2>&1 || true
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            a2dissite "$domain-suspended" >/dev/null 2>&1 || true
+            rm -f "$SITES_AVAILABLE/$domain-suspended.conf"
+            fail "Apache rejected the suspended page for $domain."
+        fi
+
+        reload_apache
+
+        # The FTP logins of this site and its cron jobs stop too.
+        for ftp in $(site_ftp_users "$domain"); do
+            usermod -L "$ftp" >/dev/null 2>&1 || true
+        done
+
+        cronfile=$(site_cron_file "$domain")
+        if [ -f "$cronfile" ]; then
+            mv "$cronfile" "$cronfile.suspended"
+        fi
+
+        echo "The site $domain is suspended."
+        ;;
+
+    site:resume)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        a2dissite "$domain-suspended" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$domain-suspended.conf"
+        a2ensite "$domain" >/dev/null 2>&1 || true
+
+        if [ -f "$SITES_AVAILABLE/$domain-ssl.conf" ]; then
+            a2ensite "$domain-ssl" >/dev/null 2>&1 || true
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            fail "Apache rejected the site $domain."
+        fi
+
+        reload_apache
+
+        for ftp in $(site_ftp_users "$domain"); do
+            usermod -U "$ftp" >/dev/null 2>&1 || true
+        done
+
+        cronfile=$(site_cron_file "$domain")
+        if [ -f "$cronfile.suspended" ]; then
+            mv "$cronfile.suspended" "$cronfile"
+        fi
+
+        echo "The site $domain is active again."
+        ;;
+
+    site:clone)
+        from=$(require_domain "${1:-}")
+        to=$(require_domain "${2:-}")
+
+        if [ "$from" = "$to" ]; then
+            fail "Choose two different domains."
+        fi
+
+        if [ ! -f "$SITES_AVAILABLE/$to.conf" ]; then
+            fail "The new site $to does not exist."
+        fi
+
+        if [ ! -d "$WEB_ROOT/$from/public_html" ]; then
+            fail "The site $from has no files."
+        fi
+
+        mkdir -p "$WEB_ROOT/$to/public_html"
+        rsync -a --delete "$WEB_ROOT/$from/public_html/" "$WEB_ROOT/$to/public_html/" \
+            || fail "The files could not be copied."
+
+        user=$(site_user "$to")
+        if id -u "$user" >/dev/null 2>&1; then
+            fix_owner "$to" "$user"
+        fi
+
+        echo "The files of $from are copied to $to."
+        ;;
+
+    site:php)
+        domain=$(require_domain "${1:-}")
+        version=$(require_version "${2:-}")
+        user=$(site_user "$domain")
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        if ! id -u "$user" >/dev/null 2>&1; then
+            fail "The user for the site is missing."
+        fi
+
+        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+            [ -f "$pool" ] || continue
+            old=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+            rm -f "$pool"
+            [ "$old" = "$version" ] || reload_fpm "$old" || true
+        done
+
+        write_pool "$domain" "$version" "$user"
+        reload_fpm "$version"
+        echo "The site $domain now uses PHP $version."
+        ;;
+
+    site:php-settings)
+        domain=$(require_domain "${1:-}")
+        memory="${2:-}"
+        execution="${3:-}"
+        upload="${4:-}"
+        children="${5:-}"
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        for value in "$memory" "$execution" "$upload" "$children"; do
+            if [[ ! "$value" =~ ^[0-9]{1,5}$ ]]; then
+                fail "The PHP settings must be numbers."
+            fi
+        done
+
+        if [ "$memory" -lt 64 ] || [ "$memory" -gt 2048 ]; then
+            fail "The memory limit must be 64 to 2048 MB."
+        fi
+
+        if [ "$execution" -lt 30 ] || [ "$execution" -gt 900 ]; then
+            fail "The time limit must be 30 to 900 seconds."
+        fi
+
+        if [ "$upload" -lt 1 ] || [ "$upload" -gt 512 ]; then
+            fail "The upload limit must be 1 to 512 MB."
+        fi
+
+        if [ "$children" -lt 1 ] || [ "$children" -gt 32 ]; then
+            fail "The process count must be 1 to 32."
+        fi
+
+        version=""
+        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+            [ -f "$pool" ] || continue
+            version=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+        done
+
+        if [ -z "$version" ]; then
+            fail "The PHP pool for $domain is missing."
+        fi
+
+        user=$(site_user "$domain")
+
+        if ! id -u "$user" >/dev/null 2>&1; then
+            fail "The user for the site is missing."
+        fi
+
+        mkdir -p "$PHP_SETTINGS_DIR"
+        chown root:root "$PHP_SETTINGS_DIR"
+        chmod 0755 "$PHP_SETTINGS_DIR"
+
+        tmp=$(mktemp "$PHP_SETTINGS_DIR/.incoming.XXXXXX")
+        {
+            printf 'PHP_MEMORY=%sM\n' "$memory"
+            printf 'PHP_EXECUTION=%s\n' "$execution"
+            printf 'PHP_UPLOAD=%sM\n' "$upload"
+            printf 'PHP_CHILDREN=%s\n' "$children"
+        } > "$tmp"
+        chown root:root "$tmp"
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$PHP_SETTINGS_DIR/$domain.conf"
+
+        write_pool "$domain" "$version" "$user"
+        reload_fpm "$version"
+        echo "The PHP settings of $domain are saved."
+        ;;
+
+    site:secure)
+        domain=$(require_domain "${1:-}")
+        email="${2:-}"
+        docroot="$WEB_ROOT/$domain/public_html"
+
+        if [[ ! "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
+            fail "A valid e-mail address is required for Let's Encrypt."
+        fi
+
+        if [ ! -d "$docroot" ]; then
+            fail "The document root is missing."
+        fi
+
+        if ! command -v certbot >/dev/null 2>&1; then
+            fail "certbot is not installed."
+        fi
+
+        if [ ! -f "$SSL_TEMPLATE" ]; then
+            fail "The HTTPS template is missing."
+        fi
+
+        domains=(-d "$domain")
+        if getent hosts "www.$domain" >/dev/null 2>&1; then
+            domains+=(-d "www.$domain")
+        fi
+
+        certbot certonly --webroot --webroot-path "$docroot" \
+            --cert-name "$domain" "${domains[@]}" \
+            --non-interactive --agree-tos --keep-until-expiring \
+            -m "$email" >/dev/null || fail "Let's Encrypt refused the certificate request."
+
+        sed -e "s|__DOMAIN__|$domain|g" \
+            -e "s|__DOCROOT__|$docroot|g" \
+            -e "s|__LOG_DIR__|$LOG_DIR|g" \
+            -e "s|__SOCKET__|$(site_socket "$domain")|g" \
+            -e "s|__CERT__|/etc/letsencrypt/live/$domain/fullchain.pem|g" \
+            -e "s|__KEY__|/etc/letsencrypt/live/$domain/privkey.pem|g" \
+            "$SSL_TEMPLATE" > "$SITES_AVAILABLE/$domain-ssl.conf"
+        chmod 0644 "$SITES_AVAILABLE/$domain-ssl.conf"
+
+        if ! a2ensite "$domain-ssl" >/dev/null 2>&1; then
+            rm -f "$SITES_AVAILABLE/$domain-ssl.conf"
+            fail "Apache could not enable HTTPS for the site."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            a2dissite "$domain-ssl" >/dev/null 2>&1 || true
+            rm -f "$SITES_AVAILABLE/$domain-ssl.conf"
+            fail "Apache rejected the HTTPS configuration."
+        fi
+
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "HTTPS is on for $domain."
+        ;;
+
+    cert:expiry)
+        # Every site with HTTPS has a certificate file. Report the days left,
+        # so the panel can warn before a visitor sees a warning page.
+        first=1
+        printf '['
+
+        for conf in "$SITES_AVAILABLE"/*-ssl.conf; do
+            [ -f "$conf" ] || continue
+            label=$(basename "$conf" .conf)
+            domain=${label%-ssl}
+            certfile=$(awk '$1 == "SSLCertificateFile" {print $2; exit}' "$conf" || true)
+            present=false
+            days=-1
+            ends=""
+
+            if [ -n "$certfile" ] && [ -r "$certfile" ]; then
+                ends=$(openssl x509 -enddate -noout -in "$certfile" 2>/dev/null | sed 's/^notAfter=//' || true)
+
+                if [ -n "$ends" ]; then
+                    end=$(date -d "$ends" +%s 2>/dev/null || echo 0)
+
+                    if [ "$end" -gt 0 ]; then
+                        present=true
+                        days=$(( (end - $(date +%s)) / 86400 ))
+                    fi
+                fi
+            fi
+
+            [ "$first" -eq 1 ] || printf ','
+            first=0
+            printf '{"domain":"%s","file":"%s","present":%s,"days":%d,"until":"%s"}' \
+                "$domain" "${certfile:-}" "$present" "$days" "$ends"
+        done
+
+        printf ']\n'
+        ;;
+
+    cert:renew)
+        if ! command -v certbot >/dev/null 2>&1; then
+            fail "certbot is not installed. Run install.sh again."
+        fi
+
+        if ! certbot renew --quiet; then
+            fail "certbot could not renew the certificates."
+        fi
+
+        if apache2ctl configtest >/dev/null 2>&1; then
+            systemctl reload apache2 >/dev/null 2>&1 || true
+        fi
+
+        echo "The renewal run is done."
+        ;;
+
+    site:logs)
+        domain=$(require_domain "${1:-}")
+        type="${2:-access}"
+        lines="${3:-200}"
+
+        case "$type" in
+            access|error) ;;
+            *) fail "Unknown log type." ;;
+        esac
+
+        if [[ ! "$lines" =~ ^[0-9]+$ ]] || [ "$lines" -lt 1 ] || [ "$lines" -gt 1000 ]; then
+            fail "The line count must be between 1 and 1000."
+        fi
+
+        log="$LOG_DIR/$domain-$type.log"
+
+        if [ ! -f "$log" ]; then
+            fail "The log file does not exist yet."
+        fi
+
+        tail -n "$lines" "$log"
+        ;;
+
+    site:disk)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -d "$WEB_ROOT/$domain" ]; then
+            fail "The site directory does not exist."
+        fi
+
+        du -sh "$WEB_ROOT/$domain" | cut -f1
+        ;;
+
+    site:disk-bytes)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -d "$WEB_ROOT/$domain" ]; then
+            fail "The site directory does not exist."
+        fi
+
+        du -sb "$WEB_ROOT/$domain" | cut -f1
+        ;;
+
+    site:bandwidth)
+        domain=$(require_domain "${1:-}")
+
+        # A site has one log for port 80 and one for HTTPS. Both count.
+        total=0
+
+        for log in "$LOG_DIR/$domain-access.log" "$LOG_DIR/$domain-ssl-access.log"; do
+            [ -f "$log" ] || continue
+
+            # Count the current calendar month only. Apache writes the date in
+            # the fourth field as [12/Dec/2026:10:00:00.
+            part=$(tail -n 200000 "$log" \
+                | awk -v month="$(date +%b)" -v year="$(date +%Y)" '
+                    {
+                        stamp = $4
+                        sub(/^\[/, "", stamp)
+                        split(stamp, parts, ":")
+                        split(parts[1], day, "/")
+
+                        if (day[2] == month && day[3] == year) {
+                            total += $10
+                        }
+                    }
+                    END { printf "%d\n", total }
+                ')
+
+            total=$((total + ${part:-0}))
+        done
+
+        printf '%s\n' "$total"
+        ;;
+
+    file:download)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+
+        if [ ! -f "$target" ]; then
+            fail "The file does not exist."
+        fi
+
+        if [ -L "$target" ]; then
+            fail "Symbolic links are not supported."
+        fi
+
+        size=$(stat -c %s -- "$target")
+
+        if [ "$size" -gt 67108864 ]; then
+            fail "The file is larger than 64 MB."
+        fi
+
+        cat -- "$target"
+        ;;
+
+    file:copy)
+        domain=$(require_domain "${1:-}")
+
+        if [ -z "${2:-}" ] || [ -z "${3:-}" ]; then
+            fail "The source and the target are required."
+        fi
+
+        from=$(require_site_file "$domain" "$2")
+        to=$(require_site_file "$domain" "$3")
+
+        if [ ! -e "$from" ]; then
+            fail "The source does not exist."
+        fi
+
+        if [ -e "$to" ]; then
+            fail "The target already exists."
+        fi
+
+        cp -a -- "$from" "$to"
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown -R "$user:$user" "$to"
+            chmod -R u+rwX,g+rwX,o+rX "$to"
+        fi
+        echo "The file is copied."
+        ;;
+
+    file:zip)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+        name="${3:-}"
+
+        if [ ! -e "$target" ]; then
+            fail "The file or folder does not exist."
+        fi
+
+        if [[ ! "$name" =~ ^[A-Za-z0-9._\ -]{1,76}\.zip$ ]]; then
+            fail "Use a name that ends with .zip, with letters, numbers, dots, spaces, - and _."
+        fi
+
+        if [ -d "$target" ]; then
+            parent="$target"
+            base=$(basename -- "$target")
+        else
+            parent=$(dirname -- "$target")
+            base=$(basename -- "$target")
+        fi
+
+        archive="$parent/$name"
+
+        if [ -e "$archive" ]; then
+            fail "The archive already exists."
+        fi
+
+        ( cd "$parent" && zip -r -q "$name" "$base" ) || fail "The archive could not be created."
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown "$user:$user" "$archive"
+            chmod 0644 "$archive"
+        fi
+        echo "The archive is ready."
+        ;;
+
+    file:unzip)
+        domain=$(require_domain "${1:-}")
+        archive=$(require_site_file "$domain" "${2:-}")
+        folder=$(require_site_file "$domain" "${3:-}")
+
+        if [ ! -f "$archive" ]; then
+            fail "The archive does not exist."
+        fi
+
+        if [ ! -d "$folder" ]; then
+            mkdir -- "$folder" || fail "The target folder could not be created."
+        fi
+
+        if unzip -Z1 "$archive" | grep -qE '(^/|(^|/)\.\./)'; then
+            fail "The archive contains unsafe paths."
+        fi
+
+        unzip -q -o "$archive" -d "$folder" || fail "The archive could not be extracted."
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown -R "$user:$user" "$folder"
+            chmod -R u+rwX,g+rwX,o+rX "$folder"
+        fi
+        echo "The archive is extracted."
+        ;;
+
+    file:chmod)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+        mode="${3:-}"
+
+        if [[ ! "$mode" =~ ^[0-7]{3,4}$ ]]; then
+            fail "The mode must be three or four octal digits, for example 644."
+        fi
+
+        chmod "$mode" -- "$target" || fail "The mode could not be set."
+        echo "The mode is now $mode."
+        ;;
+
+    file:search)
+        domain=$(require_domain "${1:-}")
+        query="${2:-}"
+
+        if [ -z "$query" ] || [ "${#query}" -gt 80 ]; then
+            fail "Use a search text of up to 80 characters."
+        fi
+
+        case "$query" in
+            */* | *'\\'* | *'*'* | *'?'* | *'['* | *']'* | *$'\n'*)
+                fail "The search text is not valid. Do not use / \\ * ? [ or ]."
+                ;;
+        esac
+
+        root="$WEB_ROOT/$domain"
+
+        if [ ! -d "$root" ]; then
+            fail "The site directory does not exist."
+        fi
+
+        find "$root" -iname "*$query*" -printf '%y\t%s\t%T@\t%P\n' 2>/dev/null | head -200
+        ;;
+
+    ftp:create)
+        name="${1:-}"
+        password="${2:-}"
+        domain=$(require_domain "${3:-}")
+        user=$(site_user "$domain")
+
+        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
+            fail "The FTP name must start with ftp_ and use lower case letters, numbers and _."
+        fi
+
+        if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 64 ]; then
+            fail "The FTP password must have 8 to 64 characters."
+        fi
+
+        if [[ "$password" == *:* || "$password" == *$'\n'* || "$password" == *$'\r'* ]]; then
+            fail "The FTP password contains a character that is not allowed."
+        fi
+
+        if [ ! -d "$WEB_ROOT/$domain" ] || ! id -u "$user" >/dev/null 2>&1; then
+            fail "The site or its user is missing."
+        fi
+
+        if id -u "$name" >/dev/null 2>&1; then
+            fail "The FTP name is already used."
+        fi
+
+        group=$(id -gn "$user")
+        useradd --system -g "$group" --shell /usr/sbin/nologin --home-dir "$WEB_ROOT/$domain" --no-create-home "$name" \
+            || fail "The FTP user could not be created."
+        printf '%s:%s\n' "$name" "$password" | chpasswd || fail "The FTP password could not be set."
+
+        touch /etc/vsftpd.userlist
+        grep -qxF "$name" /etc/vsftpd.userlist || printf '%s\n' "$name" >> /etc/vsftpd.userlist
+
+        systemctl restart vsftpd >/dev/null 2>&1 || fail "vsftpd could not restart."
+        echo "The FTP account $name is ready."
+        ;;
+
+    ftp:passwd)
+        name="${1:-}"
+
+        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
+            fail "The FTP name is not valid."
+        fi
+
+        if ! id -u "$name" >/dev/null 2>&1; then
+            fail "The FTP user is missing."
+        fi
+
+        # The new password comes on standard input, so it stays out of the
+        # process list and the logs.
+        IFS= read -r password || true
+
+        if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 64 ]; then
+            fail "The FTP password must have 8 to 64 characters."
+        fi
+
+        if [[ "$password" == *:* || "$password" == *$'\n'* || "$password" == *$'\r'* ]]; then
+            fail "The FTP password contains a character that is not allowed."
+        fi
+
+        printf '%s:%s\n' "$name" "$password" | chpasswd || fail "The FTP password could not be set."
+        echo "The FTP password is changed."
+        ;;
+
+    ftp:delete)
+        name="${1:-}"
+
+        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
+            fail "The FTP name is not valid."
+        fi
+
+        if id -u "$name" >/dev/null 2>&1; then
+            userdel "$name" >/dev/null 2>&1 || fail "The FTP user could not be removed."
+        fi
+
+        if [ -f /etc/vsftpd.userlist ]; then
+            sed -i "/^${name}$/d" /etc/vsftpd.userlist
+        fi
+
+        systemctl restart vsftpd >/dev/null 2>&1 || true
+        echo "The FTP account $name is removed."
+        ;;
+
+    alias:add)
+        domain=$(require_domain "${1:-}")
+        alias=$(require_domain "${2:-}")
+        config="$SITES_AVAILABLE/$domain.conf"
+
+        if [ ! -f "$config" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        if grep -qiE "^[[:space:]]*ServerAlias[[:space:]].*(^|[[:space:]])${alias}([[:space:]]|$)" "$config"; then
+            fail "The domain $alias is already parked on $domain."
+        fi
+
+        cp "$config" "$config.bak"
+
+        if ! sed -i "/^[[:space:]]*ServerName[[:space:]]/a\    ServerAlias $alias" "$config"; then
+            mv "$config.bak" "$config"
+            fail "The parked domain could not be added."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            mv "$config.bak" "$config"
+            fail "Apache rejected the new parked domain."
+        fi
+
+        rm -f "$config.bak"
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "The domain $alias is parked on $domain."
+        ;;
+
+    alias:remove)
+        domain=$(require_domain "${1:-}")
+        alias=$(require_domain "${2:-}")
+        config="$SITES_AVAILABLE/$domain.conf"
+
+        if [ ! -f "$config" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        cp "$config" "$config.bak"
+        sed -i "\|^[[:space:]]*ServerAlias[[:space:]]${alias}[[:space:]]*$|d" "$config"
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            mv "$config.bak" "$config"
+            fail "Apache rejected the change."
+        fi
+
+        rm -f "$config.bak"
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "The domain $alias is no longer parked."
+        ;;
+
+    file:list)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+
+        if [ ! -d "$target" ]; then
+            fail "The folder does not exist."
+        fi
+
+        find "$target" -maxdepth 1 -mindepth 1 -printf '%y\t%s\t%T@\t%f\n' 2>/dev/null \
+            | sort -t$'\t' -k4
+        ;;
+
+    file:read)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+
+        if [ ! -f "$target" ]; then
+            fail "The file does not exist."
+        fi
+
+        if [ -L "$target" ]; then
+            fail "Symbolic links are not supported."
+        fi
+
+        size=$(stat -c %s -- "$target")
+
+        if [ "$size" -gt 1048576 ]; then
+            fail "The file is larger than 1 MB. Edit it in another way."
+        fi
+
+        cat -- "$target"
+        ;;
+
+    file:write)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+        overwrite="${4:-yes}"
+
+        if [ -L "$target" ]; then
+            fail "Symbolic links are not supported."
+        fi
+
+        if [ -d "$target" ]; then
+            fail "The path is a folder."
+        fi
+
+        # An upload says no here until the user ticks "Replace an existing
+        # file". The check is here, so a long folder cannot hide a file.
+        if [ "$overwrite" != "yes" ] && [ -e "$target" ]; then
+            fail "The file already exists. Tick \"Replace an existing file\" to overwrite it."
+        fi
+
+        user=$(site_user "$domain")
+        id -u "$user" >/dev/null 2>&1 || fail "The user for the site is missing."
+
+        tmp=$(mktemp)
+        cat > "$tmp"
+        chown "$user:$user" "$tmp"
+        chmod 0644 "$tmp"
+        mv -f -- "$tmp" "$target"
+        chown "$user:$user" "$target"
+        chmod 0644 "$target"
+        echo "The file is saved."
+        ;;
+
+    file:mkdir)
+        domain=$(require_domain "${1:-}")
+        target=$(require_site_file "$domain" "${2:-}")
+
+        if [ -e "$target" ]; then
+            fail "The file or folder already exists."
+        fi
+
+        mkdir -- "$target"
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown "$user:$user" "$target"
+            chmod 0755 "$target"
+        fi
+        echo "The folder is created."
+        ;;
+
+    file:delete)
+        domain=$(require_domain "${1:-}")
+        rel="${2:-}"
+
+        if [ -z "$rel" ]; then
+            fail "Choose a file or folder."
+        fi
+
+        target=$(require_site_file "$domain" "$rel")
+        root=$(realpath -e -- "$WEB_ROOT/$domain")
+        real_target=$(realpath -e -- "$target")
+
+        if [ "$real_target" = "$root" ]; then
+            fail "The site folder cannot be removed."
+        fi
+
+        rm -rf -- "$target"
+        echo "The file or folder is removed."
+        ;;
+
+    file:rename)
+        domain=$(require_domain "${1:-}")
+
+        if [ -z "${2:-}" ] || [ -z "${3:-}" ]; then
+            fail "The old and the new name are required."
+        fi
+
+        from=$(require_site_file "$domain" "$2")
+        to=$(require_site_file "$domain" "$3")
+
+        if [ -e "$to" ]; then
+            fail "The new name is already used."
+        fi
+
+        mv -- "$from" "$to"
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown -R "$user:$user" "$to"
+            chmod -R u+rwX,g+rwX,o+rX "$to"
+        fi
+        echo "The name is changed."
+        ;;
+
+    backup:create)
+        mkdir -p "$BACKUP_DIR"
+        chown www-data:www-data "$BACKUP_DIR"
+        chmod 0750 "$BACKUP_DIR"
+
+        for db in "$@"; do
+            if [[ ! "$db" =~ $DB_RE ]]; then
+                fail "Invalid database name: $db"
+            fi
+        done
+
+        stamp=$(date +%Y%m%d-%H%M%S)
+        archive="full-$stamp.tar.gz"
+        staging=$(mktemp -d)
+        trap 'rm -rf "$staging"' EXIT
+        mkdir -p "$staging/_databases" "$staging/_system"
+        # The panel database dump is written by www-data, so that folder must
+        # be reachable for it.
+        chmod 0755 "$staging"
+        chown www-data:www-data "$staging/_system"
+
+        for db in "$@"; do
+            mysqldump --single-transaction --quick --routines --databases "$db" \
+                > "$staging/_databases/$db.sql" || fail "Could not dump the database $db."
+        done
+
+        # The panel database holds the accounts, the sites, the mailboxes and
+        # the DNS records. Save it with the other data.
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-snapshot "$staging/_system/panel.sql.gz" >/dev/null; then
+            fail "Could not dump the panel database."
+        fi
+
+        # Mail, DNS zones, Apache sites, per-site settings and cron files are
+        # not in /var/www. A full backup must hold them too.
+        if [ -d /var/mail/vhosts ] && [ -n "$(ls -A /var/mail/vhosts 2>/dev/null || true)" ]; then
+            mkdir -p "$staging/_system/mail"
+            cp -a /var/mail/vhosts/. "$staging/_system/mail/" || fail "Could not copy the mail folders."
+        fi
+
+        if [ -d /etc/bind/freenetly ]; then
+            mkdir -p "$staging/_system/bind"
+            cp -a /etc/bind/freenetly/. "$staging/_system/bind/" || fail "Could not copy the DNS zones."
+        fi
+
+        if [ -f /etc/bind/freenetly-zones.conf ]; then
+            cp -a /etc/bind/freenetly-zones.conf "$staging/_system/bind-zones.conf" || fail "Could not copy the DNS list."
+        fi
+
+        if [ -d /etc/apache2/sites-available ]; then
+            mkdir -p "$staging/_system/apache"
+            cp -a /etc/apache2/sites-available/. "$staging/_system/apache/" || fail "Could not copy the Apache sites."
+            ls -1 /etc/apache2/sites-enabled > "$staging/_system/apache-enabled.txt" 2>/dev/null || true
+        fi
+
+        if [ -d /etc/freenetly ]; then
+            mkdir -p "$staging/_system/etc-freenetly"
+            cp -a /etc/freenetly/. "$staging/_system/etc-freenetly/" || fail "Could not copy the site settings."
+        fi
+
+        if compgen -G "/etc/cron.d/freenetly-*" >/dev/null; then
+            mkdir -p "$staging/_system/cron"
+            cp -a /etc/cron.d/freenetly-* "$staging/_system/cron/" || fail "Could not copy the cron files."
+        fi
+
+        tar --exclude="./freenetly-panel" -czf "$BACKUP_DIR/$archive" \
+            -C "$WEB_ROOT" . \
+            -C "$staging" _databases _system || fail "Could not create the archive."
+
+        chown www-data:www-data "$BACKUP_DIR/$archive"
+        chmod 0640 "$BACKUP_DIR/$archive"
+        printf 'system=1\n%s\n' "$archive"
+        ;;
+
+    backup:create-site)
+        domain=$(require_domain "${1:-}")
+
+        if [ ! -d "$WEB_ROOT/$domain" ]; then
+            fail "The site directory does not exist."
+        fi
+
+        mkdir -p "$BACKUP_DIR"
+        chown www-data:www-data "$BACKUP_DIR"
+        chmod 0750 "$BACKUP_DIR"
+
+        stamp=$(date +%Y%m%d-%H%M%S)
+        archive="site-$domain-$stamp.tar.gz"
+
+        tar -czf "$BACKUP_DIR/$archive" -C "$WEB_ROOT" "$domain" || fail "Could not create the archive."
+
+        chown www-data:www-data "$BACKUP_DIR/$archive"
+        chmod 0640 "$BACKUP_DIR/$archive"
+        printf '%s\n' "$archive"
+        ;;
+
+    backup:restore)
+        name="${1:-}"
+        server="${2:-}"
+
+        if [[ ! "$name" =~ $ARCHIVE_RE ]]; then
+            fail "The backup name is not valid."
+        fi
+
+        file="$BACKUP_DIR/$name"
+
+        if [ ! -f "$file" ]; then
+            fail "The backup file does not exist."
+        fi
+
+        if tar -tzf "$file" 2>/dev/null | grep -qE '(^/|(^|/)\.\./)'; then
+            fail "The archive contains unsafe paths."
+        fi
+
+        tar -xzf "$file" -C "$WEB_ROOT" || fail "The archive could not be extracted."
+
+        if [ -d "$WEB_ROOT/_databases" ]; then
+            for dump in "$WEB_ROOT/_databases"/*.sql; do
+                [ -f "$dump" ] || continue
+                db=$(basename "$dump" .sql)
+                if [[ ! "$db" =~ $DB_RE ]]; then
+                    continue
+                fi
+                mysql < "$dump" || fail "Could not import the database $db."
+            done
+            rm -rf "$WEB_ROOT/_databases"
+        fi
+
+        if [ "$server" = "server" ] && [ -d "$WEB_ROOT/_system" ]; then
+            # The whole server comes back: mail, DNS, Apache, cron and the
+            # panel database. A copy of the current state is kept first.
+            save="$BACKUP_DIR/system-before-restore-$(date +%Y%m%d-%H%M%S).tar.gz"
+            tar -czf "$save" -C / \
+                etc/bind/freenetly etc/bind/freenetly-zones.conf \
+                etc/apache2/sites-available etc/apache2/sites-enabled \
+                etc/cron.d etc/freenetly var/mail/vhosts 2>/dev/null || true
+
+            # Two copies of the server state are enough to undo a restore.
+            { ls -1t "$BACKUP_DIR"/system-before-restore-*.tar.gz 2>/dev/null || true; } \
+                | tail -n +3 \
+                | while IFS= read -r oldsave; do
+                    [ -n "$oldsave" ] || continue
+                    rm -f "$oldsave"
+                done || true
+
+            if [ -f "$WEB_ROOT/_system/panel.sql.gz" ]; then
+                runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-restore "$WEB_ROOT/_system/panel.sql.gz" >/dev/null \
+                    || fail "The panel database could not be restored."
+            fi
+
+            # The file can be newer than the panel database inside it, so its
+            # row can be missing after the restore. Put the row back, so the
+            # file stays on the backups page.
+            if [ "$(mysql -N -B freenetly_panel -e "SELECT COUNT(*) FROM backups WHERE filename = '$name'")" = "0" ]; then
+                size=$(stat -c %s "$BACKUP_DIR/$name")
+                mysql freenetly_panel -e "INSERT INTO backups (filename, kind, size, has_system, created_at, updated_at) VALUES ('$name', 'full', $size, 1, NOW(), NOW())"
+            fi
+
+            restore_system "$WEB_ROOT/_system"
+        fi
+
+        rm -rf "$WEB_ROOT/_system"
+
+        for dir in "$WEB_ROOT"/*/; do
+            [ -d "$dir" ] || continue
+            domain_name=$(basename "$dir")
+
+            if [ "$domain_name" = "freenetly-panel" ]; then
+                continue
+            fi
+
+            user=$(site_user "$domain_name")
+
+            if id -u "$user" >/dev/null 2>&1; then
+                fix_owner "$domain_name" "$user"
+            fi
+        done
+
+        if [ "$server" = "server" ]; then
+            if apache2ctl configtest >/dev/null 2>&1; then
+                systemctl reload apache2 >/dev/null 2>&1 || true
+            fi
+
+            systemctl reload bind9 >/dev/null 2>&1 || true
+            echo "The whole server is back from $name. The panel database is included."
+            exit 0
+        fi
+
+        echo "The backup $name is restored."
+        ;;
+
+    cron:set)
+        id="${1:-}"
+        user="${2:-}"
+        schedule="${3:-}"
+        command="${4:-}"
+        enabled="${5:-1}"
+
+        if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            fail "The cron job id is not valid."
+        fi
+
+        if ! id -u "$user" >/dev/null 2>&1; then
+            fail "The user $user does not exist."
+        fi
+
+        if [[ ! "$schedule" =~ $SCHEDULE_RE ]]; then
+            fail "The schedule is not valid. Use five fields, for example 0 3 * * *."
+        fi
+
+        if [[ "$command" == *$'\n'* ]] || [ -z "$command" ]; then
+            fail "The command is not valid."
+        fi
+
+        file="/etc/cron.d/freenetly-job-$id"
+
+        if [ "$enabled" = "0" ]; then
+            rm -f "$file"
+            echo "The cron job $id is paused."
+            exit 0
+        fi
+
+        printf '%s %s %s\n' "$schedule" "$user" "$command" > "$file"
+        chown root:root "$file"
+        chmod 0644 "$file"
+        echo "The cron job $id is saved."
+        ;;
+
+    cron:delete)
+        id="${1:-}"
+
+        if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            fail "The cron job id is not valid."
+        fi
+
+        rm -f "/etc/cron.d/freenetly-job-$id"
+        echo "The cron job $id is deleted."
+        ;;
+
+    pkg:install)
+        require_packages "$@"
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"; then
+            fail "apt could not install the package."
+        fi
+
+        for package in "$@"; do
+            case "$package" in
+                php*)
+                    restart_fpm_all
+                    break
+                    ;;
+            esac
+        done
+
+        echo "The package is installed."
+        ;;
+
+    pkg:remove)
+        require_packages "$@"
+
+        for package in "$@"; do
+            for protected in $PROTECTED_PACKAGES; do
+                if [ "$package" = "$protected" ]; then
+                    fail "The package $package is needed by the panel and cannot be removed."
+                fi
+            done
+        done
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get remove -y -q "$@"; then
+            fail "apt could not remove the package."
+        fi
+
+        for package in "$@"; do
+            case "$package" in
+                php*)
+                    restart_fpm_all
+                    break
+                    ;;
+            esac
+        done
+
+        echo "The package is removed."
+        ;;
+
+    pkg:refresh)
+        if ! apt-get update -q; then
+            fail "apt could not refresh the package lists."
+        fi
+
+        echo "The package lists are up to date."
+        ;;
+
+    pkg:upgrade)
+        if ! DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -q; then
+            fail "apt could not install the updates."
+        fi
+
+        restart_fpm_all
+
+        if apache2ctl configtest >/dev/null 2>&1; then
+            systemctl reload apache2 >/dev/null 2>&1 || true
+        fi
+
+        echo "The updates are installed."
+        ;;
+
+    panel:update)
+        source="${1:-}"
+
+        if [ ! -d "$source" ] || [ ! -f "$source/artisan" ] || [ ! -f "$source/deploy/freenetly-helper" ]; then
+            fail "The update folder must contain artisan and deploy/freenetly-helper."
+        fi
+
+        if ! command -v rsync >/dev/null 2>&1; then
+            fail "rsync is missing."
+        fi
+
+        stamp=$(date +%Y%m%d-%H%M%S)
+        mkdir -p "$BACKUP_DIR"
+        backup="$BACKUP_DIR/panel-before-update-$stamp.tar.gz"
+        tar -czf "$backup" -C "$(dirname "$PANEL_DIR")" "$(basename "$PANEL_DIR")" \
+            || fail "The backup before the update failed."
+
+        snapshot="$BACKUP_DIR/db-before-update-$stamp.sql.gz"
+
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-snapshot "$snapshot"; then
+            fail "The database snapshot failed. Nothing is changed."
+        fi
+
+        restore() {
+            tar -xzf "$backup" -C "$(dirname "$PANEL_DIR")" 2>/dev/null || true
+            chown -R www-data:www-data "$PANEL_DIR" 2>/dev/null || true
+            runuser -u www-data -- php "$PANEL_DIR/artisan" optimize:clear >/dev/null 2>&1 || true
+            systemctl reload apache2 >/dev/null 2>&1 || true
+        }
+
+        if ! rsync -a --delete \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude 'vendor' \
+            --exclude '.env' \
+            --exclude '.env.*' \
+            --exclude 'database/database.sqlite' \
+            --exclude 'storage/logs/*' \
+            --exclude 'storage/framework/cache/data/*' \
+            --exclude 'storage/framework/sessions/*' \
+            --exclude 'storage/framework/views/*' \
+            --exclude 'bootstrap/cache/*.php' \
+            "$source/" "$PANEL_DIR/"; then
+            restore
+            fail "The file copy failed. The old panel is back."
+        fi
+
+        install -m 0750 -o root -g root "$source/deploy/freenetly-helper" "$HELPER" \
+            || { restore; fail "The helper could not be installed. The old panel is back."; }
+        install -m 0644 "$source/deploy/vhost.stub" "$VHOST_TEMPLATE" 2>/dev/null || true
+        install -m 0644 "$source/deploy/vhost-ssl.stub" /usr/local/share/freenetly/vhost-ssl.stub 2>/dev/null || true
+        install -m 0644 "$source/deploy/packages.conf" /usr/local/share/freenetly/packages.conf 2>/dev/null || true
+
+        chown -R www-data:www-data "$PANEL_DIR"
+        chmod 640 "$PANEL_DIR/.env" 2>/dev/null || true
+
+        if ! runuser -u www-data -- env COMPOSER_HOME=/tmp/composer-www-data \
+            composer --working-dir="$PANEL_DIR" install --no-dev --optimize-autoloader --no-interaction --quiet; then
+            restore
+            fail "Composer failed. The old panel is back."
+        fi
+
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" migrate --force --no-interaction; then
+            restore
+            runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-restore "$snapshot" >/dev/null 2>&1 || true
+            fail "The database migration failed. The old files and the database are back."
+        fi
+
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:health; then
+            restore
+            runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-restore "$snapshot" >/dev/null 2>&1 || true
+            fail "The health check failed. The old files and the database are back."
+        fi
+
+        runuser -u www-data -- php "$PANEL_DIR/artisan" optimize >/dev/null || true
+
+        # Keep the three newest releases. An older one is removed with its
+        # database snapshot, so the disk does not fill up with old copies.
+        { ls -1t "$BACKUP_DIR"/panel-before-update-*.tar.gz 2>/dev/null || true; } \
+            | tail -n +4 \
+            | while IFS= read -r old; do
+                [ -n "$old" ] || continue
+                oldstamp=${old#*/panel-before-update-}
+                oldstamp=${oldstamp%.tar.gz}
+                rm -f "$old" "$BACKUP_DIR/db-before-update-$oldstamp.sql.gz"
+            done || true
+
+        echo "The panel is updated. Files: $backup Database: $snapshot"
+        ;;
+
+    panel:restart-worker)
+        # The panel asks for this after it saved the result of an update or a
+        # rollback. A direct restart would stop the worker before that save.
+        restart_queue_later
+        echo "The task worker restarts in a few seconds."
+        ;;
+
+    panel:releases)
+        # The copies the update action made before it changed the files.
+        # Each one can be put back with panel:rollback.
+        first=1
+        printf '['
+
+        for file in $(ls -1t "$BACKUP_DIR"/panel-before-update-*.tar.gz 2>/dev/null | head -n 10); do
+            [ -f "$file" ] || continue
+            name=$(basename "$file")
+            stamp=${name#panel-before-update-}
+            stamp=${stamp%.tar.gz}
+            database=false
+
+            if [ -f "$BACKUP_DIR/db-before-update-$stamp.sql.gz" ]; then
+                database=true
+            fi
+
+            when=$(date -r "$file" +%Y-%m-%dT%H:%M:%S%:z)
+            bytes=$(stat -c %s "$file")
+            [ "$first" -eq 1 ] || printf ','
+            first=0
+            printf '{"name":"%s","when":"%s","size":%s,"database":%s}' \
+                "$name" "$when" "$bytes" "$database"
+        done
+
+        printf ']\n'
+        ;;
+
+    panel:rollback)
+        # Put an earlier release back, with the database snapshot of that
+        # release. The version you leave is saved first, so the move can be
+        # undone with one more rollback.
+        name="${1:-}"
+
+        if [ -z "$name" ]; then
+            name=$(ls -1t "$BACKUP_DIR"/panel-before-update-*.tar.gz 2>/dev/null | head -n 1 | xargs -r basename)
+        fi
+
+        if [[ ! "$name" =~ ^panel-before-update-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]]; then
+            fail "The release name is not valid."
+        fi
+
+        file="$BACKUP_DIR/$name"
+
+        if [ ! -f "$file" ]; then
+            fail "The release file does not exist."
+        fi
+
+        rest=${name#panel-before-update-}
+        rest=${rest%.tar.gz}
+
+        if ! command -v rsync >/dev/null 2>&1; then
+            fail "rsync is missing."
+        fi
+
+        stamp=$(date +%Y%m%d-%H%M%S)
+        safety="$BACKUP_DIR/panel-before-rollback-$stamp.tar.gz"
+        tar -czf "$safety" -C "$(dirname "$PANEL_DIR")" "$(basename "$PANEL_DIR")" \
+            || fail "The copy of the current panel failed."
+
+        snapshot="$BACKUP_DIR/db-before-rollback-$stamp.sql.gz"
+
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-snapshot "$snapshot"; then
+            fail "The database snapshot failed. Nothing is changed."
+        fi
+
+        undo() {
+            tar -xzf "$safety" -C "$(dirname "$PANEL_DIR")" 2>/dev/null || true
+            chown -R www-data:www-data "$PANEL_DIR" 2>/dev/null || true
+            runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-restore "$snapshot" >/dev/null 2>&1 || true
+            runuser -u www-data -- php "$PANEL_DIR/artisan" optimize:clear >/dev/null 2>&1 || true
+            systemctl reload apache2 >/dev/null 2>&1 || true
+        }
+
+        work=$(mktemp -d)
+
+        if ! tar -xzf "$file" -C "$work" 2>/dev/null; then
+            rm -rf "$work"
+            fail "The release file cannot be read."
+        fi
+
+        if [ ! -d "$work/$(basename "$PANEL_DIR")" ]; then
+            rm -rf "$work"
+            fail "The release file does not hold the panel."
+        fi
+
+        if ! rsync -a --delete \
+            --exclude '.env' \
+            --exclude '.env.*' \
+            --exclude 'storage/app/*' \
+            --exclude 'storage/logs/*' \
+            --exclude 'storage/framework/cache/data/*' \
+            --exclude 'storage/framework/sessions/*' \
+            --exclude 'storage/framework/views/*' \
+            --exclude 'bootstrap/cache/*.php' \
+            "$work/$(basename "$PANEL_DIR")/" "$PANEL_DIR/"; then
+            rm -rf "$work"
+            undo
+            fail "The file copy failed. The panel is unchanged."
+        fi
+
+        rm -rf "$work"
+        chown -R www-data:www-data "$PANEL_DIR"
+        chmod 640 "$PANEL_DIR/.env" 2>/dev/null || true
+
+        olddb="$BACKUP_DIR/db-before-update-$rest.sql.gz"
+
+        if [ -f "$olddb" ]; then
+            if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:db-restore "$olddb"; then
+                undo
+                fail "The database restore failed. The panel is unchanged."
+            fi
+        fi
+
+        if ! runuser -u www-data -- php "$PANEL_DIR/artisan" panel:health; then
+            undo
+            fail "The health check failed. The panel is unchanged."
+        fi
+
+        runuser -u www-data -- php "$PANEL_DIR/artisan" optimize >/dev/null || true
+        systemctl reload apache2 >/dev/null 2>&1 || true
+
+        # Two safety copies are enough to undo a rollback.
+        { ls -1t "$BACKUP_DIR"/panel-before-rollback-*.tar.gz 2>/dev/null || true; } \
+            | tail -n +3 \
+            | while IFS= read -r oldfile; do
+                [ -n "$oldfile" ] || continue
+                oldstamp=${oldfile#*/panel-before-rollback-}
+                oldstamp=${oldstamp%.tar.gz}
+                rm -f "$oldfile" "$BACKUP_DIR/db-before-rollback-$oldstamp.sql.gz"
+            done || true
+
+        echo "The panel is back to the release $name. A copy of the version you left is $safety."
+        ;;
+
+    wp:install)
+        domain=$(require_domain "${1:-}")
+        db="${2:-}"
+        dbuser="${3:-}"
+        dbpass="${4:-}"
+        title="${5:-}"
+        email="${6:-}"
+        adminpass="${7:-}"
+        docroot="$WEB_ROOT/$domain/public_html"
+        user=$(site_user "$domain")
+
+        if [[ ! "$db" =~ $DB_RE ]] || [[ ! "$dbuser" =~ ^[a-z][a-z0-9_]{1,30}$ ]]; then
+            fail "The database name is not valid."
+        fi
+
+        if [[ ! "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
+            fail "The admin email is not valid."
+        fi
+
+        if [ "${#adminpass}" -lt 8 ] || [ "${#adminpass}" -gt 64 ] || [[ "$adminpass" == *$'\n'* ]]; then
+            fail "The WordPress admin password is not valid."
+        fi
+
+        if [ "${#title}" -gt 200 ] || [[ "$title" == *$'\n'* ]]; then
+            fail "The site title is not valid."
+        fi
+
+        if [ ! -d "$docroot" ] || ! id -u "$user" >/dev/null 2>&1; then
+            fail "The site folder or its user is missing."
+        fi
+
+        if ! command -v wp >/dev/null 2>&1; then
+            fail "WP-CLI is not installed. Run install.sh again."
+        fi
+
+        extra=$(find "$docroot" -mindepth 1 -maxdepth 1 ! -name index.html -print -quit)
+
+        if [ -n "$extra" ]; then
+            fail "The folder already has files. Use an empty site for WordPress."
+        fi
+
+        rm -f "$docroot/index.html"
+
+        cache="/tmp/wp-cli-cache-$user"
+        mkdir -p "$cache"
+        chown "$user:$user" "$cache"
+
+        if ! runuser -u "$user" -- env WP_CLI_CACHE_DIR="$cache" wp core download \
+            --path="$docroot" --locale=en_US --quiet; then
+            fail "WordPress could not be downloaded."
+        fi
+
+        if ! runuser -u "$user" -- wp config create --path="$docroot" \
+            --dbname="$db" --dbuser="$dbuser" --dbpass="$dbpass" --dbhost=localhost \
+            --skip-check --quiet; then
+            fail "The WordPress config could not be written."
+        fi
+
+        if ! runuser -u "$user" -- wp core install --path="$docroot" \
+            --url="http://$domain" --title="$title" --admin_user=admin \
+            --admin_email="$email" --admin_password="$adminpass" --skip-email --quiet; then
+            fail "WordPress could not be installed."
+        fi
+
+        chown -R "$user:$user" "$docroot"
+        echo "WordPress is installed on $domain."
+        ;;
+
+    timezone:set)
+        zone="${1:-}"
+
+        if ! printf '%s\n' "$zone" | grep -qxE '[A-Za-z][A-Za-z0-9_+/-]*'; then
+            fail "The timezone name is not valid."
+        fi
+
+        if ! timedatectl list-timezones | grep -qxF "$zone"; then
+            fail "Unknown timezone: $zone"
+        fi
+
+        if ! timedatectl set-timezone "$zone"; then
+            fail "The timezone could not be changed."
+        fi
+
+        echo "The timezone is now $zone."
+        ;;
+
+    site:push)
+        live=$(require_domain "${1:-}")
+        staging=$(require_domain "${2:-}")
+
+        if [ "$live" = "$staging" ]; then
+            fail "Choose two different domains."
+        fi
+
+        if [ ! -d "$WEB_ROOT/$live/public_html" ] || [ ! -d "$WEB_ROOT/$staging/public_html" ]; then
+            fail "The live site or the staging site has no files."
+        fi
+
+        rsync -a --delete "$WEB_ROOT/$staging/public_html/" "$WEB_ROOT/$live/public_html/" \
+            || fail "The files could not be copied."
+
+        user=$(site_user "$live")
+        if id -u "$user" >/dev/null 2>&1; then
+            fix_owner "$live" "$user"
+        fi
+
+        echo "The files of $staging are copied to $live."
+        ;;
+
+    site:limit)
+        domain=$(require_domain "${1:-}")
+        state="${2:-off}"
+        config="$SITES_AVAILABLE/$domain-bandwidth.conf"
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        case "$state" in
+            on)
+                if [ ! -d "$BANDWIDTH_ROOT" ]; then
+                    fail "The bandwidth page is missing. Run install.sh again."
+                fi
+
+                cat > "$config" <<EOF
+<VirtualHost *:80>
+    ServerName $domain
+    DocumentRoot $BANDWIDTH_ROOT
+    <Directory $BANDWIDTH_ROOT>
+        Require all granted
+        Options -Indexes
+    </Directory>
+    ErrorLog $LOG_DIR/$domain-bandwidth-error.log
+    CustomLog $LOG_DIR/$domain-bandwidth-access.log combined
+</VirtualHost>
+EOF
+                chmod 0644 "$config"
+
+                a2dissite "$domain" >/dev/null 2>&1 || true
+                a2dissite "$domain-ssl" >/dev/null 2>&1 || true
+                a2ensite "$domain-bandwidth" >/dev/null 2>&1 || fail "Apache could not enable the limit page."
+
+                if ! apache2ctl configtest >/dev/null 2>&1; then
+                    a2dissite "$domain-bandwidth" >/dev/null 2>&1 || true
+                    rm -f "$config"
+                    a2ensite "$domain" >/dev/null 2>&1 || true
+                    a2ensite "$domain-ssl" >/dev/null 2>&1 || true
+                    fail "Apache rejected the limit page for $domain."
+                fi
+
+                reload_apache
+                echo "The site $domain now shows the bandwidth page."
+                ;;
+            off)
+                a2dissite "$domain-bandwidth" >/dev/null 2>&1 || true
+                rm -f "$config"
+
+                # A suspended site stays suspended.
+                if [ ! -f "$SITES_AVAILABLE/$domain-suspended.conf" ]; then
+                    a2ensite "$domain" >/dev/null 2>&1 || true
+
+                    if [ -f "$SITES_AVAILABLE/$domain-ssl.conf" ]; then
+                        a2ensite "$domain-ssl" >/dev/null 2>&1 || true
+                    fi
+                fi
+
+                if ! apache2ctl configtest >/dev/null 2>&1; then
+                    fail "Apache rejected the site $domain."
+                fi
+
+                reload_apache
+                echo "The site $domain is open again."
+                ;;
+            *)
+                fail "Use on or off."
+                ;;
+        esac
+        ;;
+
+    mail:create)
+        email="${1:-}"
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The e-mail address is not valid."
+        fi
+
+        domain=${email#*@}
+        local=${email%@*}
+        dir="/var/mail/vhosts/$domain/$local"
+
+        if [ ! -d /var/mail/vhosts ]; then
+            fail "The mail folder /var/mail/vhosts is missing. Run install.sh again."
+        fi
+
+        mkdir -p "$dir/cur" "$dir/new" "$dir/tmp"
+        chown -R 5000:5000 "/var/mail/vhosts/$domain"
+        chmod 0700 "$dir"
+        echo "The mailbox $email is ready."
+        ;;
+
+    mail:delete)
+        email="${1:-}"
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The e-mail address is not valid."
+        fi
+
+        domain=${email#*@}
+        local=${email%@*}
+        rm -rf "/var/mail/vhosts/$domain/$local"
+        echo "The mailbox $email is removed."
+        ;;
+
+    dns:zone:sync)
+        domain=$(require_domain "${1:-}")
+        zone_dir="/etc/bind/freenetly/zones"
+        zones_conf="/etc/bind/freenetly-zones.conf"
+        zone_file="$zone_dir/$domain.db"
+
+        if ! command -v named-checkzone >/dev/null 2>&1; then
+            fail "BIND is not installed. Install the bind9 package first."
+        fi
+
+        mkdir -p "$zone_dir"
+        chown root:bind "$zone_dir"
+        chmod 0755 "$zone_dir"
+
+        tmp=$(mktemp "$zone_dir/.incoming.XXXXXX")
+        cat > "$tmp"
+
+        if [ ! -s "$tmp" ]; then
+            rm -f "$tmp"
+            fail "The zone data is empty."
+        fi
+
+        if ! output=$(named-checkzone "$domain" "$tmp" 2>&1); then
+            rm -f "$tmp"
+            printf '%s\n' "$output" >&2
+            fail "BIND rejected the zone $domain."
+        fi
+
+        chown root:bind "$tmp"
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$zone_file"
+
+        if [ ! -f "$zones_conf" ]; then
+            : > "$zones_conf"
+            chown root:bind "$zones_conf"
+            chmod 0644 "$zones_conf"
+        fi
+
+        if ! grep -qF "file \"$zone_file\";" "$zones_conf"; then
+            cp "$zones_conf" "$zones_conf.bak"
+
+            {
+                printf 'zone "%s" {\n' "$domain"
+                printf '    type master;\n'
+                printf '    file "%s";\n' "$zone_file"
+                printf '    allow-transfer { none; };\n'
+                printf '};\n\n'
+            } >> "$zones_conf"
+
+            if ! named-checkconf >/dev/null 2>&1; then
+                mv "$zones_conf.bak" "$zones_conf"
+                fail "BIND rejected the zone list."
+            fi
+
+            rm -f "$zones_conf.bak"
+        fi
+
+        systemctl reload bind9 >/dev/null 2>&1 || fail "BIND could not reload."
+        echo "The zone $domain is saved."
+        ;;
+
+    dns:zone:delete)
+        domain=$(require_domain "${1:-}")
+        zone_dir="/etc/bind/freenetly/zones"
+        zones_conf="/etc/bind/freenetly-zones.conf"
+        zone_file="$zone_dir/$domain.db"
+
+        if [ -f "$zones_conf" ]; then
+            cp "$zones_conf" "$zones_conf.bak"
+            awk -v domain="$domain" '
+                $0 == "zone \"" domain "\" {" { skip = 1; next }
+                skip && /^};$/ { skip = 0; next }
+                ! skip { print }
+            ' "$zones_conf.bak" > "$zones_conf"
+
+            if ! named-checkconf >/dev/null 2>&1; then
+                mv "$zones_conf.bak" "$zones_conf"
+                fail "BIND rejected the zone list."
+            fi
+
+            rm -f "$zones_conf.bak"
+        fi
+
+        rm -f "$zone_file"
+        systemctl reload bind9 >/dev/null 2>&1 || fail "BIND could not reload."
+        echo "The zone $domain is removed."
+        ;;
+
+    firewall:status)
+        if ! command -v ufw >/dev/null 2>&1; then
+            printf '{"ufw": false, "active": false, "rules": []}\n'
+            exit 0
+        fi
+
+        active=false
+
+        if ufw status 2>/dev/null | head -n 1 | grep -q "Status: active"; then
+            active=true
+        fi
+
+        printf '{"ufw": true, "active": %s, "rules": [' "$active"
+
+        first=1
+        while read -r spec action rest; do
+            [ -n "${spec:-}" ] || continue
+
+            case "$action" in
+                ALLOW|DENY|REJECT|LIMIT) ;;
+                *) continue ;;
+            esac
+
+            if [ "${rest:-}" = "IN" ] || [ "${rest:-}" = "OUT" ]; then
+                rest="Anywhere"
+            fi
+
+            spec=${spec//[^a-zA-Z0-9:\/., -]/}
+            rest=${rest//[^a-zA-Z0-9:\/., -]/}
+
+            [ "$first" -eq 1 ] || printf ', '
+            first=0
+            printf '{"port": "%s", "action": "%s", "from": "%s"}' "$spec" "$action" "${rest:-Anywhere}"
+        done <<< "$(ufw status 2>/dev/null | tail -n +4)"
+
+        printf ']}\n'
+        ;;
+
+    fail2ban:status)
+        if ! command -v fail2ban-client >/dev/null 2>&1; then
+            printf '{"installed": false, "jails": []}\n'
+            exit 0
+        fi
+
+        jails=$(fail2ban-client status 2>/dev/null | sed -n 's/.*Jail list:[[:space:]]*//p' | tr -d ' ' | tr ',' ' ' || true)
+
+        printf '{"installed": true, "jails": ['
+
+        first=1
+        for jail in $jails; do
+            if [[ ! "$jail" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then
+                continue
+            fi
+
+            banned=$(fail2ban-client status "$jail" 2>/dev/null \
+                | sed -n 's/.*Banned IP list:[[:space:]]*//p' | tr -s ' ' || true)
+
+            [ "$first" -eq 1 ] || printf ', '
+            first=0
+            printf '{"name": "%s", "banned": [' "$jail"
+
+            inner=1
+            for ip in $banned; do
+                if [[ ! "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+                    continue
+                fi
+
+                [ "$inner" -eq 1 ] || printf ', '
+                inner=0
+                printf '"%s"' "$ip"
+            done
+
+            printf ']}'
+        done
+
+        printf ']}\n'
+        ;;
+
+    firewall:allow)
+        spec="${1:-}"
+
+        if [[ ! "$spec" =~ ^[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?$ ]]; then
+            fail "Use a port like 8080 or a range like 30000:30100/tcp."
+        fi
+
+        if [[ "$spec" == *:* && "$spec" != */* ]]; then
+            fail "A port range needs a protocol, for example 30000:30100/tcp."
+        fi
+
+        command -v ufw >/dev/null 2>&1 || fail "ufw is not installed. Run install.sh again."
+        ufw allow "$spec" >/dev/null || fail "ufw rejected the rule for $spec."
+        echo "The rule $spec is added."
+        ;;
+
+    firewall:delete)
+        spec="${1:-}"
+
+        if [[ ! "$spec" =~ ^[0-9]{1,5}(:[0-9]{1,5})?(/(tcp|udp))?$ ]]; then
+            fail "The port is not valid."
+        fi
+
+        command -v ufw >/dev/null 2>&1 || fail "ufw is not installed. Run install.sh again."
+
+        # The panel never closes the SSH port or its own ports. A closed port
+        # would lock the admin out of the server.
+        ssh_port=22
+        found=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }' || true)
+        [ -z "${found:-}" ] || ssh_port="$found"
+
+        case "${spec%%/*}" in
+            "$ssh_port"|2082|2083|2086|2087)
+                fail "The panel keeps port $spec open, for SSH and the panel itself."
+                ;;
+        esac
+
+        if ! ufw --force delete allow "$spec" >/dev/null 2>&1; then
+            fail "The rule $spec is not there."
+        fi
+
+        echo "The rule $spec is removed."
+        ;;
+
+    firewall:enable)
+        command -v ufw >/dev/null 2>&1 || fail "ufw is not installed. Run install.sh again."
+
+        ssh_port=22
+        found=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }' || true)
+
+        if [ -n "${found:-}" ]; then
+            ssh_port="$found"
+        fi
+
+        for spec in "$ssh_port"/tcp 80/tcp 443/tcp 21/tcp 30000:30100/tcp \
+            2082/tcp 2083/tcp 2086/tcp 2087/tcp; do
+            ufw allow "$spec" >/dev/null || fail "ufw rejected the rule for $spec."
+        done
+
+        ufw --force enable >/dev/null || fail "The firewall could not start."
+        echo "The firewall is on. SSH port $ssh_port and the panel ports stay open."
+        ;;
+
+    firewall:disable)
+        command -v ufw >/dev/null 2>&1 || fail "ufw is not installed. Run install.sh again."
+        ufw --force disable >/dev/null || fail "The firewall could not stop."
+        echo "The firewall is off."
+        ;;
+
+    fail2ban:ban)
+        jail="${1:-}"
+        ip="${2:-}"
+
+        if [[ ! "$jail" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then
+            fail "The jail name is not valid."
+        fi
+
+        if [[ ! "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            fail "Use an IPv4 address like 203.0.113.10."
+        fi
+
+        command -v fail2ban-client >/dev/null 2>&1 || fail "fail2ban is not installed. Run install.sh again."
+        fail2ban-client set "$jail" banip "$ip" >/dev/null || fail "fail2ban did not ban $ip."
+        echo "$ip is banned in $jail."
+        ;;
+
+    fail2ban:unban)
+        jail="${1:-}"
+        ip="${2:-}"
+
+        if [[ ! "$jail" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then
+            fail "The jail name is not valid."
+        fi
+
+        if [[ ! "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+            fail "Use an IPv4 address like 203.0.113.10."
+        fi
+
+        command -v fail2ban-client >/dev/null 2>&1 || fail "fail2ban is not installed. Run install.sh again."
+        fail2ban-client set "$jail" unbanip "$ip" >/dev/null || fail "fail2ban did not unban $ip."
+        echo "$ip is free again."
+        ;;
+
+    backup:verify)
+        name="${1:-}"
+
+        if [[ ! "$name" =~ $ARCHIVE_RE ]]; then
+            fail "The backup name is not valid."
+        fi
+
+        file="$BACKUP_DIR/$name"
+
+        if [ ! -f "$file" ]; then
+            fail "The backup file does not exist."
+        fi
+
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        entries=$(tar -tzf "$file" 2>/dev/null | wc -l) || fail "The archive cannot be read."
+
+        if [ "$entries" -lt 1 ]; then
+            fail "The archive is empty."
+        fi
+
+        tar -xzf "$file" -C "$work" || fail "The archive cannot be extracted."
+
+        files=$(find "$work" -type f | wc -l)
+        databases=0
+        tables=0
+        system=false
+
+        if [ -d "$work/_system" ]; then
+            system=true
+        fi
+
+        for dump in "$work"/_databases/*.sql; do
+            [ -f "$dump" ] || continue
+            databases=$((databases + 1))
+            found=$(grep -c '^CREATE TABLE' "$dump" 2>/dev/null || true)
+            tables=$((tables + ${found:-0}))
+        done
+
+        bytes=$(stat -c %s "$file")
+        printf '{"ok": true, "entries": %d, "files": %d, "databases": %d, "tables": %d, "bytes": %s, "system": %s}\n' \
+            "$entries" "$files" "$databases" "$tables" "$bytes" "$system"
+        ;;
+
+    backup:drill)
+        # A real restore test: import every dump from the archive into a
+        # temporary database, count the tables, then remove it. The live
+        # sites and the live databases are not touched.
+        name="${1:-}"
+
+        if [[ ! "$name" =~ $ARCHIVE_RE ]]; then
+            fail "The backup name is not valid."
+        fi
+
+        file="$BACKUP_DIR/$name"
+
+        if [ ! -f "$file" ]; then
+            fail "The backup file does not exist."
+        fi
+
+        work=$(mktemp -d)
+        made=""
+
+        cleanup_drill() {
+            for db in $made; do
+                mysql -e "DROP DATABASE IF EXISTS \`$db\`" 2>/dev/null || true
+            done
+            rm -rf "$work"
+        }
+
+        trap cleanup_drill EXIT
+
+        tar -xzf "$file" -C "$work" || fail "The archive cannot be extracted."
+
+        databases=0
+        tables=0
+        started=$(date +%s)
+
+        for dump in "$work"/_databases/*.sql; do
+            [ -f "$dump" ] || continue
+            databases=$((databases + 1))
+            db="drill_$(date +%s)_$RANDOM"
+            mysql -e "CREATE DATABASE \`$db\`" || fail "A temporary database cannot be made."
+            made="$made $db"
+
+            if ! sed -e '/^CREATE DATABASE /d' -e '/^USE /d' "$dump" | mysql "$db"; then
+                fail "The dump of $db cannot be imported."
+            fi
+
+            found=$(mysql -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$db'")
+            tables=$((tables + ${found:-0}))
+        done
+
+        # The panel database comes back too, so the test proves it as well.
+        if [ -f "$work/_system/panel.sql.gz" ]; then
+            databases=$((databases + 1))
+            db="drill_$(date +%s)_$RANDOM"
+            mysql -e "CREATE DATABASE \`$db\`" || fail "A temporary database cannot be made."
+            made="$made $db"
+
+            if ! gunzip -c "$work/_system/panel.sql.gz" | mysql "$db"; then
+                fail "The panel database dump cannot be imported."
+            fi
+
+            found=$(mysql -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '$db'")
+            tables=$((tables + ${found:-0}))
+        fi
+
+        seconds=$(( $(date +%s) - started ))
+        bytes=$(stat -c %s "$file")
+        printf '{"ok": true, "databases": %d, "tables": %d, "seconds": %d, "bytes": %s}\n' \
+            "$databases" "$tables" "$seconds" "$bytes"
+        ;;
+
+    apache:check)
+        # A broken vhost does not stop a running Apache, but the next reload
+        # or restart fails. The alert check asks for this.
+        if output=$(apache2ctl configtest 2>&1); then
+            echo "Syntax OK"
+            exit 0
+        fi
+
+        printf '%s\n' "$output" | head -6 >&2
+        fail "Apache rejects its configuration."
+        ;;
+
+    quota:status)
+        tools=false
+        if command -v setquota >/dev/null 2>&1 && command -v quotacheck >/dev/null 2>&1 && command -v quotaon >/dev/null 2>&1; then
+            tools=true
+        fi
+
+        target=$(findmnt -no TARGET --target "$WEB_ROOT" 2>/dev/null || true)
+        fstype=unknown
+        options=""
+
+        if [ -n "$target" ]; then
+            fstype=$(findmnt -no FSTYPE --target "$target" 2>/dev/null || echo unknown)
+            options=$(findmnt -no OPTIONS --target "$target" 2>/dev/null || true)
+        fi
+
+        mounted=false
+        case ",$options," in
+            *,usrquota,*|*,quota,*) mounted=true ;;
+        esac
+
+        active=false
+        if [ "$mounted" = true ] && [ -n "$target" ]; then
+            # quotaon exits 1 even when it prints the state, so read the text.
+            state=$(quotaon -pu "$target" 2>/dev/null || true)
+
+            case "$state" in
+                *"is on"*) active=true ;;
+            esac
+        fi
+
+        printf '{"fstype": "%s", "tools": %s, "mounted": %s, "active": %s}\n' \
+            "$fstype" "$tools" "$mounted" "$active"
+        ;;
+
+    quota:enable)
+        if ! command -v setquota >/dev/null 2>&1 || ! command -v quotacheck >/dev/null 2>&1 || ! command -v quotaon >/dev/null 2>&1; then
+            fail "The quota tools are missing. Run install.sh again."
+        fi
+
+        target=$(findmnt -no TARGET --target "$WEB_ROOT" 2>/dev/null || true)
+        if [ -z "$target" ]; then
+            fail "The folder $WEB_ROOT is not on a disk."
+        fi
+
+        device=$(findmnt -no SOURCE --target "$target" 2>/dev/null || true)
+        fstype=$(findmnt -no FSTYPE --target "$target" 2>/dev/null || echo unknown)
+
+        case "$fstype" in
+            ext2|ext3|ext4) ;;
+            xfs) fail "The disk uses XFS. Add usrquota to /etc/fstab and restart the server." ;;
+            *) fail "The disk uses $fstype. It does not support disk quota." ;;
+        esac
+
+        if [ ! -f /etc/fstab.freenetly.bak ]; then
+            cp -a /etc/fstab /etc/fstab.freenetly.bak || fail "A copy of /etc/fstab cannot be made."
+        fi
+
+        # The line is found by its mount point: the device in fstab can be a
+        # UUID, while findmnt prints /dev/nvme0n1p2.
+        tmp=$(mktemp)
+        awk -v target="$target" '
+            $1 !~ /^#/ && $2 == target && $4 !~ /(^|,)usrquota(,|$)/ { $4 = $4 ",usrquota" }
+            { print }
+        ' /etc/fstab > "$tmp"
+
+        if ! cmp -s /etc/fstab "$tmp"; then
+            cat "$tmp" > /etc/fstab || { rm -f "$tmp"; fail "Cannot write /etc/fstab."; }
+        fi
+        rm -f "$tmp"
+
+        state=$(quotaon -pu "$target" 2>/dev/null || true)
+
+        case "$state" in
+            *"is on"*)
+                echo "Disk quota is already on for $target."
+                exit 0
+                ;;
+        esac
+
+        if ! mount -o remount,usrquota "$target" >/dev/null 2>&1; then
+            fail "The mount option is saved in /etc/fstab. Restart the server, then turn the quota on again."
+        fi
+
+        if ! quotacheck -cu "$target" >/dev/null 2>&1; then
+            fail "The quota files cannot be made on $target."
+        fi
+
+        if ! quotaon -u "$target" >/dev/null 2>&1; then
+            fail "The quota cannot start on $target."
+        fi
+
+        echo "Disk quota is on for $target."
+        ;;
+
+    quota:apply)
+        domain=$(require_domain "${1:-}")
+        limit="${2:-}"
+
+        if [[ ! "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -lt 16 ] || [ "$limit" -gt 1048576 ]; then
+            fail "The disk limit must be between 16 and 1048576 MB."
+        fi
+
+        user=$(site_user "$domain")
+        if ! id -u "$user" >/dev/null 2>&1; then
+            fail "The site $domain has no Linux user."
+        fi
+
+        target=$(findmnt -no TARGET --target "$WEB_ROOT" 2>/dev/null || true)
+        [ -n "$target" ] || fail "The folder $WEB_ROOT is not on a disk."
+
+        if ! command -v setquota >/dev/null 2>&1; then
+            fail "The quota tools are missing. Run install.sh again."
+        fi
+
+        state=$(quotaon -pu "$target" 2>/dev/null || true)
+
+        case "$state" in
+            *"is on"*) ;;
+            *) fail "The disk quota is off. Turn it on first." ;;
+        esac
+
+        hard=$((limit * 1024))
+        soft=$((hard / 100 * 95))
+
+        if ! setquota -u "$user" "$soft" "$hard" 0 0 "$target"; then
+            fail "The quota for $domain cannot be set."
+        fi
+
+        echo "The disk limit of $domain is $limit MB."
+        ;;
+
+    panel:cert-status)
+        crt=/etc/ssl/freenetly/panel.crt
+
+        if [ ! -r "$crt" ]; then
+            printf '{"present": false}\n'
+            exit 0
+        fi
+
+        subject=$(openssl x509 -noout -subject -in "$crt" 2>/dev/null | sed -e 's/^subject=//' -e 's/["\\]//g' || true)
+        issuer=$(openssl x509 -noout -issuer -in "$crt" 2>/dev/null | sed -e 's/^issuer=//' -e 's/["\\]//g' || true)
+        end=$(openssl x509 -noout -enddate -in "$crt" 2>/dev/null | sed 's/^notAfter=//' || true)
+
+        now=$(date +%s)
+        end_epoch=0
+        if [ -n "${end:-}" ]; then
+            end_epoch=$(date -d "$end" +%s 2>/dev/null || echo 0)
+        fi
+
+        days=$(((end_epoch - now) / 86400))
+        [ "$days" -ge 0 ] || days=0
+
+        self_signed=true
+        if [ "$subject" != "$issuer" ]; then
+            self_signed=false
+        fi
+
+        hostname=""
+        if [ -r /etc/freenetly/panel-letsencrypt ]; then
+            hostname=$(basename "$(cat /etc/freenetly/panel-letsencrypt)")
+        fi
+
+        printf '{"present": true, "subject": "%s", "issuer": "%s", "until": "%s", "days": %d, "self_signed": %s, "hostname": "%s"}\n' \
+            "$subject" "$issuer" "${end:-}" "$days" "$self_signed" "$hostname"
+        ;;
+
+    panel:cert-install)
+        certfile="${1:-}"
+        keyfile="${2:-}"
+
+        case "$certfile" in
+            "$PANEL_DIR"/storage/app/cert/*.pem) ;;
+            *) fail "The certificate path is not allowed." ;;
+        esac
+
+        case "$keyfile" in
+            "$PANEL_DIR"/storage/app/cert/*.pem) ;;
+            *) fail "The key path is not allowed." ;;
+        esac
+
+        if [ ! -s "$certfile" ] || [ ! -s "$keyfile" ]; then
+            fail "The certificate or the key is empty."
+        fi
+
+        openssl x509 -in "$certfile" -noout >/dev/null 2>&1 || fail "The certificate is not valid."
+
+        cert_pub=$(openssl x509 -in "$certfile" -noout -pubkey 2>/dev/null || true)
+        key_pub=$(openssl pkey -in "$keyfile" -pubout 2>/dev/null || openssl rsa -in "$keyfile" -pubout 2>/dev/null || true)
+
+        if [ -z "$cert_pub" ] || [ -z "$key_pub" ] || [ "$cert_pub" != "$key_pub" ]; then
+            fail "The key does not belong to the certificate."
+        fi
+
+        install -m 0644 "$certfile" /etc/ssl/freenetly/panel.crt || fail "The certificate cannot be saved."
+        install -m 0600 "$keyfile" /etc/ssl/freenetly/panel.key || fail "The key cannot be saved."
+        rm -f "$certfile" "$keyfile"
+
+        reload_apache
+        echo "The panel certificate is installed."
+        ;;
+
+    panel:cert-letsencrypt)
+        host=$(require_domain "${1:-}")
+        email="${2:-}"
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The email address is not valid."
+        fi
+
+        command -v certbot >/dev/null 2>&1 || fail "certbot is not installed. Run install.sh again."
+
+        install -d -o www-data -g www-data -m 0755 /var/www/freenetly-acme
+
+        cat > "$SITES_AVAILABLE/freenetly-acme.conf" <<EOF
+<VirtualHost *:80>
+    ServerName $host
+    DocumentRoot /var/www/freenetly-acme
+    <Directory /var/www/freenetly-acme>
+        Require all granted
+        Options -Indexes
+    </Directory>
+    ErrorLog $LOG_DIR/freenetly-acme-error.log
+    CustomLog $LOG_DIR/freenetly-acme-access.log combined
+</VirtualHost>
+EOF
+        chmod 0644 "$SITES_AVAILABLE/freenetly-acme.conf"
+        a2ensite freenetly-acme >/dev/null 2>&1 || true
+        reload_apache
+
+        certbot certonly --webroot --webroot-path /var/www/freenetly-acme \
+            -d "$host" --non-interactive --agree-tos -m "$email" --keep-until-expiring \
+            >/dev/null 2>&1 \
+            || fail "Let's Encrypt refused the request. Check that $host points to this server and that port 80 is open."
+
+        live="/etc/letsencrypt/live/$host"
+        [ -r "$live/fullchain.pem" ] || fail "The certificate file is missing."
+        [ -r "$live/privkey.pem" ] || fail "The key file is missing."
+
+        install -m 0644 "$live/fullchain.pem" /etc/ssl/freenetly/panel.crt || fail "The certificate cannot be saved."
+        install -m 0600 "$live/privkey.pem" /etc/ssl/freenetly/panel.key || fail "The key cannot be saved."
+        printf '%s\n' "$live" > /etc/freenetly/panel-letsencrypt
+        chmod 0644 /etc/freenetly/panel-letsencrypt
+
+        reload_apache
+        echo "The trusted certificate is installed for $host."
+        ;;
+
+    site:force-https)
+        domain=$(require_domain "${1:-}")
+        state="${2:-on}"
+        http_conf="$SITES_AVAILABLE/$domain.conf"
+        ssl_conf="$SITES_AVAILABLE/$domain-ssl.conf"
+
+        [ -f "$http_conf" ] || fail "The site $domain does not exist."
+
+        if [ "$state" = "on" ] && [ ! -f "$ssl_conf" ]; then
+            fail "The site has no HTTPS yet. Turn HTTPS on first."
+        fi
+
+        http_backup=$(mktemp)
+        ssl_backup=$(mktemp)
+        cp -a "$http_conf" "$http_backup"
+        [ ! -f "$ssl_conf" ] || cp -a "$ssl_conf" "$ssl_backup"
+
+        if [ "$state" = "on" ]; then
+            if ! grep -qF 'FreeNetly: force HTTPS' "$http_backup"; then
+                awk -v target="https://$domain/" '
+                    /^    DocumentRoot/ && ! added {
+                        print
+                        print "    # FreeNetly: force HTTPS"
+                        print "    Redirect permanent / " target
+                        added = 1
+                        next
+                    }
+                    { print }
+                ' "$http_backup" > "$http_conf"
+            fi
+
+            if [ -f "$ssl_conf" ] && ! grep -qF 'FreeNetly: HSTS' "$ssl_backup"; then
+                awk '
+                    /^    SSLEngine on/ && ! added {
+                        print
+                        print "    # FreeNetly: HSTS"
+                        print "    Header always set Strict-Transport-Security \"max-age=31536000\""
+                        added = 1
+                        next
+                    }
+                    { print }
+                ' "$ssl_backup" > "$ssl_conf"
+            fi
+
+            message="Every visitor of $domain now goes to HTTPS."
+        else
+            awk '/FreeNetly: force HTTPS/ { skip = 1; next } skip { skip = 0; next } { print }' \
+                "$http_backup" > "$http_conf"
+
+            if [ -f "$ssl_conf" ]; then
+                awk '/FreeNetly: HSTS/ { skip = 1; next } skip { skip = 0; next } { print }' \
+                    "$ssl_backup" > "$ssl_conf"
+            fi
+
+            message="$domain answers on HTTP and HTTPS again."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            cp -a "$http_backup" "$http_conf"
+            [ ! -f "$ssl_conf" ] || cp -a "$ssl_backup" "$ssl_conf"
+            rm -f "$http_backup" "$ssl_backup"
+            fail "Apache rejected the change for $domain."
+        fi
+
+        rm -f "$http_backup" "$ssl_backup"
+        reload_apache
+        echo "$message"
+        ;;
+
+    site:extras)
+        domain=$(require_domain "${1:-}")
+        shift || true
+        config="$SITES_AVAILABLE/$domain.conf"
+
+        if [ ! -f "$config" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        install -d -o root -g root -m 0755 "$SITE_EXTRA_DIR"
+        extra="$SITE_EXTRA_DIR/$domain.conf"
+        tmp=$(mktemp)
+        config_backup=$(mktemp)
+        cp -a "$config" "$config_backup"
+        [ ! -f "$extra" ] || cp -a "$extra" "$extra.bak"
+
+        printf '# Written by the FreeNetly panel. Do not edit by hand.\n' > "$tmp"
+        denies=""
+
+        while [ "$#" -gt 0 ]; do
+            kind="${1:-}"
+
+            case "$kind" in
+                redirect)
+                    path="${2:-}"
+                    to="${3:-}"
+                    code="${4:-}"
+                    shift 4 || true
+                    [[ "$path" =~ $SITE_PATH_RE ]] || fail "The redirect path is not valid."
+                    [[ "$to" =~ $URL_RE ]] || fail "The redirect target is not valid."
+                    case "$code" in
+                        301|302|307|308) ;;
+                        *) fail "The redirect code is not valid." ;;
+                    esac
+                    printf 'Redirect %s %s %s\n' "$code" "$path" "$to" >> "$tmp"
+                    ;;
+                deny)
+                    ip="${2:-}"
+                    shift 2 || true
+                    if [[ ! "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]]; then
+                        fail "Use an IPv4 address like 203.0.113.10."
+                    fi
+                    denies="$denies $ip"
+                    ;;
+                error)
+                    path="${2:-}"
+                    code="${3:-}"
+                    file="${4:-}"
+                    shift 4 || true
+                    [[ "$path" =~ $SITE_PATH_RE ]] || fail "The page path is not valid."
+                    case "$code" in
+                        400|401|403|404|410|429|500|502|503|504) ;;
+                        *) fail "The error code is not valid." ;;
+                    esac
+                    [[ "$file" =~ $SITE_PATH_RE ]] || fail "The error page path is not valid."
+                    printf 'ErrorDocument %s %s\n' "$code" "$file" >> "$tmp"
+                    ;;
+                *)
+                    fail "Unknown site rule."
+                    ;;
+            esac
+        done
+
+        if [ -n "$denies" ]; then
+            printf '<RequireAll>\n    Require all granted\n' >> "$tmp"
+            for ip in $denies; do
+                printf '    Require not ip %s\n' "$ip" >> "$tmp"
+            done
+            printf '</RequireAll>\n' >> "$tmp"
+        fi
+
+        # A rule file needs the include line in the vhost. Add it once.
+        if ! grep -qF "site-extra/$domain.conf" "$config"; then
+            awk -v line="    IncludeOptional $extra" '
+                /^    ErrorLog/ && ! added { print line; added = 1 }
+                { print }
+            ' "$config" > "$config.new" && cat "$config.new" > "$config"
+            rm -f "$config.new"
+        fi
+
+        if grep -qv '^#' "$tmp"; then
+            install -m 0644 "$tmp" "$extra"
+        else
+            rm -f "$extra"
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            cat "$config_backup" > "$config"
+            if [ -f "$extra.bak" ]; then
+                mv "$extra.bak" "$extra"
+            else
+                rm -f "$extra"
+            fi
+            rm -f "$tmp" "$config_backup"
+            fail "Apache rejected the new rules for $domain."
+        fi
+
+        rm -f "$tmp" "$config_backup" "$extra.bak"
+        reload_apache
+        echo "The rules of $domain are saved."
+        ;;
+
+    db:size)
+        db="${1:-}"
+
+        if [[ ! "$db" =~ $DB_RE ]]; then
+            fail "The database name is not valid."
+        fi
+
+        mysql -N -B -e "SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = '$db'"
+        ;;
+
+    db:copy)
+        from="${1:-}"
+        to="${2:-}"
+
+        [[ "$from" =~ $DB_RE ]] || fail "The database name is not valid."
+        [[ "$to" =~ $DB_RE ]] || fail "The database name is not valid."
+        [ "$from" != "$to" ] || fail "Choose two different databases."
+
+        command -v mysqldump >/dev/null 2>&1 || fail "mysqldump is missing."
+
+        if ! mysql -N -B -e "SHOW DATABASES LIKE '$from'" 2>/dev/null | grep -q .; then
+            fail "The database $from does not exist."
+        fi
+
+        found=$(mysql -N -B -e "SHOW DATABASES LIKE '$to'" 2>/dev/null || true)
+
+        if [ -n "$found" ]; then
+            # An existing target must be empty: a copy never mixes two sets.
+            if mysql -N -B -e "SHOW TABLES FROM \`$to\`" 2>/dev/null | grep -q .; then
+                fail "The database $to already holds tables."
+            fi
+        else
+            mysql -e "CREATE DATABASE \`$to\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" \
+                || fail "The database $to could not be made."
+        fi
+
+        mysqldump --single-transaction --quick "$from" 2>/dev/null | mysql "$to" \
+            || fail "The data of $from could not be copied to $to."
+
+        echo "The data of $from is now in $to."
+        ;;
+
+    db:dump)
+        name="${1:-}"
+
+        [[ "$name" =~ $DB_RE ]] || fail "The database name is not valid."
+        command -v mysqldump >/dev/null 2>&1 || fail "mysqldump is missing."
+
+        mysql -N -B -e "SHOW DATABASES LIKE '$name'" 2>/dev/null | grep -q . \
+            || fail "The database $name does not exist."
+
+        mkdir -p "$BACKUP_DIR"
+        dump="db-$name-$(date +%Y%m%d-%H%M%S).sql"
+        mysqldump --single-transaction --quick --routines "$name" > "$BACKUP_DIR/$dump" \
+            || fail "The database $name could not be dumped."
+        chown www-data:www-data "$BACKUP_DIR/$dump"
+        chmod 0640 "$BACKUP_DIR/$dump"
+        printf '%s\n' "$dump"
+        ;;
+
+    db:restore)
+        dump="${1:-}"
+        name="${2:-}"
+
+        [[ "$dump" =~ ^db-[a-z][a-z0-9_]{1,24}-[0-9]{8}-[0-9]{6}\.sql$ ]] || fail "The dump name is not valid."
+        [[ "$name" =~ $DB_RE ]] || fail "The database name is not valid."
+        [ -f "$BACKUP_DIR/$dump" ] || fail "The dump file does not exist."
+
+        mysql "$name" < "$BACKUP_DIR/$dump" || fail "The dump could not be imported."
+        echo "The database $name is back from $dump."
+        ;;
+
+    backup:list)
+        name="${1:-}"
+
+        if [[ ! "$name" =~ $ARCHIVE_RE ]]; then
+            fail "The backup name is not valid."
+        fi
+
+        file="$BACKUP_DIR/$name"
+        [ -f "$file" ] || fail "The backup file does not exist."
+
+        entries=$(tar -tzf "$file" 2>/dev/null | wc -l) || fail "The archive cannot be read."
+        files=$(tar -tzf "$file" 2>/dev/null | grep -vc '/$' || true)
+
+        domains=$(tar -tzf "$file" 2>/dev/null \
+            | awk -F/ '$1 != "_databases" && $1 != "." && $1 != "" { print $1 }' \
+            | grep -E "$DOMAIN_RE" | sort -u || true)
+
+        databases=$(tar -tzf "$file" 2>/dev/null \
+            | awk -F/ '$1 == "_databases" && $2 ~ /[.]sql$/ { sub(/[.]sql$/, "", $2); print $2 }' \
+            | grep -E "$DB_RE" | sort -u || true)
+
+        system=false
+        if tar -tzf "$file" 2>/dev/null | grep -q '^_system/'; then
+            system=true
+        fi
+
+        printf '{"ok": true, "entries": %s, "files": %s, "system": %s, "domains": [' "$entries" "${files:-0}" "$system"
+        first=1
+        for item in $domains; do
+            [ "$first" -eq 1 ] || printf ', '
+            first=0
+            printf '"%s"' "$item"
+        done
+        printf '], "databases": ['
+        first=1
+        for item in $databases; do
+            [ "$first" -eq 1 ] || printf ', '
+            first=0
+            printf '"%s"' "$item"
+        done
+        printf ']}\n'
+        ;;
+
+    mail:size)
+        # The bytes on disk for one mailbox. A missing folder means no mail yet.
+        domain=$(require_domain "${1:-}")
+        local_part="${2:-}"
+
+        if [[ ! "$local_part" =~ ^[a-z0-9]([a-z0-9._-]{0,30}[a-z0-9])?$ ]]; then
+            fail "The mailbox name is not valid."
+        fi
+
+        dir="/var/mail/vhosts/$domain/$local_part"
+
+        if [ ! -d "$dir" ]; then
+            echo 0
+            exit 0
+        fi
+
+        kib=$(du -sk "$dir" 2>/dev/null | cut -f1 || echo 0)
+        echo $(( ${kib:-0} * 1024 ))
+        ;;
+
+    mail:dkim)
+        domain=$(require_domain "${1:-}")
+        selector="freenetly"
+        keydir="/etc/opendkim/keys"
+
+        command -v opendkim-genkey >/dev/null 2>&1 \
+            || fail "opendkim is not installed. Run install.sh again."
+
+        install -d -o opendkim -g opendkim -m 0750 "$keydir" 2>/dev/null \
+            || install -d -m 0750 "$keydir"
+
+        if [ ! -f "$keydir/$domain.private" ]; then
+            ( cd "$keydir" && opendkim-genkey -b 2048 -d "$domain" -s "$selector" ) \
+                || fail "The DKIM key could not be made."
+            mv "$keydir/$selector.private" "$keydir/$domain.private" \
+                || fail "The DKIM key could not be saved."
+            mv "$keydir/$selector.txt" "$keydir/$domain.txt" 2>/dev/null || true
+            chown opendkim:opendkim "$keydir/$domain.private" 2>/dev/null || true
+            chmod 0600 "$keydir/$domain.private"
+        fi
+
+        # One line per domain: name, selector, key file.
+        if ! grep -qE "^$domain[[:space:]]" /etc/opendkim/key.table 2>/dev/null; then
+            printf '%s %s:%s:%s\n' "$domain" "$domain" "$selector" "$keydir/$domain.private" \
+                >> /etc/opendkim/key.table
+        fi
+
+        if ! grep -qF "@$domain" /etc/opendkim/signing.table 2>/dev/null; then
+            printf '*@%s %s\n' "$domain" "$domain" >> /etc/opendkim/signing.table
+        fi
+
+        systemctl restart opendkim >/dev/null 2>&1 \
+            || fail "opendkim did not start. Check: journalctl -u opendkim"
+
+        # Print the DNS record. The panel adds it to the zone. Only the quoted
+        # text counts; the file also holds a comment line. The quotes are
+        # joined, because DNS joins them too.
+        txt=$(grep -o '"[^"]*"' "$keydir/$domain.txt" 2>/dev/null | tr -d '"' | tr -d ' \t' || true)
+
+        [ -n "${txt:-}" ] || fail "The public DKIM key could not be read."
+
+        printf 'name=%s._domainkey.%s\ntxt=%s\n' "$selector" "$domain" "$txt"
+        ;;
+
+    mail:queue)
+        if ! command -v postqueue >/dev/null 2>&1; then
+            echo "Postfix is not installed."
+            exit 0
+        fi
+
+        text=$(postqueue -p 2>&1 || true)
+        printf '%s\n' "${text:-The mail queue is empty.}"
+        ;;
+
+    backup:extract)
+        name="${1:-}"
+        rel="${2:-}"
+
+        [[ "$name" =~ $ARCHIVE_RE ]] || fail "The backup name is not valid."
+        [ -f "$BACKUP_DIR/$name" ] || fail "The backup file does not exist."
+        [ -n "$rel" ] || fail "A path in the site is required."
+
+        case "$rel" in
+            /*|*..*) fail "The path is not valid." ;;
+        esac
+
+        top=${rel%%/*}
+
+        if [ "$top" = "_databases" ]; then
+            fail "Use the database restore for a database."
+        fi
+
+        if [ ! -d "$WEB_ROOT/$top" ]; then
+            fail "The site $top does not exist on this server."
+        fi
+
+        if ! tar -tzf "$BACKUP_DIR/$name" 2>/dev/null | grep -qxF "$rel"; then
+            fail "The path $rel is not in the backup."
+        fi
+
+        tar -xzf "$BACKUP_DIR/$name" -C "$WEB_ROOT" -- "$rel" \
+            || fail "The path could not be extracted."
+
+        user=$(site_user "$top")
+        if id -u "$user" >/dev/null 2>&1; then
+            fix_owner "$top" "$user"
+        fi
+
+        echo "The path $rel is back from $name."
+        ;;
+
+    backup:restore-db)
+        name="${1:-}"
+        db="${2:-}"
+
+        [[ "$name" =~ $ARCHIVE_RE ]] || fail "The backup name is not valid."
+        [[ "$db" =~ $DB_RE ]] || fail "The database name is not valid."
+        [ -f "$BACKUP_DIR/$name" ] || fail "The backup file does not exist."
+
+        if ! tar -tzf "$BACKUP_DIR/$name" 2>/dev/null | grep -qxF "_databases/$db.sql"; then
+            fail "The backup does not hold the database $db."
+        fi
+
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+
+        tar -xzf "$BACKUP_DIR/$name" -C "$work" "_databases/$db.sql" \
+            || fail "The database file could not be extracted."
+
+        mysql "$db" < "$work/_databases/$db.sql" \
+            || fail "The database $db could not be imported."
+
+        echo "The database $db is back from $name."
+        ;;
+
+    mail:flush)
+        command -v postqueue >/dev/null 2>&1 || fail "Postfix is not installed."
+        postqueue -f >/dev/null 2>&1 || fail "The mail queue could not be flushed."
+        echo "The mail is sent again."
+        ;;
+
+    mail:clear)
+        command -v postsuper >/dev/null 2>&1 || fail "Postfix is not installed."
+        postsuper -d ALL >/dev/null 2>&1 || fail "The mail queue could not be cleared."
+        echo "The mail queue is empty."
+        ;;
+
+    service:restart)
+        name="${1:-}"
+
+        case "$name" in
+            apache2|mariadb|bind9) ;;
+            *) fail "Unknown service." ;;
+        esac
+
+        systemctl restart "$name" || fail "The service $name could not restart."
+        echo "The service $name is restarted."
+        ;;
+
+    *)
+        fail "Unknown action."
+        ;;
+esac

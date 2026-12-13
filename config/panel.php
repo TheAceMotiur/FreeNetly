@@ -1,0 +1,181 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Privileged helper
+    |--------------------------------------------------------------------------
+    |
+    | The panel runs as www-data. Every change that needs root goes through
+    | this one script. See deploy/freenetly-helper and the sudoers rule that
+    | install.sh writes.
+    |
+    */
+
+    'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
+
+    'version' => '1.18.1',
+
+    /*
+    | Where the panel update action copies the new files from. install.sh
+    | sets this to the folder it was run from.
+    */
+    'update_source' => env('PANEL_UPDATE_SOURCE', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ports
+    |--------------------------------------------------------------------------
+    |
+    | The user panel and the admin panel listen on their own HTTPS ports,
+    | like cPanel (2083) and WHM (2087). Ports are enforced only when the
+    | installer sets PANEL_ENFORCE_PORTS=true.
+    |
+    */
+
+    'port' => (int) env('PANEL_PORT', 2083),
+    'admin_port' => (int) env('PANEL_ADMIN_PORT', 2087),
+    'http_port' => (int) env('PANEL_HTTP_PORT', 2082),
+    'admin_http_port' => (int) env('PANEL_ADMIN_HTTP_PORT', 2086),
+    'enforce_ports' => (bool) env('PANEL_ENFORCE_PORTS', false),
+
+    /*
+    | Addresses that may open the admin panel. Empty allows every address.
+    */
+    'admin_ips' => env('PANEL_ADMIN_IPS', ''),
+
+    /*
+    | Turn every alert off. False hides the alert box in the panel and stops
+    | the alert e-mail and webhook.
+    */
+    'alerts' => (bool) env('PANEL_ALERTS', true),
+
+    /*
+    | Where the alert check sends its message. Empty sends no e-mail.
+    */
+    'alert_email' => env('PANEL_ALERT_EMAIL', ''),
+
+    /*
+    | A URL that receives the alert list as JSON, for example a chat webhook.
+    */
+    'webhook_url' => env('PANEL_WEBHOOK_URL', ''),
+    'panel_certificate' => env('PANEL_CERTIFICATE', '/etc/ssl/freenetly/panel.crt'),
+
+    /*
+    | Sign in again after this many minutes without a click. Zero turns the
+    | idle check off.
+    */
+    'session_minutes' => (int) env('PANEL_SESSION_MINUTES', 30),
+
+    /*
+    | Failed panel logins are written here. fail2ban reads this file and
+    | blocks the address after 5 tries.
+    */
+    'auth_log' => env('PANEL_AUTH_LOG', '/var/log/freenetly-auth.log'),
+
+    /*
+    | Old backups are removed after this many days. Zero keeps every file.
+    */
+    'backup_keep_days' => (int) env('PANEL_BACKUP_KEEP_DAYS', 14),
+
+    /*
+    | The address of a webmail page, for example https://mail.example.com.
+    | Empty hides the link on the E-mail page.
+    */
+    'webmail_url' => env('PANEL_WEBMAIL_URL', ''),
+
+    /*
+    | Extra Apache rules for each site. Only the helper writes these files.
+    */
+    'site_extra_dir' => env('PANEL_SITE_EXTRA_DIR', '/etc/freenetly/site-extra'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Websites
+    |--------------------------------------------------------------------------
+    */
+
+    'web_root' => env('PANEL_WEB_ROOT', '/var/www'),
+    'document_root' => 'public_html',
+    'sites_available' => env('PANEL_SITES_AVAILABLE', '/etc/apache2/sites-available'),
+    'sites_enabled' => env('PANEL_SITES_ENABLED', '/etc/apache2/sites-enabled'),
+    'default_php' => env('PANEL_DEFAULT_PHP', '8.3'),
+    'php_versions_glob' => '/etc/php/*/fpm/php-fpm.conf',
+
+    /*
+    |--------------------------------------------------------------------------
+    | HTTPS
+    |--------------------------------------------------------------------------
+    |
+    | The certificate authority email for Let's Encrypt requests.
+    |
+    */
+
+    'acme_email' => env('PANEL_ACME_EMAIL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Backups
+    |--------------------------------------------------------------------------
+    */
+
+    'backup_dir' => env('PANEL_BACKUP_DIR', '/var/backups/freenetly'),
+
+    /*
+    | A command that copies each new backup to another place. {file} becomes
+    | the backup path, for example: rclone copy {file} remote:freenetly
+    */
+    'offsite_command' => env('PANEL_OFFSITE_CMD', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Packages
+    |--------------------------------------------------------------------------
+    |
+    | The same catalog file the helper checks before it runs apt.
+    |
+    */
+
+    'package_catalog' => env('PANEL_PACKAGE_CATALOG', '/usr/local/share/freenetly/packages.conf'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | phpMyAdmin
+    |--------------------------------------------------------------------------
+    |
+    | The sidebar link is shown only when this file exists. install.sh
+    | installs the package and adds the Apache alias for /phpmyadmin.
+    |
+    */
+
+    'phpmyadmin_index' => env('PANEL_PHPMYADMIN_INDEX', '/usr/share/phpmyadmin/index.php'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | MariaDB
+    |--------------------------------------------------------------------------
+    */
+
+    'database_connection' => env('PANEL_DB_CONNECTION', 'mysql'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | DNS
+    |--------------------------------------------------------------------------
+    |
+    | The address that new zones point to, and the way the helper finds BIND.
+    | install.sh sets PANEL_DNS_IP to the main address of the server.
+    */
+
+    'dns_ip' => env('PANEL_DNS_IP', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Services the panel may restart
+    |--------------------------------------------------------------------------
+    */
+
+    'services' => ['apache2', 'mariadb', 'bind9'],
+
+];

@@ -1,0 +1,144 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Models\Website;
+use App\Services\ApacheSites;
+use App\Services\PanelHelper;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
+use Tests\TestCase;
+
+class WebsiteTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_guests_cannot_create_a_website(): void
+    {
+        $this->post(route('websites.store'), ['domain' => 'example.com'])
+            ->assertRedirect(route('login'));
+
+        $this->assertDatabaseCount('websites', 0);
+    }
+
+    public function test_a_valid_domain_creates_a_website(): void
+    {
+        $user = User::factory()->create();
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('exists')->once()->with('example.com')->andReturnFalse();
+        $sites->shouldReceive('create')->once()->with('example.com', '8.3');
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/example.com/public_html');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runInput')->once()->andReturn('The zone example.com is saved.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($user)
+            ->post(route('websites.store'), ['domain' => 'Example.com', 'php_version' => '8.3'])
+            ->assertRedirect(route('websites.index'));
+
+        $this->assertDatabaseHas('websites', [
+            'domain' => 'example.com',
+            'document_root' => '/var/www/example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+        $this->assertDatabaseHas('dns_zones', ['domain' => 'example.com']);
+    }
+
+    public function test_an_invalid_domain_is_rejected(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->from(route('websites.index'))
+            ->post(route('websites.store'), ['domain' => 'not a domain', 'php_version' => '8.3'])
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHasErrors('domain');
+
+        $this->assertDatabaseCount('websites', 0);
+    }
+
+    public function test_a_duplicate_domain_is_rejected(): void
+    {
+        $user = User::factory()->create();
+        Website::create([
+            'domain' => 'example.com',
+            'document_root' => '/var/www/example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('websites.index'))
+            ->post(route('websites.store'), ['domain' => 'example.com', 'php_version' => '8.3'])
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseCount('websites', 1);
+    }
+
+    public function test_the_main_website_of_an_account_cannot_be_deleted(): void
+    {
+        $user = User::factory()->create(['domain' => 'example.com']);
+        $website = Website::create([
+            'domain' => 'example.com',
+            'document_root' => '/var/www/example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldNotReceive('delete');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($user)
+            ->from(route('websites.index'))
+            ->delete(route('websites.destroy', $website))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('websites', ['id' => $website->id]);
+    }
+
+    public function test_an_addon_website_can_still_be_deleted(): void
+    {
+        $user = User::factory()->create(['domain' => 'example.com']);
+        $website = Website::create([
+            'domain' => 'shop.example.com',
+            'document_root' => '/var/www/shop.example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('delete')->once()->with('shop.example.com');
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/shop.example.com/public_html');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($user)
+            ->delete(route('websites.destroy', $website))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseMissing('websites', ['id' => $website->id]);
+    }
+
+    public function test_a_website_can_be_enabled_and_disabled(): void
+    {
+        $user = User::factory()->create();
+        $website = Website::create([
+            'domain' => 'example.com',
+            'document_root' => '/var/www/example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('isEnabled')->with('example.com')->andReturnTrue();
+        $sites->shouldReceive('disable')->once()->with('example.com');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($user)
+            ->post(route('websites.toggle', $website))
+            ->assertRedirect(route('websites.index'));
+
+        $this->assertDatabaseHas('websites', ['id' => $website->id]);
+    }
+}

@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\FtpAccount;
+use App\Models\User;
+use App\Models\Website;
+use Illuminate\Support\Str;
+
+/**
+ * Creates and removes FTP logins. Each login is a system user with the
+ * site folder as its home, limited by vsftpd's userlist.
+ */
+class FtpAccounts
+{
+    public function __construct(private readonly PanelHelper $helper) {}
+
+    public function create(User $user, Website $website, string $name): FtpAccount
+    {
+        $username = 'ftp_'.$this->slug($name).'_'.Str::lower(Str::random(4));
+        $password = Str::password(16, symbols: false);
+
+        $this->helper->run('ftp:create', $username, $password, $website->domain);
+
+        $account = FtpAccount::create([
+            'user_id' => $user->id,
+            'website_id' => $website->id,
+            'username' => $username,
+            'home' => $website->document_root
+                ? dirname($website->document_root)
+                : rtrim((string) config('panel.web_root'), '/').'/'.$website->domain,
+        ]);
+
+        $account->setAttribute('password', $password);
+
+        return $account;
+    }
+
+    /**
+     * Set a new password for an existing login. The account, the home folder
+     * and the files stay as they are.
+     */
+    public function resetPassword(FtpAccount $account): string
+    {
+        $password = Str::password(16, symbols: false);
+
+        // The password goes on standard input, so it is not in the process list.
+        $this->helper->runInput($password, 'ftp:passwd', $account->username);
+
+        return $password;
+    }
+
+    public function delete(FtpAccount $account): void
+    {
+        $this->helper->run('ftp:delete', $account->username);
+        $account->delete();
+    }
+
+    private function slug(string $name): string
+    {
+        $slug = Str::lower(preg_replace('/[^A-Za-z0-9]+/', '_', $name) ?? '');
+
+        return trim($slug, '_') ?: 'user';
+    }
+}

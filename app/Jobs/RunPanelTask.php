@@ -1,0 +1,218 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\ManagedDatabase;
+use App\Models\PanelTask;
+use App\Models\Website;
+use App\Services\Audit;
+use App\Services\ManagedDatabases;
+use App\Services\PanelHelper;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Artisan;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Runs a slow panel action in the queue, so the web request returns at once.
+ * The task row shows the state to the owner.
+ */
+class RunPanelTask implements ShouldQueue
+{
+    use Queueable;
+
+    public int $timeout = 1200;
+
+    public int $tries = 1;
+
+    public function __construct(public int $taskId) {}
+
+    public function handle(PanelHelper $helper, ManagedDatabases $databases): void
+    {
+        $task = PanelTask::find($this->taskId);
+
+        if ($task === null || $task->status !== PanelTask::STATUS_QUEUED) {
+            return;
+        }
+
+        $task->update(['status' => PanelTask::STATUS_RUNNING]);
+
+        try {
+            $result = match ($task->type) {
+                'wordpress' => $this->wordpress($task, $helper, $databases),
+                'panel-update' => $this->panelUpdate($task, $helper),
+                'panel-rollback' => $this->panelRollback($task, $helper),
+                'restore-drill' => $this->restoreDrill(),
+                default => throw new RuntimeException('Unknown task type.'),
+            };
+
+            $this->save($task, [
+                'status' => PanelTask::STATUS_OK,
+                'result' => $result,
+                'message' => (string) ($result['message'] ?? 'Done.'),
+            ]);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            $this->save($task, [
+                'status' => PanelTask::STATUS_FAILED,
+                'message' => $exception->getMessage(),
+            ]);
+        }
+
+        // An update or a rollback changed the panel files. The worker must
+        // load the new code, but only after the result above is saved.
+        if (in_array($task->type, ['panel-update', 'panel-rollback'], true)) {
+            try {
+                $helper->run('panel:restart-worker');
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+    }
+
+    /**
+     * A rollback puts an older panel database back, so this task row can be
+     * gone. Make a new row, so the page still shows the result.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function save(PanelTask $task, array $data): void
+    {
+        $data['finished_at'] = now();
+
+        if (PanelTask::whereKey($task->id)->exists()) {
+            $task->update($data);
+
+            return;
+        }
+
+        PanelTask::create([
+            'user_id' => $task->user_id,
+            'type' => $task->type,
+            'payload' => $task->payload,
+        ] + $data);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function wordpress(PanelTask $task, PanelHelper $helper, ManagedDatabases $databases): array
+    {
+        $payload = $task->payload ?? [];
+        $website = Website::find((int) ($payload['website_id'] ?? 0));
+
+        if ($website === null) {
+            throw new RuntimeException('The website does not exist.');
+        }
+
+        if ($task->user_id !== null && ! $task->user?->isAdmin() && $website->user_id !== $task->user_id) {
+            throw new RuntimeException('The website belongs to another account.');
+        }
+
+        $name = (string) ($payload['name'] ?? '');
+        $adminPassword = (string) ($payload['admin_password'] ?? '');
+        $title = (string) ($payload['title'] ?? '');
+        $email = (string) ($payload['email'] ?? '');
+
+        if (preg_match('/^[a-z][a-z0-9_]{1,24}$/', $name) !== 1) {
+            throw new RuntimeException('The database name is not valid.');
+        }
+
+        $dbPassword = $databases->create($name);
+
+        try {
+            $database = ManagedDatabase::create([
+                'name' => $name,
+                'username' => $databases->username($name),
+                'user_id' => $website->user_id,
+            ]);
+
+            $helper->runLong(
+                'wp:install',
+                $website->domain,
+                $database->name,
+                $database->username,
+                $dbPassword,
+                $title,
+                $email,
+                $adminPassword,
+            );
+        } catch (Throwable $exception) {
+            try {
+                $databases->drop($name, $databases->username($name));
+            } catch (Throwable) {
+                // The install error is the one that matters.
+            }
+
+            throw $exception;
+        }
+
+        Audit::log('wordpress.install', 'Installed WordPress on '.$website->domain);
+
+        return [
+            'message' => 'WordPress is installed on '.$website->domain.'.',
+            'url' => 'http://'.$website->domain.'/wp-admin',
+            'user' => 'admin',
+            'password' => $adminPassword,
+            'database' => $database->name,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function panelUpdate(PanelTask $task, PanelHelper $helper): array
+    {
+        $source = (string) ($task->payload['source'] ?? '');
+
+        if ($source === '') {
+            throw new RuntimeException('The update folder is missing.');
+        }
+
+        $output = $helper->runLong('panel:update', $source);
+
+        return [
+            'message' => 'The panel is updated.',
+            'output' => trim($output),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function panelRollback(PanelTask $task, PanelHelper $helper): array
+    {
+        $release = (string) ($task->payload['release'] ?? '');
+
+        if ($release === '') {
+            throw new RuntimeException('The release name is missing.');
+        }
+
+        $output = $helper->runLong('panel:rollback', $release);
+
+        return [
+            'message' => 'The panel is back to '.$release.'.',
+            'output' => trim($output),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function restoreDrill(): array
+    {
+        $code = Artisan::call('panel:restore-drill');
+        $output = trim(Artisan::output());
+
+        if ($code !== 0) {
+            throw new RuntimeException($output !== '' ? $output : 'The restore test failed.');
+        }
+
+        return [
+            'message' => $output !== '' ? $output : 'The restore test is done.',
+            'output' => $output,
+        ];
+    }
+}

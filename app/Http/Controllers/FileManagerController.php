@@ -1,0 +1,506 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Website;
+use App\Services\AccountUsage;
+use App\Services\SiteFiles;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+use RuntimeException;
+
+/**
+ * File manager for the websites of one account.
+ *
+ * All disk work happens in the root helper. The panel only names a path
+ * inside the site, and the helper checks that path again.
+ */
+class FileManagerController extends Controller
+{
+    private const NAME_RULE = 'regex:/^[A-Za-z0-9._ -]{1,100}$/';
+
+    private const NAME_PATTERN = '/^[A-Za-z0-9._ -]{1,100}$/';
+
+    public function pick(Request $request): View|RedirectResponse
+    {
+        $user = $request->user();
+        $sites = Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->orderBy('domain')
+            ->get();
+
+        if ($sites->count() === 1) {
+            return redirect()->route('files.browse', $sites->first());
+        }
+
+        return view('files.pick', ['sites' => $sites]);
+    }
+
+    public function browse(Request $request, Website $website, SiteFiles $files): View|RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+
+        $error = null;
+
+        try {
+            $items = $files->list($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            // Show the error on the page. A redirect would loop, because the
+            // page would ask the helper again.
+            $items = [];
+            $error = $exception->getMessage();
+        }
+
+        return view('files.index', [
+            'website' => $website,
+            'path' => $path,
+            'parent' => $this->parent($path),
+            'items' => $items,
+            'crumbs' => $this->crumbs($path),
+            'error' => $error,
+        ]);
+    }
+
+    public function upload(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['nullable', 'string', 'max:1000'],
+            'file' => ['required', 'file', 'max:32768'],
+            'overwrite' => ['nullable', 'boolean'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        $name = $this->name((string) $request->file('file')->getClientOriginalName());
+        $target = $this->join($path, $name);
+
+        if ($problem = $this->diskProblem($request, (int) $request->file('file')->getSize())) {
+            return back()->with('error', $problem);
+        }
+
+        try {
+            $files->write(
+                $website->domain,
+                $target,
+                (string) file_get_contents($request->file('file')->getRealPath()),
+                $request->boolean('overwrite'),
+            );
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The upload failed: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return $this->backToFolder($website, $path, 'The file '.$name.' is uploaded.');
+    }
+
+    public function folder(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['nullable', 'string', 'max:1000'],
+            'name' => ['required', 'string', 'max:100', self::NAME_RULE],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        $name = $this->name((string) $request->input('name'));
+
+        try {
+            $files->makeFolder($website->domain, $this->join($path, $name));
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The folder could not be created: '.$exception->getMessage());
+        }
+
+        return $this->backToFolder($website, $path, 'The folder '.$name.' is created.');
+    }
+
+    public function edit(Request $request, Website $website, SiteFiles $files): View|RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+
+        if ($path === '') {
+            return redirect()->route('files.browse', $website)->with('error', 'Choose a file to edit.');
+        }
+
+        try {
+            $content = $files->read($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            return redirect()->route('files.browse', ['website' => $website, 'path' => $this->parent($path)])
+                ->with('error', $exception->getMessage());
+        }
+
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $content) === 1 || ! mb_check_encoding($content, 'UTF-8')) {
+            return redirect()->route('files.browse', ['website' => $website, 'path' => $this->parent($path)])
+                ->with('error', 'This file is not text. The editor cannot open it.');
+        }
+
+        return view('files.edit', [
+            'website' => $website,
+            'path' => $path,
+            'parent' => $this->parent($path),
+            'content' => $content,
+        ]);
+    }
+
+    public function save(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+            'content' => ['nullable', 'string', 'max:1048576'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+
+        if ($path === '') {
+            return redirect()->route('files.browse', $website)->with('error', 'Choose a file to save.');
+        }
+
+        if ($problem = $this->diskProblem($request, strlen((string) $request->input('content', '')))) {
+            return back()->with('error', $problem);
+        }
+
+        try {
+            $files->write($website->domain, $path, (string) $request->input('content', ''));
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The file could not be saved: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return redirect()->route('files.browse', ['website' => $website, 'path' => $this->parent($path)])
+            ->with('status', 'The file '.$path.' is saved.');
+    }
+
+    public function delete(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+
+        if ($path === '') {
+            return redirect()->route('files.browse', $website)->with('error', 'Choose a file or folder.');
+        }
+
+        try {
+            $files->delete($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The file could not be removed: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return $this->backToFolder($website, $this->parent($path), 'The file or folder is removed.');
+    }
+
+    public function rename(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+            'name' => ['required', 'string', 'max:100', self::NAME_RULE],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        $name = $this->name((string) $request->input('name'));
+
+        if ($path === '') {
+            return redirect()->route('files.browse', $website)->with('error', 'Choose a file or folder.');
+        }
+
+        $parent = $this->parent($path);
+
+        if ($name === basename($path)) {
+            return $this->backToFolder($website, $parent, 'The name is unchanged.');
+        }
+
+        try {
+            $files->rename($website->domain, $path, $this->join($parent, $name));
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The name could not be changed: '.$exception->getMessage());
+        }
+
+        return $this->backToFolder($website, $parent, 'The name is changed to '.$name.'.');
+    }
+
+    public function download(Request $request, Website $website, SiteFiles $files): Response
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+        abort_if($path === '', 404);
+
+        try {
+            $bytes = $files->download($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => 'attachment; filename="'.addslashes(basename($path)).'"',
+        ]);
+    }
+
+    public function copy(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        return $this->transfer($request, $website, $files, false);
+    }
+
+    public function move(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        return $this->transfer($request, $website, $files, true);
+    }
+
+    public function archive(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+            'name' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        abort_if($path === '', 422);
+
+        $name = trim((string) $request->input('name')) ?: basename($path).'.zip';
+
+        if (! str_ends_with(strtolower($name), '.zip')) {
+            $name .= '.zip';
+        }
+
+        if (preg_match('/^[A-Za-z0-9._ -]{1,76}\.zip$/', $name) !== 1) {
+            throw ValidationException::withMessages(['name' => 'Use a short name that ends with .zip.']);
+        }
+
+        try {
+            $files->archive($website->domain, $path, $name);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The archive failed: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return $this->backToFolder($website, $this->parent($path), 'The archive '.$name.' is ready.');
+    }
+
+    public function extract(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate(['path' => ['required', 'string', 'max:1000']]);
+
+        $path = $this->path($request->input('path'));
+        abort_if($path === '', 422);
+
+        $folder = $this->join($this->parent($path), preg_replace('/\.zip$/i', '', basename($path)).'-extract');
+
+        try {
+            $files->extract($website->domain, $path, $folder);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The archive could not be extracted: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return $this->backToFolder($website, $this->parent($path), 'The archive is extracted into '.$folder.'.');
+    }
+
+    public function chmod(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+            'mode' => ['required', 'string', 'regex:/^[0-7]{3,4}$/'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        abort_if($path === '', 422);
+
+        try {
+            $files->chmod($website->domain, $path, (string) $request->input('mode'));
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The permissions were not changed: '.$exception->getMessage());
+        }
+
+        return $this->backToFolder($website, $this->parent($path), 'The permissions are changed.');
+    }
+
+    public function search(Request $request): View|RedirectResponse
+    {
+        $query = trim((string) $request->query('q'));
+        $website = Website::findOrFail((int) $request->query('website'));
+        $this->authorizeSite($request, $website);
+
+        if ($query === '') {
+            return redirect()->route('files.browse', $website);
+        }
+
+        if (strlen($query) > 80 || preg_match('#[/\\\\*?\[\]]#', $query) === 1) {
+            return redirect()->route('files.browse', $website)->with('error', 'Use a search text of up to 80 characters without / \\ * ? [ or ].');
+        }
+
+        try {
+            $items = app(SiteFiles::class)->search($website->domain, $query);
+        } catch (RuntimeException $exception) {
+            return redirect()->route('files.browse', $website)->with('error', $exception->getMessage());
+        }
+
+        return view('files.search', [
+            'website' => $website,
+            'query' => $query,
+            'items' => $items,
+        ]);
+    }
+
+    private function transfer(Request $request, Website $website, SiteFiles $files, bool $move): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['required', 'string', 'max:1000'],
+            'folder' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        abort_if($path === '', 422);
+
+        $folder = $this->path($request->input('folder'), false);
+        $target = $this->join($folder, basename($path));
+
+        if ($target === $path) {
+            return back()->with('error', 'Choose another folder.');
+        }
+
+        try {
+            if ($move) {
+                $files->rename($website->domain, $path, $target);
+            } else {
+                $files->copy($website->domain, $path, $target);
+            }
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The action failed: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return $this->backToFolder(
+            $website,
+            $this->parent($path),
+            ($move ? 'Moved ' : 'Copied ').basename($path).' to '.($folder === '' ? 'the site root' : $folder).'.',
+        );
+    }
+
+    /**
+     * Refuse a write that would go over the disk limit of the package.
+     */
+    private function diskProblem(Request $request, int $extra): ?string
+    {
+        $package = $request->user()->package;
+
+        if ($package === null) {
+            return null;
+        }
+
+        $usage = app(AccountUsage::class);
+        // A fresh value here, so a burst of uploads cannot pass the limit.
+        $used = $usage->diskUsedBytes($request->user(), true);
+
+        if ($used + $extra > $package->disk_mb * 1024 * 1024) {
+            return 'The disk limit of your package is reached. Remove some files first.';
+        }
+
+        return null;
+    }
+
+    private function authorizeSite(Request $request, Website $website): void
+    {
+        $user = $request->user();
+
+        abort_unless($user->isAdmin() || $website->user_id === $user->id, 403);
+    }
+
+    /**
+     * A relative path inside the site. "..", empty parts and control
+     * characters are refused.
+     */
+    private function path(mixed $value, bool $throw = true): string
+    {
+        $path = trim((string) $value);
+        $path = trim($path, '/');
+
+        if ($path === '') {
+            return '';
+        }
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..' || preg_match('/[\x00-\x1F\x7F]/', $segment) === 1) {
+                if ($throw) {
+                    throw ValidationException::withMessages(['path' => 'The path is not valid.']);
+                }
+
+                return '';
+            }
+        }
+
+        return $path;
+    }
+
+    private function name(string $name): string
+    {
+        $name = basename(str_replace('\\', '/', $name));
+
+        if ($name === '' || $name === '.' || $name === '..' || preg_match(self::NAME_PATTERN, $name) !== 1) {
+            throw ValidationException::withMessages(['name' => 'Use letters, numbers, dots, spaces, - and _ only.']);
+        }
+
+        return $name;
+    }
+
+    private function join(string $folder, string $name): string
+    {
+        return $folder === '' ? $name : $folder.'/'.$name;
+    }
+
+    private function parent(string $path): string
+    {
+        $position = strrpos($path, '/');
+
+        return $position === false ? '' : substr($path, 0, $position);
+    }
+
+    /**
+     * @return list<array{name: string, path: string}>
+     */
+    private function crumbs(string $path): array
+    {
+        $crumbs = [];
+        $walked = '';
+
+        foreach (array_filter(explode('/', $path)) as $segment) {
+            $walked = $walked === '' ? $segment : $walked.'/'.$segment;
+            $crumbs[] = ['name' => $segment, 'path' => $walked];
+        }
+
+        return $crumbs;
+    }
+
+    private function backToFolder(Website $website, string $path, string $message): RedirectResponse
+    {
+        return redirect()->route('files.browse', ['website' => $website, 'path' => $path])
+            ->with('status', $message);
+    }
+}

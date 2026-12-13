@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\FtpAccount;
+use App\Models\Website;
+use App\Services\Audit;
+use App\Services\FtpAccounts;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+use RuntimeException;
+
+class FtpController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $user = $request->user();
+        $websites = Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->orderBy('domain')
+            ->get();
+
+        return view('ftp.index', [
+            'accounts' => FtpAccount::with('website')
+                ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+                ->latest()
+                ->get(),
+            'websites' => $websites,
+            'package' => $user->package,
+        ]);
+    }
+
+    public function store(Request $request, FtpAccounts $ftp): RedirectResponse
+    {
+        $user = $request->user();
+
+        $data = $request->validate([
+            'website_id' => ['required', 'integer', 'exists:websites,id'],
+            'name' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[A-Za-z0-9_-]+$/'],
+        ]);
+
+        $website = Website::findOrFail($data['website_id']);
+        abort_unless($user->isAdmin() || $website->user_id === $user->id, 403);
+
+        $package = $user->package;
+
+        if ($package !== null && FtpAccount::where('user_id', $user->id)->count() >= $package->ftp_accounts) {
+            return back()->with('error', 'Your package allows '.$package->ftp_accounts.' FTP accounts.');
+        }
+
+        try {
+            $account = $ftp->create($user, $website, $data['name']);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->withInput()->with('error', 'The FTP account could not be created: '.$exception->getMessage());
+        }
+
+        Audit::log('ftp.create', 'Created FTP '.$account->username.' for '.$website->domain);
+
+        return back()->with('status', 'The FTP account '.$account->username.' is ready.')
+            ->with('ftp_login', [
+                'username' => $account->username,
+                'password' => $account->getAttribute('password'),
+                'host' => $website->domain,
+            ]);
+    }
+
+    public function password(Request $request, FtpAccount $ftpAccount, FtpAccounts $ftp): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin() || $ftpAccount->user_id === $request->user()->id, 403);
+
+        try {
+            $password = $ftp->resetPassword($ftpAccount);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The FTP password could not be changed: '.$exception->getMessage());
+        }
+
+        Audit::log('ftp.password', 'Changed the password of '.$ftpAccount->username);
+
+        return back()->with('status', 'The FTP password is changed. Copy it now: it is shown only once.')
+            ->with('ftp_login', [
+                'username' => $ftpAccount->username,
+                'password' => $password,
+                'host' => $ftpAccount->website?->domain ?? 'this server',
+            ]);
+    }
+
+    public function destroy(Request $request, FtpAccount $ftpAccount, FtpAccounts $ftp): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $ftpAccount->user_id === $user->id, 403);
+
+        try {
+            $ftp->delete($ftpAccount);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The FTP account could not be removed: '.$exception->getMessage());
+        }
+
+        Audit::log('ftp.delete', 'Removed FTP '.$ftpAccount->username);
+
+        return back()->with('status', 'The FTP account '.$ftpAccount->username.' is removed.');
+    }
+}

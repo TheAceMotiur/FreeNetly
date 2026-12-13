@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\HostingPackage;
+use App\Models\User;
+use App\Models\Website;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * Creates a hosting account: Apache site, website row and panel login.
+ */
+class AccountManager
+{
+    public function __construct(private readonly ApacheSites $sites) {}
+
+    public function create(
+        HostingPackage $package,
+        string $domain,
+        string $name,
+        string $email,
+        string $password,
+    ): User {
+        $php = $this->phpVersion();
+
+        $this->sites->create($domain, $php);
+
+        try {
+            $user = DB::transaction(function () use ($package, $domain, $name, $email, $password, $php) {
+                $user = User::create([
+                    'name' => $name,
+                    'email' => $email,
+                    'password' => $password,
+                    'must_change_password' => true,
+                    'role' => 'operator',
+                    'package_id' => $package->id,
+                    'domain' => $domain,
+                ]);
+
+                Website::create([
+                    'domain' => $domain,
+                    'document_root' => $this->sites->documentRoot($domain),
+                    'system_user' => SiteUser::forDomain($domain),
+                    'php_version' => $php,
+                    'https' => false,
+                    'user_id' => $user->id,
+                ]);
+
+                return $user;
+            });
+        } catch (Throwable $exception) {
+            try {
+                $this->sites->delete($domain);
+            } catch (Throwable) {
+                // Keep the original error: the site may be partly created.
+            }
+
+            throw $exception;
+        }
+
+        Audit::log('account.create', 'Created account '.$domain.' with package '.$package->name);
+
+        return $user;
+    }
+
+    private function phpVersion(): string
+    {
+        $versions = PhpVersions::available();
+        $default = (string) config('panel.default_php');
+
+        return in_array($default, $versions, true) ? $default : ($versions[0] ?? '8.3');
+    }
+}
