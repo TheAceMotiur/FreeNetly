@@ -163,6 +163,12 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   Roundcube at `/webmail` and saves the address for the panel. The Mail delivery
   page can install Roundcube again or set another web address by hand. The
   E-mail page, dashboard and WHM home show the Roundcube link.
+- **Webmail sign-on**: each mailbox on the E-mail page has a Webmail button.
+  The button sends the browser to Roundcube with a signed token, so the mailbox
+  is signed in without the password. The token works for two minutes. Roundcube
+  reads the token with its `freenetly_autologin` plugin and the key in
+  `/etc/freenetly/webmail-sso.key`. A mailbox made before this update needs a
+  new password once before the button can sign it in.
 - **Malware scan and web attack filter**: each site has a scan button that
   checks the files with ClamAV and common PHP web-shell patterns. The result
   and the files to check show on the Websites page. The web attack filter adds

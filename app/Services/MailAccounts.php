@@ -28,6 +28,8 @@ class MailAccounts
             'user_id' => $user->id,
             'email' => $email,
             'password' => $this->hash($password),
+            // The webmail sign-on needs the clear password. It is encrypted.
+            'webmail_password' => $password,
             'quota_mb' => $quota,
             'active' => true,
         ]);
@@ -51,7 +53,10 @@ class MailAccounts
      */
     public function changePassword(Mailbox $mailbox, string $password): void
     {
-        $mailbox->update(['password' => $this->hash($password)]);
+        $mailbox->update([
+            'password' => $this->hash($password),
+            'webmail_password' => $password,
+        ]);
     }
 
     /**

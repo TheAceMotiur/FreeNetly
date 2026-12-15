@@ -140,6 +140,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('mail.toggle');
         Route::post('/mail/{mailbox}/password', [MailController::class, 'password'])->name('mail.password');
         Route::post('/mail/{mailbox}/quota', [MailController::class, 'quota'])->name('mail.quota');
+        Route::get('/mail/{mailbox}/webmail', [MailController::class, 'webmail'])->name('mail.webmail');
         Route::post('/mail/aliases', [MailController::class, 'aliasStore'])->name('mail.aliases.store');
         Route::post('/mail/catch-all', [MailController::class, 'catchAll'])->name('mail.catch-all');
         Route::delete('/mail/catch-all/{website}', [MailController::class, 'catchAllDestroy'])->name('mail.catch-all.delete');
@@ -272,6 +273,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/admin/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('admin.mail.toggle');
         Route::post('/admin/mail/{mailbox}/password', [MailController::class, 'password'])->name('admin.mail.password');
         Route::post('/admin/mail/{mailbox}/quota', [MailController::class, 'quota'])->name('admin.mail.quota');
+        Route::get('/admin/mail/{mailbox}/webmail', [MailController::class, 'webmail'])->name('admin.mail.webmail');
         Route::post('/admin/mail/aliases', [MailController::class, 'aliasStore'])->name('admin.mail.aliases.store');
         Route::post('/admin/mail/catch-all', [MailController::class, 'catchAll'])->name('admin.mail.catch-all');
         Route::delete('/admin/mail/catch-all/{website}', [MailController::class, 'catchAllDestroy'])->name('admin.mail.catch-all.delete');

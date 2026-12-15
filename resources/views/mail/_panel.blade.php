@@ -1,5 +1,20 @@
 @php($adminPanel = $prefix === 'admin.mail')
 
+@if ($webmail !== '')
+    <div class="panel" id="webmail">
+        <h2>Webmail</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 14px">
+            Roundcube reads your mail in the browser. The Webmail button of a mailbox
+            signs that mailbox in, so you do not type the password. The link works for
+            two minutes. A mailbox that you made before this update needs a new password
+            first.
+        </p>
+        <p style="margin:0">
+            <a class="btn" href="{{ $webmail }}" target="_blank" rel="noopener">Open Roundcube webmail</a>
+        </p>
+    </div>
+@endif
+
 <div class="panel">
     <h2>Add a mailbox</h2>
     <p class="muted" style="font-size:13px;margin:0 0 14px">
@@ -110,6 +125,10 @@
                 </td>
                 <td class="mail-actions" style="text-align:right">
                     <div class="row-actions">
+                        @if ($webmail !== '')
+                            <a class="btn small" href="{{ route($prefix.'.webmail', $mailbox) }}"
+                               target="_blank" rel="noopener">Webmail</a>
+                        @endif
                         <form method="POST" action="{{ route($prefix.'.toggle', $mailbox) }}" class="inline"
                               onsubmit="return confirm('{{ $mailbox->active ? 'Turn off' : 'Turn on' }} mailbox {{ $mailbox->email }}?');">
                             @csrf

@@ -4036,6 +4036,108 @@ EOF
             chmod 0600 /etc/freenetly/webmail-des-key
         fi
 
+        # Single sign-on from the panel. The plugin reads the signed token
+        # that the panel puts in the webmail link. The key file is written by
+        # the webmail:sso-key action.
+        cat > /etc/freenetly/webmail-autologin.php <<'PHP'
+<?php
+
+/**
+ * FreeNetly webmail sign-on.
+ *
+ * The panel puts a short-lived signed token in the webmail link. This plugin
+ * checks the token and signs the mailbox in. Without a valid token the normal
+ * login page is shown.
+ */
+class freenetly_autologin extends rcube_plugin
+{
+    public $task = 'login';
+
+    public function init()
+    {
+        $this->add_hook('startup', [$this, 'startup']);
+        $this->add_hook('authenticate', [$this, 'authenticate']);
+    }
+
+    public function startup($args)
+    {
+        if (empty($_SESSION['user_id']) && !empty($_GET['_freenetly'])) {
+            $args['action'] = 'login';
+        }
+
+        return $args;
+    }
+
+    public function authenticate($args)
+    {
+        $data = $this->token();
+
+        if ($data === null) {
+            return $args;
+        }
+
+        $host = $this->rcmail->config->get('default_host');
+
+        if (is_array($host)) {
+            $host = (string) reset($host);
+        }
+
+        $args['user'] = $data['u'];
+        $args['pass'] = $data['p'];
+        $args['cookiecheck'] = false;
+        $args['valid'] = true;
+
+        if (is_string($host) && $host !== '') {
+            $args['host'] = $host;
+        }
+
+        return $args;
+    }
+
+    private function token()
+    {
+        $token = isset($_GET['_freenetly']) ? (string) $_GET['_freenetly'] : '';
+
+        if ($token === '' || substr_count($token, '.') !== 1) {
+            return null;
+        }
+
+        $key_file = '/etc/freenetly/webmail-sso.key';
+        $key = is_readable($key_file) ? trim((string) file_get_contents($key_file)) : '';
+
+        if ($key === '') {
+            return null;
+        }
+
+        [$payload, $mac] = explode('.', $token, 2);
+
+        if (!hash_equals(hash_hmac('sha256', $payload, $key), $mac)) {
+            return null;
+        }
+
+        $json = base64_decode(strtr($payload, '-_', '+/'), true);
+        $data = $json === false ? null : json_decode($json, true);
+
+        if (!is_array($data) || empty($data['u']) || empty($data['p']) || (int) ($data['e'] ?? 0) < time()) {
+            return null;
+        }
+
+        return $data;
+    }
+}
+PHP
+        chmod 0644 /etc/freenetly/webmail-autologin.php
+
+        plugin_ready=0
+        for plugin_root in "$webroot/plugins" /usr/share/roundcube/plugins; do
+            if [ -d "$plugin_root" ]; then
+                install -d -o root -g root -m 0755 "$plugin_root/freenetly_autologin"
+                install -o root -g root -m 0644 /etc/freenetly/webmail-autologin.php \
+                    "$plugin_root/freenetly_autologin/freenetly_autologin.php"
+                plugin_ready=1
+            fi
+        done
+
         sed -i '/^# BEGIN FreeNetly webmail$/,/^# END FreeNetly webmail$/d' "$config_file"
         {
             printf '\n# BEGIN FreeNetly webmail\n'
@@ -4047,6 +4149,11 @@ EOF
             printf "\$config['des_key'] = '%s';\n" "$des_key"
             printf '%s\n' "\$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
             printf '%s\n' "\$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
+
+            if [ "$plugin_ready" = "1" ]; then
+                printf '%s\n' "\$config['plugins'][] = 'freenetly_autologin';"
+            fi
+
             printf '%s\n' '# END FreeNetly webmail'
         } >> "$config_file"
 
@@ -4078,6 +4185,20 @@ EOF
         esac
         echo "http://$url_host/webmail"
         echo "Roundcube is ready in $webroot."
+        ;;
+
+    webmail:sso-key)
+        key="${1:-}"
+
+        if [[ ! "$key" =~ ^[a-f0-9]{64}$ ]]; then
+            fail "The webmail key is not valid."
+        fi
+
+        install -d -o root -g root -m 0755 /etc/freenetly
+        printf '%s' "$key" > /etc/freenetly/webmail-sso.key
+        chown root:www-data /etc/freenetly/webmail-sso.key
+        chmod 0640 /etc/freenetly/webmail-sso.key
+        echo "The webmail key is saved."
         ;;
 
     service:restart)

@@ -5,10 +5,14 @@ namespace Tests\Feature;
 use App\Models\HostingPackage;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
+use App\Models\PanelSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\PanelHelper;
+use App\Services\WebmailInstaller;
+use App\Services\WebmailLogin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
 use Tests\TestCase;
 
 class MailExtrasTest extends TestCase
@@ -183,5 +187,93 @@ class MailExtrasTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseCount('mail_aliases', 0);
+    }
+
+    public function test_the_webmail_button_signs_the_mailbox_in(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user, 'example.com');
+        $mailbox = Mailbox::create([
+            'website_id' => $site->id,
+            'user_id' => $user->id,
+            'email' => 'info@example.com',
+            'password' => 'x',
+            'webmail_password' => 'Secret123456',
+            'quota_mb' => 256,
+            'active' => true,
+        ]);
+
+        PanelSetting::put(WebmailInstaller::SETTING, 'https://mail.example.com/webmail');
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('run')
+                ->once()
+                ->with('webmail:sso-key', Mockery::type('string'))
+                ->andReturn('The webmail key is saved.');
+        });
+
+        $response = $this->actingAs($user)->get(route('mail.webmail', $mailbox));
+
+        $response->assertRedirect();
+        $target = (string) $response->headers->get('Location');
+
+        $this->assertStringStartsWith(
+            'https://mail.example.com/webmail/?_task=login&_freenetly=',
+            $target,
+        );
+
+        parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
+        [$payload, $mac] = explode('.', (string) $query['_freenetly'], 2);
+        $key = (string) PanelSetting::get(WebmailLogin::KEY_SETTING);
+
+        $this->assertSame(hash_hmac('sha256', $payload, $key), $mac);
+
+        $data = json_decode((string) base64_decode(strtr($payload, '-_', '+/')), true);
+        $this->assertSame('info@example.com', $data['u']);
+        $this->assertSame('Secret123456', $data['p']);
+        $this->assertGreaterThan(time(), $data['e']);
+
+        $this->assertDatabaseHas('activity_logs', ['action' => 'mail.webmail']);
+    }
+
+    public function test_another_account_cannot_open_the_webmail_of_a_mailbox(): void
+    {
+        $owner = $this->account('owner.com');
+        $site = $this->site($owner, 'owner.com');
+        $mailbox = Mailbox::create([
+            'website_id' => $site->id,
+            'user_id' => $owner->id,
+            'email' => 'info@owner.com',
+            'password' => 'x',
+            'webmail_password' => 'Secret123456',
+            'quota_mb' => 256,
+            'active' => true,
+        ]);
+        $other = $this->account('other.com');
+
+        $this->actingAs($other)
+            ->get(route('mail.webmail', $mailbox))
+            ->assertForbidden();
+    }
+
+    public function test_the_webmail_button_asks_for_a_new_password_when_the_panel_has_none(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user, 'example.com');
+        $mailbox = Mailbox::create([
+            'website_id' => $site->id,
+            'user_id' => $user->id,
+            'email' => 'info@example.com',
+            'password' => 'x',
+            'quota_mb' => 256,
+            'active' => true,
+        ]);
+
+        PanelSetting::put(WebmailInstaller::SETTING, 'https://mail.example.com/webmail');
+
+        $this->actingAs($user)
+            ->get(route('mail.webmail', $mailbox))
+            ->assertRedirect(route('mail.index'))
+            ->assertSessionHas('error');
     }
 }

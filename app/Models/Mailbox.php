@@ -7,14 +7,15 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['website_id', 'user_id', 'email', 'password', 'quota_mb', 'active', 'autoresponder_enabled', 'autoresponder_subject', 'autoresponder_body', 'autoresponder_until'])]
-#[Hidden(['password'])]
+#[Fillable(['website_id', 'user_id', 'email', 'password', 'webmail_password', 'quota_mb', 'active', 'autoresponder_enabled', 'autoresponder_subject', 'autoresponder_body', 'autoresponder_until'])]
+#[Hidden(['password', 'webmail_password'])]
 class Mailbox extends Model
 {
     protected function casts(): array
     {
         return [
             'active' => 'boolean',
+            'webmail_password' => 'encrypted',
             'autoresponder_enabled' => 'boolean',
             'autoresponder_until' => 'date',
             'quota_mb' => 'integer',

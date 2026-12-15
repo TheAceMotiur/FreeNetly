@@ -13,6 +13,7 @@ use App\Services\MailAutoresponder;
 use App\Services\MailProtectionService;
 use App\Services\StorageUsage;
 use App\Services\WebmailInstaller;
+use App\Services\WebmailLogin;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -166,6 +167,35 @@ class MailController extends Controller
 
         return redirect()->route($this->indexRoute($request))
             ->with('status', 'The quota of '.$mailbox->email.' is now '.$data['quota_mb'].' MB. The mail stays.');
+    }
+
+    /**
+     * Open Roundcube as this mailbox. The link holds a signed token that
+     * works for two minutes, so the visitor does not type a password.
+     */
+    public function webmail(
+        Request $request,
+        Mailbox $mailbox,
+        WebmailLogin $login,
+        WebmailInstaller $installer,
+    ): RedirectResponse {
+        abort_unless($request->user()->isAdmin() || $mailbox->user_id === $request->user()->id, 403);
+
+        try {
+            $link = $login->link($mailbox);
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $link = null;
+        }
+
+        if ($link === null) {
+            return redirect()->route($this->indexRoute($request))
+                ->with('error', $this->webmailProblem($mailbox, $installer));
+        }
+
+        Audit::log('mail.webmail', 'Opened webmail for '.$mailbox->email);
+
+        return redirect()->away($link);
     }
 
     public function destroy(Request $request, Mailbox $mailbox, MailAccounts $mail): RedirectResponse
@@ -422,6 +452,22 @@ class MailController extends Controller
     private function indexRoute(Request $request): string
     {
         return $request->routeIs('admin.mail.*') ? 'admin.mail.index' : 'mail.index';
+    }
+
+    /**
+     * Say why the Webmail button cannot sign the mailbox in.
+     */
+    private function webmailProblem(Mailbox $mailbox, WebmailInstaller $installer): string
+    {
+        if ($installer->url() === '') {
+            return 'Install Roundcube on the Mail delivery page first.';
+        }
+
+        if (! $mailbox->active) {
+            return 'The mailbox '.$mailbox->email.' is off. Turn it on first.';
+        }
+
+        return 'Set a new password for '.$mailbox->email.' first. The panel needs it to sign in to webmail.';
     }
 
     private function authorizeSite(Request $request, Website $website): void
