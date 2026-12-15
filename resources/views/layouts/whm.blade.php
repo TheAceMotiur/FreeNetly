@@ -45,6 +45,7 @@
         <a href="{{ $webmailUrl }}" target="_blank" rel="noopener">Webmail</a>
     @endif
     <a href="{{ $adminBase }}/admin/services">Services</a>
+    <a href="{{ $adminBase }}/admin/terminal">Terminal</a>
     <a href="{{ route('admin.php-selector.index') }}">PHP selector</a>
     <a href="{{ $adminBase }}/admin/backups">Backups</a>
     <a href="{{ $adminBase }}/admin/cron">Cron jobs</a>
@@ -100,6 +101,9 @@
             <div class="nav-label">Server and databases</div>
             <a href="{{ $adminBase }}/admin/services" class="{{ request()->routeIs('admin.services.*') ? 'active' : '' }}">
                 <x-icon name="server" /> Services
+            </a>
+            <a href="{{ $adminBase }}/admin/terminal" class="{{ request()->routeIs('admin.terminal.*') ? 'active' : '' }}">
+                <x-icon name="document" /> Terminal
             </a>
             <a href="{{ route('admin.php-selector.index') }}" class="{{ request()->routeIs('admin.php-selector.*') ? 'active' : '' }}">
                 <x-icon name="document" /> PHP selector

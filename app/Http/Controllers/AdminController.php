@@ -69,6 +69,7 @@ class AdminController extends Controller
                 'icon' => 'server',
                 'tools' => [
                     ['label' => 'Services', 'url' => route('admin.services.index'), 'icon' => 'server'],
+                    ['label' => 'Terminal', 'url' => route('admin.terminal.index'), 'icon' => 'document'],
                     ['label' => 'PHP selector', 'url' => route('admin.php-selector.index'), 'icon' => 'document'],
                     ['label' => 'Backups', 'url' => route('admin.backups.index'), 'icon' => 'archive'],
                     ['label' => 'Cron jobs', 'url' => route('admin.cron.index'), 'icon' => 'clock'],

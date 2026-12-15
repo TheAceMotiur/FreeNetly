@@ -33,6 +33,7 @@ use App\Http\Controllers\ResellerPanelController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SlowTasksController;
+use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TwoFactorChallengeController;
 use App\Http\Controllers\UserAccountController;
 use App\Http\Controllers\UserApiTokenController;
@@ -279,6 +280,9 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/users/{user}', [UserController::class, 'update'])->name('users.update');
         Route::post('/users/{user}/two-factor', [UserController::class, 'resetTwoFactor'])->name('users.two-factor.reset');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+
+        Route::get('/admin/terminal', [TerminalController::class, 'index'])->name('admin.terminal.index');
+        Route::post('/admin/terminal', [TerminalController::class, 'run'])->name('admin.terminal.run');
 
         Route::get('/admin/services', [ServiceController::class, 'index'])->name('admin.services.index');
         Route::post('/admin/services/restart', [ServiceController::class, 'restart'])->name('admin.services.restart');

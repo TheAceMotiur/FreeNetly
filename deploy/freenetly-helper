@@ -4588,6 +4588,35 @@ EOF
         echo "The service $name is restarted."
         ;;
 
+    terminal:run)
+        # The WHM terminal. The command comes on stdin, so the panel never
+        # builds a shell line. Only a server admin can reach this action.
+        dir="${1:-/root}"
+
+        if [ ! -d "$dir" ]; then
+            fail "The folder $dir does not exist."
+        fi
+
+        cmd=$(cat)
+
+        if [ -z "${cmd//[[:space:]]/}" ]; then
+            fail "Type a command."
+        fi
+
+        out=$(mktemp /tmp/freenetly-terminal-XXXXXX)
+        code=0
+
+        cd "$dir" || fail "The folder $dir cannot be opened."
+        timeout 60 bash -lc "$cmd" >"$out" 2>&1 || code=$?
+
+        # Stop at 60000 bytes, so one command cannot fill the panel page.
+        head -c 60000 "$out" || true
+        rm -f "$out"
+
+        echo
+        echo "[exit code $code]"
+        ;;
+
     *)
         fail "Unknown action."
         ;;

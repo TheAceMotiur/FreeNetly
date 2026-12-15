@@ -142,6 +142,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Cron jobs**: add a schedule and a command. It runs as the site user, or as
   `www-data` when no site is chosen.
 - **Services**: restart Apache and MariaDB, and set the server timezone.
+- **Terminal** (admin panel): run one shell command as root in a chosen
+  folder and read its output. A command stops after 60 seconds. Only a server
+  admin can open the page. Each command is written to the activity log.
 - **Accounts** (admin panel): create a domain, pick a package, and give the
   owner a login for the user panel.
 - **Hosting packages** (admin panel): add, change or delete packages and pick
