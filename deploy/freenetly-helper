@@ -40,6 +40,11 @@ fail() {
     exit 1
 }
 
+# Escape a literal text for a POSIX extended regular expression.
+regex_escape() {
+    printf '%s' "$1" | sed 's/[][\\.^$*+?(){}|]/\\&/g'
+}
+
 # Write the shared suspended page and the friendly error pages from the
 # installed templates. The panel calls this when it creates or suspends a
 # site, and the installer calls it through pages:refresh.
@@ -2365,8 +2370,10 @@ EOF
                 rm -f "$old" "$BACKUP_DIR/db-before-update-$oldstamp.sql.gz"
             done || true
 
-        # Apply the server parts that need no package, for example the
-        # Roundcube sign-on plugin. A problem here must not fail the update.
+        # Apply the server parts that need no package: the Postfix lookup
+        # queries, the Dovecot Sieve filters and the Roundcube sign-on plugin.
+        # A problem here must not fail the update.
+        "$HELPER" mail:refresh >/dev/null 2>&1 || true
         "$HELPER" webmail:refresh >/dev/null 2>&1 || true
 
         echo "The panel is updated. Files: $backup Database: $snapshot"
@@ -3986,6 +3993,350 @@ EOF
                 fi
             done <<< "$threats"
         fi
+        ;;
+
+    mail:refresh)
+        # Rewrite the Postfix lookup files and the Dovecot Sieve settings from
+        # the database login that is already in the Postfix files. No package
+        # is installed here. The panel update runs this action.
+        maildir="/etc/postfix/freenetly"
+
+        if [ ! -f "$maildir/mailboxes.cf" ]; then
+            fail "Postfix is not configured for mail yet. Run install.sh first."
+        fi
+
+        dbuser=$(sed -n 's/^user = //p' "$maildir/mailboxes.cf" | head -n 1)
+        dbpass=$(sed -n 's/^password = //p' "$maildir/mailboxes.cf" | head -n 1)
+        dbname=$(sed -n 's/^dbname = //p' "$maildir/mailboxes.cf" | head -n 1)
+
+        if [ -z "$dbuser" ] || [ -z "$dbname" ]; then
+            fail "The mail database login is missing."
+        fi
+
+        write_map() {
+            local file="$1" query="$2"
+            {
+                printf 'user = %s\n' "$dbuser"
+                printf 'password = %s\n' "$dbpass"
+                printf 'hosts = 127.0.0.1\n'
+                printf 'dbname = %s\n' "$dbname"
+                printf 'query = %s\n' "$query"
+            } > "$maildir/$file"
+        }
+
+        has_lists=""
+        has_domains=""
+        if command -v mariadb >/dev/null 2>&1; then
+            has_lists=$(mariadb -N -B -e "SHOW TABLES FROM \`$dbname\` LIKE 'mail_lists'" 2>/dev/null || true)
+            has_domains=$(mariadb -N -B -e "SHOW TABLES FROM \`$dbname\` LIKE 'mail_domains'" 2>/dev/null || true)
+            for table in mailboxes mail_aliases mail_lists mail_list_members mail_domains; do
+                exists=$(mariadb -N -B -e "SHOW TABLES FROM \`$dbname\` LIKE '$table'" 2>/dev/null || true)
+                [ -n "$exists" ] || continue
+                mariadb -e "GRANT SELECT ON \`$dbname\`.\`$table\` TO '$dbuser'@'localhost'" >/dev/null 2>&1 || true
+            done
+            mariadb -e "FLUSH PRIVILEGES" >/dev/null 2>&1 || true
+        fi
+
+        domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1"
+        if [ -n "$has_lists" ] && [ -n "$has_domains" ]; then
+            domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE (EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) OR EXISTS (SELECT 1 FROM mail_lists WHERE SUBSTRING_INDEX(address, '@', -1) = d.domain AND active = 1)) AND NOT EXISTS (SELECT 1 FROM mail_domains WHERE domain = d.domain AND routing = 'remote') LIMIT 1"
+        fi
+
+        alias_query="SELECT destination FROM mail_aliases WHERE alias = '%s' LIMIT 1"
+        if [ -n "$has_lists" ]; then
+            alias_query="SELECT destination FROM mail_aliases WHERE alias = '%s' UNION SELECT m.member FROM mail_list_members m JOIN mail_lists l ON l.id = m.mail_list_id WHERE l.address = '%s' AND l.active = 1"
+        fi
+
+        write_map domains.cf "$domain_query"
+        write_map mailboxes.cf "SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 LIMIT 1"
+        write_map aliases.cf "$alias_query"
+        write_map catchall.cf "SELECT destination FROM mail_aliases WHERE alias = CONCAT('@', SUBSTRING_INDEX('%s', '@', -1)) LIMIT 1"
+
+        chown root:postfix "$maildir"/*.cf
+        chmod 0640 "$maildir"/*.cf
+
+        # Dovecot Sieve: read the panel filters before the mail is delivered.
+        install -d -o root -g root -m 0755 /etc/freenetly/sieve
+
+        sieve_conf="/etc/dovecot/conf.d/91-freenetly-sieve.conf"
+        if [ -f /usr/lib/dovecot/modules/lib90_sieve_plugin.so ] && command -v doveconf >/dev/null 2>&1; then
+            cat > "$sieve_conf" <<'EOF'
+# Written by the FreeNetly panel.
+protocol lmtp {
+  mail_plugins = $mail_plugins sieve
+}
+
+plugin {
+  sieve_before = /etc/freenetly/sieve/%d/%n/
+}
+
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+
+            if ! doveconf -n >/dev/null 2>&1; then
+                rm -f "$sieve_conf"
+            fi
+        else
+            rm -f "$sieve_conf"
+        fi
+
+        if command -v postconf >/dev/null 2>&1; then
+            if [ -f "$sieve_conf" ]; then
+                postconf -e "virtual_transport = lmtp:unix:private/dovecot-lmtp" >/dev/null 2>&1 || true
+
+                if ! postfix check >/dev/null 2>&1; then
+                    postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
+                    rm -f "$sieve_conf"
+                fi
+            else
+                # No Sieve module: deliver straight to the mailbox as before.
+                postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
+            fi
+        fi
+
+        systemctl restart dovecot >/dev/null 2>&1 || true
+
+        if command -v postfix >/dev/null 2>&1; then
+            systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true
+        fi
+
+        echo "The mail settings are refreshed."
+        ;;
+
+    mail:filters)
+        email="${1:-}"
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The mailbox address is not valid."
+        fi
+
+        domain="${email#*@}"
+        local_part="${email%@*}"
+        text=$(cat)
+
+        if [ "${#text}" -gt 20000 ]; then
+            fail "The filter script is too long."
+        fi
+
+        install -d -o root -g root -m 0755 /etc/freenetly/sieve
+        dir="/etc/freenetly/sieve/$domain/$local_part"
+        file="$dir/freenetly.sieve"
+
+        if [ -z "${text//[[:space:]]/}" ]; then
+            rm -rf "$dir"
+            echo "The filters of $email are off."
+            exit 0
+        fi
+
+        install -d -o root -g root -m 0755 "$dir"
+        printf '%s' "$text" > "$file"
+        chown root:root "$file"
+        chmod 0644 "$file"
+        echo "The filters of $email are saved."
+        ;;
+
+    mail:log)
+        if [ -r /var/log/mail.log ]; then
+            tail -n 400 /var/log/mail.log 2>/dev/null || true
+        elif command -v journalctl >/dev/null 2>&1; then
+            journalctl -u postfix -n 400 --no-pager -o cat 2>/dev/null || true
+        else
+            echo "No mail log is available."
+        fi
+        ;;
+
+    dav:install)
+        host=$(require_host "${1:-}")
+
+        if ! command -v apt-get >/dev/null 2>&1; then
+            fail "apt-get is not available on this server."
+        fi
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q radicale python3-passlib apache2-utils >/dev/null 2>&1; then
+            fail "The calendar and contacts package (radicale) could not be installed."
+        fi
+
+        install -d -o root -g radicale -m 0750 /etc/radicale 2>/dev/null \
+            || install -d -o root -g root -m 0755 /etc/radicale
+
+        cat > /etc/radicale/config <<'EOF'
+# Written by the FreeNetly panel.
+[server]
+hosts = 127.0.0.1:5232
+
+[auth]
+type = htpasswd
+htpasswd_filename = /etc/radicale/users
+htpasswd_encryption = bcrypt
+
+[rights]
+type = from_file
+file = /etc/radicale/rights
+
+[storage]
+filesystem_folder = /var/lib/radicale/collections
+EOF
+
+        [ -f /etc/radicale/users ] || : > /etc/radicale/users
+        chown root:radicale /etc/radicale/users /etc/radicale/config 2>/dev/null || true
+        chmod 0640 /etc/radicale/users /etc/radicale/config 2>/dev/null || true
+
+        if [ ! -f /etc/radicale/rights ]; then
+            cat > /etc/radicale/rights <<'EOF'
+# Written by the FreeNetly panel.
+[deny]
+user = .+
+collection = .+
+permissions =
+EOF
+            chown root:radicale /etc/radicale/rights 2>/dev/null || true
+            chmod 0640 /etc/radicale/rights 2>/dev/null || true
+        fi
+
+        install -d -o radicale -g radicale -m 0750 /var/lib/radicale/collections 2>/dev/null || true
+
+        for module in proxy proxy_http headers; do
+            a2enmod "$module" >/dev/null 2>&1 || true
+        done
+
+        cat > /etc/apache2/conf-available/freenetly-dav.conf <<'EOF'
+# Written by the FreeNetly panel.
+<Location /dav/>
+    ProxyPass http://127.0.0.1:5232/
+    ProxyPassReverse http://127.0.0.1:5232/
+    RequestHeader set X-Script-Name /dav
+</Location>
+EOF
+        a2enconf freenetly-dav >/dev/null 2>&1 || true
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            rm -f /etc/apache2/conf-available/freenetly-dav.conf /etc/apache2/conf-enabled/freenetly-dav.conf
+            fail "Apache rejects the calendar configuration."
+        fi
+
+        systemctl enable radicale >/dev/null 2>&1 || true
+        systemctl restart radicale >/dev/null 2>&1 || fail "The calendar service did not start."
+        reload_apache
+
+        echo "http://$host/dav"
+        echo "The calendar and contacts service is ready."
+        ;;
+
+    dav:password)
+        email="${1:-}"
+        password="${2:-}"
+
+        # The panel sends the password on stdin, so it is not in the process list.
+        if [ -z "$password" ]; then
+            password=$(cat)
+        fi
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The mailbox address is not valid."
+        fi
+
+        if [ "${#password}" -lt 12 ] || [ "${#password}" -gt 64 ]; then
+            fail "The calendar password must have 12 to 64 characters."
+        fi
+
+        case "$password" in
+            *$'\n'*|*$'\r'*) fail "The calendar password is not valid." ;;
+        esac
+
+        if [ ! -d /etc/radicale ]; then
+            fail "Install the calendar service first."
+        fi
+
+        command -v htpasswd >/dev/null 2>&1 || fail "The htpasswd program is missing."
+
+        install -d -o root -g radicale -m 0750 /etc/radicale 2>/dev/null || true
+        [ -f /etc/radicale/users ] || : > /etc/radicale/users
+
+        if ! htpasswd -bB /etc/radicale/users "$email" "$password" >/dev/null 2>&1; then
+            fail "The calendar password could not be saved."
+        fi
+
+        root_dir="/var/lib/radicale/collections/collection-root"
+        install -d -m 0750 "$root_dir" 2>/dev/null || true
+
+        for pair in "calendar:VCALENDAR" "contacts:VADDRESSBOOK"; do
+            name="${pair%%:*}"
+            tag="${pair#*:}"
+            dir="$root_dir/$email/$name"
+            install -d -m 0750 "$dir" 2>/dev/null || true
+            if [ ! -f "$dir/.Radicale.props" ]; then
+                printf '{"tag":"%s"}\n' "$tag" > "$dir/.Radicale.props"
+            fi
+        done
+
+        chown -R radicale:radicale "$root_dir/$email" 2>/dev/null || true
+        chgrp radicale /etc/radicale/users 2>/dev/null || true
+        chmod 0640 /etc/radicale/users 2>/dev/null || true
+
+        systemctl restart radicale >/dev/null 2>&1 || true
+        echo "The calendar password of $email is saved."
+        ;;
+
+    dav:access)
+        install -d -o root -g radicale -m 0750 /etc/radicale 2>/dev/null \
+            || install -d -o root -g root -m 0755 /etc/radicale
+
+        tmp=$(mktemp)
+        printf '# Written by the FreeNetly panel. Do not edit.\n' > "$tmp"
+        index=0
+
+        while IFS='|' read -r kind a b c d; do
+            case "$kind" in
+                own)
+                    if [[ ! "$a" =~ $EMAIL_RE ]]; then
+                        continue
+                    fi
+                    index=$((index + 1))
+                    esc=$(regex_escape "$a")
+                    {
+                        printf '\n[own-%s]\n' "$index"
+                        printf 'user = ^%s$\n' "$esc"
+                        printf 'collection = ^%s/.*$\n' "$esc"
+                        printf 'permissions = RrWw\n'
+                    } >> "$tmp"
+                    ;;
+                share)
+                    owner="$a"
+                    collection="$b"
+                    grantee="$c"
+                    access="$d"
+                    if [[ ! "$owner" =~ $EMAIL_RE ]] || [[ ! "$grantee" =~ $EMAIL_RE ]]; then
+                        continue
+                    fi
+                    case "$collection" in calendar|contacts) ;; *) continue ;; esac
+                    case "$access" in read) perms="Rr" ;; write) perms="RrWw" ;; *) continue ;; esac
+                    index=$((index + 1))
+                    oesc=$(regex_escape "$owner")
+                    gesc=$(regex_escape "$grantee")
+                    {
+                        printf '\n[share-%s]\n' "$index"
+                        printf 'user = ^%s$\n' "$gesc"
+                        printf 'collection = ^%s/%s$\n' "$oesc" "$collection"
+                        printf 'permissions = %s\n' "$perms"
+                    } >> "$tmp"
+                    ;;
+            esac
+        done
+
+        {
+            printf '\n[deny]\nuser = .+\ncollection = .+\npermissions =\n'
+        } >> "$tmp"
+
+        install -o root -g radicale -m 0640 "$tmp" /etc/radicale/rights
+        rm -f "$tmp"
+        systemctl restart radicale >/dev/null 2>&1 || true
+        echo "The calendar sharing is saved."
         ;;
 
     webmail:install|webmail:refresh)

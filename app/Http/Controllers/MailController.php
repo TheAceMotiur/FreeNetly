@@ -250,7 +250,7 @@ class MailController extends Controller
 
         Audit::log('mail.alias', 'Added alias '.$alias.' to '.$data['destination']);
 
-        return redirect()->route($this->indexRoute($request))
+        return redirect()->route($this->backRoute($request))
             ->with('status', 'The alias '.$alias.' now goes to '.$data['destination'].'.');
     }
 
@@ -287,7 +287,7 @@ class MailController extends Controller
 
         Audit::log('mail.catch-all', 'Set the catch-all of '.$website->domain.' to '.$data['destination']);
 
-        return redirect()->route($this->indexRoute($request))
+        return redirect()->route($this->backRoute($request))
             ->with('status', 'Every unknown address of '.$website->domain.' now goes to '.$data['destination'].'.');
     }
 
@@ -306,7 +306,7 @@ class MailController extends Controller
 
         Audit::log('mail.catch-all.delete', 'Removed the catch-all of '.$website->domain);
 
-        return redirect()->route($this->indexRoute($request))
+        return redirect()->route($this->backRoute($request))
             ->with('status', 'The catch-all of '.$website->domain.' is off.');
     }
 
@@ -319,7 +319,7 @@ class MailController extends Controller
 
         Audit::log('mail.alias.delete', 'Removed alias '.$address);
 
-        return redirect()->route($this->indexRoute($request))->with('status', 'The alias '.$address.' is removed.');
+        return redirect()->route($this->backRoute($request))->with('status', 'The alias '.$address.' is removed.');
     }
 
     /**
@@ -348,7 +348,7 @@ class MailController extends Controller
 
         Audit::log('mail.protection', 'Saved the mail protection of '.$website->domain);
 
-        return redirect()->route($this->indexRoute($request))
+        return redirect()->route($this->backRoute($request))
             ->with('status', 'The mail protection of '.$website->domain.' is saved.');
     }
 
@@ -385,7 +385,7 @@ class MailController extends Controller
 
         Audit::log('mail.protection.rule', 'Added a '.$data['kind'].' rule for '.$value.' on '.$website->domain);
 
-        return redirect()->route($this->indexRoute($request))->with('status', 'The rule is saved.');
+        return redirect()->route($this->backRoute($request))->with('status', 'The rule is saved.');
     }
 
     public function ruleDestroy(Request $request, MailFilterRule $rule, MailProtectionService $protection): RedirectResponse
@@ -405,7 +405,7 @@ class MailController extends Controller
 
         Audit::log('mail.protection.rule.delete', 'Removed a rule for '.$value);
 
-        return redirect()->route($this->indexRoute($request))->with('status', 'The rule is removed.');
+        return redirect()->route($this->backRoute($request))->with('status', 'The rule is removed.');
     }
 
     /**
@@ -443,7 +443,7 @@ class MailController extends Controller
 
         Audit::log('mail.autoresponder', ($enabled ? 'Enabled' : 'Disabled').' the autoresponder of '.$mailbox->email);
 
-        return redirect()->route($this->indexRoute($request))
+        return redirect()->route($this->backRoute($request))
             ->with('status', $enabled
                 ? 'The autoresponder of '.$mailbox->email.' is on.'
                 : 'The autoresponder of '.$mailbox->email.' is off.');
@@ -452,6 +452,19 @@ class MailController extends Controller
     private function indexRoute(Request $request): string
     {
         return $request->routeIs('admin.mail.*') ? 'admin.mail.index' : 'mail.index';
+    }
+
+    /**
+     * Each form names its own page, so the visitor stays on that page after
+     * a save. Without a page name the E-mail accounts page is used.
+     */
+    private function backRoute(Request $request): string
+    {
+        $prefix = $request->routeIs('admin.mail.*') ? 'admin.mail' : 'mail';
+        $pages = ['forwarders', 'default-address', 'spam-filters', 'autoresponders'];
+        $page = (string) $request->input('return', '');
+
+        return $prefix.'.'.(in_array($page, $pages, true) ? $page : 'index');
     }
 
     /**

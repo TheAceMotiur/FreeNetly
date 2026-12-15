@@ -169,6 +169,26 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   reads the token with its `freenetly_autologin` plugin and the key in
   `/etc/freenetly/webmail-sso.key`. A mailbox made before this update needs a
   new password once before the button can sign it in.
+- **E-mail tool pages**: the E-mail section has the pages of cPanel: Email
+  Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Mailing
+  Lists, Track Delivery, Global Email Filters, Email Filters, Email
+  Deliverability, Address Importer, Spam Filters, Encryption, BoxTrapper,
+  Calendars and Contacts Configuration, Calendars and Contacts Sharing,
+  Calendars and Contacts Management, and Email Disk Usage. Each page has its own
+  address in the user panel and in WHM, and the dashboard and WHM home link to
+  all of them.
+- **Mail routing and lists**: a domain can be a local or a remote mail exchanger.
+  A mailing list sends one address to every member. The helper writes the
+  Postfix lookups for both, and the panel update refreshes them.
+- **Mail filters**: a global filter runs for every mailbox of an account, and a
+  mailbox filter runs for one mailbox. The panel writes a Dovecot Sieve script
+  for each mailbox. The helper turns on Sieve delivery when the `dovecot-sieve`
+  package is present, and keeps the old delivery when it is not.
+- **BoxTrapper**: mail from a sender that is not on the allowed list goes to the
+  `BoxTrapper` folder of the mailbox. The owner adds good senders on the page.
+- **Calendars and contacts**: an admin installs the Radicale service once. Each
+  mailbox gets a calendar password, and a mailbox can share its calendar or its
+  contacts with another mailbox. The panel writes the Radicale rights file.
 - **Malware scan and web attack filter**: each site has a scan button that
   checks the files with ClamAV and common PHP web-shell patterns. The result
   and the files to check show on the Websites page. The web attack filter adds

@@ -44,7 +44,10 @@ a{color:var(--accent);text-decoration:none}
 .tool-section[open] .chevron{transform:rotate(180deg)}
 .tool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 18px;padding:8px 8px 12px}
 .tool-tile{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:8px;color:var(--ink);font-size:14px}
-.tool-tile:hover{background:#f4f6ff;color:var(--accent-dark)}
+.tool-tile:hover,.tool-tile.active{background:#f4f6ff;color:var(--accent-dark)}
+.tool-tile.active{font-weight:650}
+.mail-page-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.mail-log{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin:0;max-height:520px;overflow:auto}
 .tile-icon{width:30px;height:30px;border-radius:50%;background:#eef1fb;color:var(--accent);display:grid;place-items:center;flex:none}
 .tile-icon .icon{width:17px;height:17px}
 [hidden]{display:none!important}

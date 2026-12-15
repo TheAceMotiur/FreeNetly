@@ -13,6 +13,7 @@ use App\Http\Controllers\CronJobController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DnsZoneController;
+use App\Http\Controllers\EmailToolsController;
 use App\Http\Controllers\FileManagerController;
 use App\Http\Controllers\FirewallController;
 use App\Http\Controllers\FtpController;
@@ -41,6 +42,43 @@ use App\Http\Controllers\WebsiteController;
 use App\Http\Controllers\WordPressController;
 use Illuminate\Support\Facades\Route;
 
+/**
+ * The E-mail tool pages. Each page has its own address in the user panel and
+ * in the admin panel.
+ */
+$emailToolRoutes = function (string $prefix, string $uri): void {
+    Route::get($uri.'/routing', [EmailToolsController::class, 'routing'])->name($prefix.'.routing');
+    Route::post($uri.'/routing/{website}', [EmailToolsController::class, 'saveRouting'])->name($prefix.'.routing.save');
+    Route::get($uri.'/forwarders', [EmailToolsController::class, 'forwarders'])->name($prefix.'.forwarders');
+    Route::get($uri.'/autoresponders', [EmailToolsController::class, 'autoresponders'])->name($prefix.'.autoresponders');
+    Route::get($uri.'/default-address', [EmailToolsController::class, 'defaultAddress'])->name($prefix.'.default-address');
+    Route::get($uri.'/mailing-lists', [EmailToolsController::class, 'lists'])->name($prefix.'.lists');
+    Route::post($uri.'/mailing-lists', [EmailToolsController::class, 'listStore'])->name($prefix.'.lists.store');
+    Route::delete($uri.'/mailing-lists/{list}', [EmailToolsController::class, 'listDestroy'])->name($prefix.'.lists.destroy');
+    Route::post($uri.'/mailing-lists/{list}/members', [EmailToolsController::class, 'listMemberStore'])->name($prefix.'.lists.members.store');
+    Route::delete($uri.'/mailing-lists/members/{member}', [EmailToolsController::class, 'listMemberDestroy'])->name($prefix.'.lists.members.destroy');
+    Route::get($uri.'/track-delivery', [EmailToolsController::class, 'trackDelivery'])->name($prefix.'.track-delivery');
+    Route::get($uri.'/global-filters', [EmailToolsController::class, 'globalFilters'])->name($prefix.'.global-filters');
+    Route::get($uri.'/email-filters', [EmailToolsController::class, 'emailFilters'])->name($prefix.'.email-filters');
+    Route::post($uri.'/filters', [EmailToolsController::class, 'filtersStore'])->name($prefix.'.filters.store');
+    Route::delete($uri.'/filters/{filter}', [EmailToolsController::class, 'filtersDestroy'])->name($prefix.'.filters.destroy');
+    Route::get($uri.'/deliverability', [EmailToolsController::class, 'deliverability'])->name($prefix.'.deliverability');
+    Route::get($uri.'/address-importer', [EmailToolsController::class, 'addressImporter'])->name($prefix.'.address-importer');
+    Route::post($uri.'/address-importer', [EmailToolsController::class, 'addressImporterRun'])->name($prefix.'.address-importer.import');
+    Route::get($uri.'/spam-filters', [EmailToolsController::class, 'spamFilters'])->name($prefix.'.spam-filters');
+    Route::get($uri.'/encryption', [EmailToolsController::class, 'encryption'])->name($prefix.'.encryption');
+    Route::get($uri.'/boxtrapper', [EmailToolsController::class, 'boxtrapper'])->name($prefix.'.boxtrapper');
+    Route::post($uri.'/boxtrapper/{mailbox}', [EmailToolsController::class, 'boxtrapperSave'])->name($prefix.'.boxtrapper.save');
+    Route::get($uri.'/calendars-config', [EmailToolsController::class, 'calendarsConfig'])->name($prefix.'.calendars-config');
+    Route::post($uri.'/calendars-config/install', [EmailToolsController::class, 'calendarsInstall'])->name($prefix.'.calendars-config.install');
+    Route::post($uri.'/calendars-config/password/{mailbox}', [EmailToolsController::class, 'calendarsPassword'])->name($prefix.'.calendars-config.password');
+    Route::get($uri.'/calendars-sharing', [EmailToolsController::class, 'calendarsSharing'])->name($prefix.'.calendars-sharing');
+    Route::post($uri.'/calendars-sharing', [EmailToolsController::class, 'calendarsShareStore'])->name($prefix.'.calendars-sharing.store');
+    Route::delete($uri.'/calendars-sharing/{share}', [EmailToolsController::class, 'calendarsShareDestroy'])->name($prefix.'.calendars-sharing.destroy');
+    Route::get($uri.'/calendars-management', [EmailToolsController::class, 'calendarsManagement'])->name($prefix.'.calendars-management');
+    Route::get($uri.'/email-disk-usage', [EmailToolsController::class, 'diskUsage'])->name($prefix.'.email-disk-usage');
+};
+
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1')->name('login.store');
@@ -60,7 +98,7 @@ Route::post('/two-factor', [TwoFactorChallengeController::class, 'store'])
     ->middleware('throttle:6,1')
     ->name('two-factor.store');
 
-Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->group(function () {
+Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->group(function () use ($emailToolRoutes) {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     Route::get('/password', [PasswordChangeController::class, 'show'])->name('password.change');
@@ -74,7 +112,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
     Route::get('/phpmyadmin-signon', [PhpMyAdminController::class, 'signon'])->name('phpmyadmin.signon');
 
     // User panel, port 2083.
-    Route::middleware('user.port')->group(function () {
+    Route::middleware('user.port')->group(function () use ($emailToolRoutes) {
         Route::get('/websites', [WebsiteController::class, 'index'])->name('websites.index');
         Route::post('/websites', [WebsiteController::class, 'store'])->name('websites.store');
         Route::post('/websites/{website}/toggle', [WebsiteController::class, 'toggle'])->name('websites.toggle');
@@ -135,6 +173,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/websites/{website}/files/rename', [FileManagerController::class, 'rename'])->name('files.rename');
 
         Route::get('/mail', [MailController::class, 'index'])->name('mail.index');
+        $emailToolRoutes('mail', '/mail');
         Route::post('/mail', [MailController::class, 'store'])->name('mail.store');
         Route::delete('/mail/{mailbox}', [MailController::class, 'destroy'])->name('mail.destroy');
         Route::post('/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('mail.toggle');
@@ -195,7 +234,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
     });
 
     // Admin panel, port 2087.
-    Route::middleware(['admin', 'admin.port', 'admin.ip'])->group(function () {
+    Route::middleware(['admin', 'admin.port', 'admin.ip'])->group(function () use ($emailToolRoutes) {
         Route::get('/admin', [AdminController::class, 'index'])->name('admin.index');
         Route::get('/logs', [AdminLogsController::class, 'index'])->name('admin.logs');
 
@@ -268,6 +307,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::delete('/admin/cron/{job}', [CronJobController::class, 'destroy'])->name('admin.cron.destroy');
 
         Route::get('/admin/mail', [MailController::class, 'index'])->name('admin.mail.index');
+        $emailToolRoutes('admin.mail', '/admin/mail');
         Route::post('/admin/mail', [MailController::class, 'store'])->name('admin.mail.store');
         Route::delete('/admin/mail/{mailbox}', [MailController::class, 'destroy'])->name('admin.mail.destroy');
         Route::post('/admin/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('admin.mail.toggle');

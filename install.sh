@@ -354,7 +354,7 @@ apt-get install -y -q \
 
 # Mail protection and off-site copy tools. The panel still works when one of
 # these is missing; the page shows a clear message.
-for extra in spamassassin clamav-daemon amavisd-new rclone; do
+for extra in spamassassin clamav-daemon amavisd-new rclone dovecot-sieve dovecot-lmtpd; do
     if ! dpkg -s "$extra" >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$extra" >/dev/null 2>&1 \
             || info "$extra is not installed. The panel shows a message when it is needed."
@@ -825,6 +825,9 @@ EOF
         systemctl enable postfix dovecot >/dev/null 2>&1 || true
         systemctl restart postfix >/dev/null 2>&1 || true
         systemctl restart dovecot >/dev/null 2>&1 || true
+        # The helper adds the mail list and routing lookups and the Sieve
+        # filter settings to the Postfix and Dovecot files.
+        "$HELPER" mail:refresh >/dev/null 2>&1 || true
         info "Postfix and Dovecot run. Mailboxes live in /var/mail/vhosts."
     else
         info "The mail configuration is not valid. Check: postfix check and doveconf -n"
