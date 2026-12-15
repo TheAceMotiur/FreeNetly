@@ -55,6 +55,8 @@ echo "Helper: $HELPER"
 
 echo "Unknown and missing arguments"
 refused "unknown action" no:such:action
+refused "bad server username" auth:verify "bad name"
+refused "shell in server username" auth:verify "root;id"
 refused "missing domain" site:create
 refused "bad domain" site:create "not a domain" 8.3
 refused "bad PHP version" site:create example.com "8.3; rm -rf /"

@@ -64,7 +64,7 @@
             <thead>
             <tr>
                 <th>Name</th>
-                <th>Email</th>
+                <th>Login</th>
                 <th>Role</th>
                 <th>2FA</th>
                 <th></th>
@@ -74,8 +74,12 @@
             @forelse ($users as $user)
                 <tr>
                     <td data-label="Name">{{ $user->name }}</td>
-                    <td class="muted" data-label="Email">
-                        {{ $user->email }}
+                    <td class="muted" data-label="Login">
+                        @if ($user->isSystemUser())
+                            Server user: {{ $user->system_username }}
+                        @else
+                            {{ $user->email }}
+                        @endif
                         <div style="font-size:12px">
                             Last in: {{ $user->last_login_at?->format('Y-m-d H:i') ?? 'never' }}
                             @if ($user->last_login_ip)
@@ -93,35 +97,39 @@
                     </td>
                     <td class="user-actions">
                         <div class="row-actions">
-                            <details class="more">
-                                <summary class="btn ghost small">Edit</summary>
-                                <div class="more-box">
-                                    <form method="POST" action="{{ route('users.update', $user) }}">
-                                        @csrf
-                                        <label>
-                                            Name
-                                            <input type="text" name="name" value="{{ $user->name }}" required maxlength="100">
-                                        </label>
-                                        <label>
-                                            Email
-                                            <input type="email" name="email" value="{{ $user->email }}" required>
-                                        </label>
-                                        <label>
-                                            Role
-                                            <select name="role">
-                                                <option value="operator" @selected($user->role === 'operator')>Operator</option>
-                                                <option value="admin" @selected($user->role === 'admin')>Admin</option>
-                                            </select>
-                                        </label>
-                                        <label>
-                                            New password (leave empty to keep it)
-                                            <input type="password" name="password" minlength="12" autocomplete="new-password"
-                                                   placeholder="12 characters or more">
-                                        </label>
-                                        <button type="submit" class="btn small">Save user</button>
-                                    </form>
-                                </div>
-                            </details>
+                            @unless ($user->isSystemUser())
+                                <details class="more">
+                                    <summary class="btn ghost small">Edit</summary>
+                                    <div class="more-box">
+                                        <form method="POST" action="{{ route('users.update', $user) }}">
+                                            @csrf
+                                            <label>
+                                                Name
+                                                <input type="text" name="name" value="{{ $user->name }}" required maxlength="100">
+                                            </label>
+                                            <label>
+                                                Email
+                                                <input type="email" name="email" value="{{ $user->email }}" required>
+                                            </label>
+                                            <label>
+                                                Role
+                                                <select name="role">
+                                                    <option value="operator" @selected($user->role === 'operator')>Operator</option>
+                                                    <option value="admin" @selected($user->role === 'admin')>Admin</option>
+                                                </select>
+                                            </label>
+                                            <label>
+                                                New password (leave empty to keep it)
+                                                <input type="password" name="password" minlength="12" autocomplete="new-password"
+                                                       placeholder="12 characters or more">
+                                            </label>
+                                            <button type="submit" class="btn small">Save user</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            @else
+                                <span class="muted" style="font-size:12px">Server login</span>
+                            @endunless
 
                             @if ($user->hasTwoFactor())
                                 <form method="POST" action="{{ route('users.two-factor.reset', $user) }}" class="inline"
@@ -132,12 +140,14 @@
                             @endif
 
                             @if (! auth()->user()->is($user))
-                                <form method="POST" action="{{ route('users.destroy', $user) }}" class="inline"
-                                      onsubmit="return confirm('Delete user {{ $user->email }}?');">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn danger small">Delete</button>
-                                </form>
+                                @unless ($user->isSystemUser())
+                                    <form method="POST" action="{{ route('users.destroy', $user) }}" class="inline"
+                                          onsubmit="return confirm('Delete user {{ $user->email }}?');">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="btn danger small">Delete</button>
+                                    </form>
+                                @endunless
                             @else
                                 <span class="muted" style="font-size:12px">This is you</span>
                             @endif

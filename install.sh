@@ -13,9 +13,7 @@
 # Options (or environment variables):
 #   --port=2083                 HTTPS port for the user panel
 #   --admin-port=2087           HTTPS port for the admin panel
-#   --email=admin@example.com   Admin login
-#   --password=secret           Admin password (generated when empty)
-#   --name="Administrator"      Admin display name
+#   --email=you@example.com     Contact email for alerts and Let's Encrypt
 #   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
 #   --ref=main                  Branch of that page
 #   --ip=203.0.113.10           Address for the panel URL and its certificate
@@ -39,13 +37,9 @@ PANEL_PORT="${PANEL_PORT:-2083}"
 PANEL_ADMIN_PORT="${PANEL_ADMIN_PORT:-2087}"
 PANEL_HTTP_PORT="${PANEL_HTTP_PORT:-2082}"
 PANEL_ADMIN_HTTP_PORT="${PANEL_ADMIN_HTTP_PORT:-2086}"
-ADMIN_EMAIL_WAS_SET=0
-[ -z "${ADMIN_EMAIL:-}" ] || ADMIN_EMAIL_WAS_SET=1
-ADMIN_NAME_WAS_SET=0
-[ -z "${ADMIN_NAME:-}" ] || ADMIN_NAME_WAS_SET=1
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@freenetly.local}"
-ADMIN_NAME="${ADMIN_NAME:-Administrator}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
+CONTACT_EMAIL_WAS_SET=0
+{ [ -z "${PANEL_CONTACT_EMAIL:-}" ] && [ -z "${ADMIN_EMAIL:-}" ]; } || CONTACT_EMAIL_WAS_SET=1
+CONTACT_EMAIL="${PANEL_CONTACT_EMAIL:-${ADMIN_EMAIL:-admin@freenetly.local}}"
 GITHUB_REPO_WAS_SET=0
 [ -z "${PANEL_GITHUB_REPO:-}" ] || GITHUB_REPO_WAS_SET=1
 GITHUB_REF_WAS_SET=0
@@ -102,18 +96,16 @@ for argument in "$@"; do
         --admin-port=*) PANEL_ADMIN_PORT="${argument#*=}"; ADMIN_PORT_WAS_SET=1 ;;
         --http-port=*) PANEL_HTTP_PORT="${argument#*=}"; HTTP_PORT_WAS_SET=1 ;;
         --admin-http-port=*) PANEL_ADMIN_HTTP_PORT="${argument#*=}"; ADMIN_HTTP_PORT_WAS_SET=1 ;;
-        --email=*) ADMIN_EMAIL="${argument#*=}"; ADMIN_EMAIL_WAS_SET=1 ;;
-        --password=*) ADMIN_PASSWORD="${argument#*=}" ;;
-        --name=*) ADMIN_NAME="${argument#*=}"; ADMIN_NAME_WAS_SET=1 ;;
+        --email=*) CONTACT_EMAIL="${argument#*=}"; CONTACT_EMAIL_WAS_SET=1 ;;
         --github=*) GITHUB_REPO="${argument#*=}"; GITHUB_REPO_WAS_SET=1 ;;
         --ref=*) GITHUB_REF="${argument#*=}"; GITHUB_REF_WAS_SET=1 ;;
         --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
             if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
-                sed -n '2,27p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+                sed -n '2,25p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
             else
-                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --password= --name= --github= --ref= --ip= --check\n'
+                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --github= --ref= --ip= --check\n'
             fi
             exit 0
             ;;
@@ -151,6 +143,12 @@ if [ -n "$SERVER_IP_OPTION" ]; then
 fi
 
 [ "$(id -u)" -eq 0 ] || die "Run this script as root: sudo ./install.sh"
+
+# The server user that runs the installer is the default panel admin login.
+INSTALL_USER="${SUDO_USER:-$(id -un)}"
+if ! id -u "$INSTALL_USER" >/dev/null 2>&1; then
+    INSTALL_USER="$(id -un)"
+fi
 
 [ -f /etc/os-release ] || die "This installer needs Debian or Ubuntu."
 # shellcheck disable=SC1091
@@ -285,26 +283,17 @@ if [ -z "$PANEL_DB_PASS" ] && [ -f "$PANEL_DIR/.env" ]; then
 fi
 [ -n "$PANEL_DB_PASS" ] || PANEL_DB_PASS="$(random_string 28)"
 
-# Keep the app key and the admin password on an update, so sessions and logins survive.
+# Keep the app key on an update, so sessions keep working.
 APP_KEY_PREV=""
 if [ -f "$PANEL_DIR/.env" ]; then
     APP_KEY_PREV="$(sed -n 's/^APP_KEY=//p' "$PANEL_DIR/.env" | head -1)"
 fi
 
-# On an update, keep the admin email and name unless the user gave new ones.
-if [ "$ADMIN_EMAIL_WAS_SET" = "0" ] && [ -f "$CREDENTIALS_FILE" ]; then
-    ADMIN_EMAIL_SAVED="$(sed -n 's/^Admin email:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
-    [ -z "$ADMIN_EMAIL_SAVED" ] || ADMIN_EMAIL="$ADMIN_EMAIL_SAVED"
+# On an update, keep the contact email unless the user gave a new one.
+if [ "$CONTACT_EMAIL_WAS_SET" = "0" ] && [ -f "$CREDENTIALS_FILE" ]; then
+    CONTACT_EMAIL_SAVED="$(sed -n -e 's/^Contact email:[[:space:]]*//p' -e 's/^Admin email:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
+    [ -z "$CONTACT_EMAIL_SAVED" ] || CONTACT_EMAIL="$CONTACT_EMAIL_SAVED"
 fi
-if [ "$ADMIN_NAME_WAS_SET" = "0" ] && [ -f "$CREDENTIALS_FILE" ]; then
-    ADMIN_NAME_SAVED="$(sed -n 's/^Admin name:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
-    [ -z "$ADMIN_NAME_SAVED" ] || ADMIN_NAME="$ADMIN_NAME_SAVED"
-fi
-
-if [ -z "$ADMIN_PASSWORD" ] && [ -f "$CREDENTIALS_FILE" ]; then
-    ADMIN_PASSWORD="$(sed -n 's/^Admin password:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
-fi
-[ -n "$ADMIN_PASSWORD" ] || ADMIN_PASSWORD="$(random_string 20)"
 
 log "Step 1 of 8: install system packages"
 wait_for_apt
@@ -339,7 +328,6 @@ apt-get install -y -q \
     php-gd \
     php-intl \
     php-bcmath \
-    php-sqlite3 \
     php-soap \
     php-fpm \
     libapache2-mod-fcgid \
@@ -433,7 +421,7 @@ rsync -a --delete \
     --exclude 'vendor' \
     --exclude '.env' \
     --exclude '.env.*' \
-    --exclude 'database/database.sqlite' \
+    --exclude 'database.sqlite' \
     --exclude 'storage/logs/*' \
     --exclude 'storage/framework/cache/data/*' \
     --exclude 'storage/framework/sessions/*' \
@@ -478,9 +466,9 @@ if [ "$GITHUB_REPO_WAS_SET" = "1" ]; then GITHUB_REPO_PREV="$GITHUB_REPO"; fi
 if [ "$GITHUB_REF_WAS_SET" = "1" ]; then GITHUB_REF_PREV="$GITHUB_REF"; fi
 [ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
 [ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
-[ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$ADMIN_EMAIL"
+[ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$CONTACT_EMAIL"
 [ -n "$ALERTS_PREV" ] || ALERTS_PREV=true
-[ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$ADMIN_EMAIL"
+[ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$CONTACT_EMAIL"
 [ -n "$SESSION_MINUTES_PREV" ] || SESSION_MINUTES_PREV=30
 
 # Use the PHP that this server has. Keep an older choice only when its FPM
@@ -538,6 +526,7 @@ PANEL_GITHUB_REF=$GITHUB_REF_PREV
 PANEL_ALERTS=$ALERTS_PREV
 PANEL_ALERT_EMAIL=$ALERT_EMAIL_PREV
 PANEL_ADMIN_IPS=$ADMIN_IPS_PREV
+PANEL_ADMIN_USER=$INSTALL_USER
 PANEL_OFFSITE_CMD="$OFFSITE_CMD_PREV"
 PANEL_WEBHOOK_URL="$WEBHOOK_PREV"
 PANEL_SESSION_MINUTES=$SESSION_MINUTES_PREV
@@ -576,10 +565,7 @@ if [ -z "$APP_KEY_PREV" ]; then
     runuser -u www-data -- php "$PANEL_DIR/artisan" key:generate --force >/dev/null
 fi
 runuser -u www-data -- php "$PANEL_DIR/artisan" migrate --force --no-interaction
-runuser -u www-data -- php "$PANEL_DIR/artisan" panel:admin \
-    --name="$ADMIN_NAME" \
-    --email="$ADMIN_EMAIL" \
-    --password="$ADMIN_PASSWORD"
+info "Panel login: server user $INSTALL_USER (or root) with the server password. No panel password is generated."
 
 log "Step 7 of 8: install the privileged helper"
 install -d -m 0755 /usr/local/share/freenetly
@@ -587,7 +573,12 @@ install -m 0644 "$SOURCE_DIR/deploy/vhost.stub" "$VHOST_TEMPLATE"
 install -m 0644 "$SOURCE_DIR/deploy/vhost-ssl.stub" /usr/local/share/freenetly/vhost-ssl.stub
 install -m 0755 "$SOURCE_DIR/deploy/server-smoke-test.sh" /usr/local/share/freenetly/server-smoke-test.sh
 install -m 0644 "$SOURCE_DIR/deploy/packages.conf" /usr/local/share/freenetly/packages.conf
+install -d -m 0755 /usr/local/share/freenetly/pages
+install -m 0644 "$SOURCE_DIR/deploy/pages/welcome.html" /usr/local/share/freenetly/pages/welcome.html
+install -m 0644 "$SOURCE_DIR/deploy/pages/suspended.html" /usr/local/share/freenetly/pages/suspended.html
+install -m 0644 "$SOURCE_DIR/deploy/pages/error.html" /usr/local/share/freenetly/pages/error.html
 install -m 0750 -o root -g root "$SOURCE_DIR/deploy/freenetly-helper" "$HELPER"
+"$HELPER" pages:refresh >/dev/null
 
 cat > /etc/sudoers.d/freenetly-panel <<EOF
 www-data ALL=(root) NOPASSWD: $HELPER
@@ -910,18 +901,6 @@ if [ ! -f /etc/ssl/freenetly/panel.crt ] || [ ! -f /etc/ssl/freenetly/panel.key 
     chmod 0600 /etc/ssl/freenetly/panel.key
 fi
 
-# The page a visitor sees while an account is suspended.
-install -d -o www-data -g www-data -m 0755 /var/www/freenetly-suspended
-cat > /var/www/freenetly-suspended/index.html <<'EOF'
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Account suspended</title></head>
-<body style="font-family:system-ui,sans-serif;max-width:34rem;margin:18vh auto;padding:0 1.5rem;color:#1f2937">
-<h1 style="font-size:1.5rem">This account is suspended</h1>
-<p>The owner of this website must contact the server administrator.</p>
-</body></html>
-EOF
-chown -R www-data:www-data /var/www/freenetly-suspended
-
 cat > /etc/apache2/sites-available/freenetly-panel.conf <<EOF
 <VirtualHost *:$PANEL_HTTP_PORT>
     ServerName $SERVER_IP
@@ -1240,9 +1219,8 @@ FreeNetly control panel
 User panel:       https://$SERVER_IP:$PANEL_PORT
 Admin panel:      https://$SERVER_IP:$PANEL_ADMIN_PORT
 phpMyAdmin:       https://$SERVER_IP:$PANEL_PORT/phpmyadmin
-Admin email:      $ADMIN_EMAIL
-Admin name:       $ADMIN_NAME
-Admin password:   $ADMIN_PASSWORD
+Panel login:      server username ($INSTALL_USER or root) and server password
+Contact email:    $CONTACT_EMAIL
 
 Panel database:   $PANEL_DB
 Panel DB user:    $PANEL_DB_USER
@@ -1258,8 +1236,8 @@ cat <<EOF
   User panel:  https://$SERVER_IP:$PANEL_PORT
   Admin panel: https://$SERVER_IP:$PANEL_ADMIN_PORT
   phpMyAdmin:  https://$SERVER_IP:$PANEL_PORT/phpmyadmin
-  Email:       $ADMIN_EMAIL
-  Password:    $ADMIN_PASSWORD
+  Login:       $INSTALL_USER (or root)
+  Password:    your server password
 
   The panel uses a self-signed certificate, so the browser shows a warning.
   Replace /etc/ssl/freenetly/panel.crt and panel.key, or run certbot, for a

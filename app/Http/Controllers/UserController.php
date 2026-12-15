@@ -27,7 +27,8 @@ class UserController extends Controller
             ->whereNull('package_id')
             ->when($search !== '', fn ($query) => $query->where(fn ($inner) => $inner
                 ->where('name', 'like', '%'.$search.'%')
-                ->orWhere('email', 'like', '%'.$search.'%')));
+                ->orWhere('email', 'like', '%'.$search.'%')
+                ->orWhere('system_username', 'like', '%'.$search.'%')));
 
         if (in_array($role, ['admin', 'operator'], true)) {
             $users->where('role', $role);
@@ -64,6 +65,10 @@ class UserController extends Controller
     public function update(Request $request, User $user): RedirectResponse
     {
         $this->panelUser($user);
+
+        if ($user->isSystemUser()) {
+            return back()->with('error', 'This login uses a server user. Manage the account on the server.');
+        }
 
         $request->merge([
             'name' => trim((string) $request->input('name')),
@@ -135,6 +140,10 @@ class UserController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse
     {
         $this->panelUser($user);
+
+        if ($user->isSystemUser()) {
+            return back()->with('error', 'This login uses a server user. Manage the account on the server.');
+        }
 
         if ($request->user()->is($user)) {
             return back()->with('error', 'You cannot delete your own account.');

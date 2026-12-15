@@ -16,6 +16,10 @@
             <div class="flash ok">{{ session('status') }}</div>
         @endif
 
+        @if (session('error'))
+            <div class="flash err">{{ session('error') }}</div>
+        @endif
+
         @if ($errors->any())
             <div class="flash err">
                 @foreach ($errors->all() as $error)
@@ -27,8 +31,10 @@
         <form method="POST" action="{{ route('login.store') }}">
             @csrf
             <label>
-                Email
-                <input type="email" name="email" value="{{ old('email') }}" required autofocus autocomplete="username">
+                Server username or email
+                <input type="text" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"
+                       autocapitalize="none" autocorrect="off" spellcheck="false"
+                       placeholder="{{ config('panel.admin_user') }}">
             </label>
             <label>
                 Password
@@ -40,7 +46,12 @@
             <button type="submit" class="btn">Log in</button>
         </form>
 
-        <p style="font-size:13px;margin:14px 0 0"><a href="{{ route('password.request') }}">Forgot the password?</a></p>
+        <p class="muted" style="font-size:13px;margin:14px 0 0">
+            Use your server login (for example {{ config('panel.admin_user') }} or another sudo user) and the
+            server password. Hosting accounts use their email and panel password.
+        </p>
+
+        <p style="font-size:13px;margin:10px 0 0"><a href="{{ route('password.request') }}">Forgot a hosting account password?</a></p>
     </div>
 </div>
 </body>

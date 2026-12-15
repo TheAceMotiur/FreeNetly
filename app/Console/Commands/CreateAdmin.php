@@ -4,25 +4,30 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use Illuminate\Console\Command;
-use Illuminate\Support\Str;
 
 class CreateAdmin extends Command
 {
     protected $signature = 'panel:admin
         {--name= : Display name of the admin user}
         {--email= : Email used to log in}
-        {--password= : Password. One is generated when empty}';
+        {--password= : Password. Required. This command does not generate one}';
 
-    protected $description = 'Create or update the panel admin user';
+    protected $description = 'Create or update a panel admin user with a password that you type';
 
     public function handle(): int
     {
         $email = strtolower(trim((string) ($this->option('email') ?: $this->ask('Admin email'))));
         $name = (string) ($this->option('name') ?: 'Administrator');
-        $password = (string) ($this->option('password') ?: Str::password(20, symbols: false));
+        $password = (string) ($this->option('password') ?: '');
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             $this->error('The email address is not valid.');
+
+            return self::FAILURE;
+        }
+
+        if ($password === '') {
+            $this->error('Give a password with --password. This command does not generate one.');
 
             return self::FAILURE;
         }
@@ -39,8 +44,6 @@ class CreateAdmin extends Command
         );
 
         $this->info('Admin user is ready.');
-        $this->line('  Email:    '.$user->email);
-        $this->line('  Password: '.$password);
 
         return self::SUCCESS;
     }

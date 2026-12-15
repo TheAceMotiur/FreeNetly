@@ -118,7 +118,7 @@
         <div class="sidebar-foot">
             <div class="avatar">{{ strtoupper(substr((string) auth()->user()->name, 0, 1)) }}</div>
             <div>
-                <div class="foot-mail">{{ auth()->user()->email }}</div>
+                <div class="foot-mail">{{ auth()->user()->loginName() }}</div>
                 <div class="foot-role">{{ ucfirst(auth()->user()->role) }}</div>
             </div>
         </div>

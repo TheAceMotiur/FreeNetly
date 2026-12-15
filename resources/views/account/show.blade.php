@@ -17,7 +17,7 @@
                 </tr>
                 <tr>
                     <td>Login</td>
-                    <td>{{ $user->email }}</td>
+                    <td>{{ $user->loginName() }}</td>
                     <td>Disk space</td>
                     <td>{{ number_format($package->disk_mb / 1024, 2) }} GB</td>
                 </tr>
@@ -36,42 +36,53 @@
         @endif
     </div>
 
-    <div class="panel">
-        <h2>Your details</h2>
-        <p class="muted" style="font-size:13px;margin:0 0 12px">
-            The password proves that you own this login.
-        </p>
-        <form method="POST" action="{{ route('account.update') }}">
-            @csrf
-            <div class="field">
-                <label>
-                    Name
-                    <input type="text" name="name" value="{{ old('name', $user->name) }}" required maxlength="100">
-                </label>
-                <label>
-                    Email
-                    <input type="email" name="email" value="{{ old('email', $user->email) }}" required>
-                </label>
-                <label>
-                    Current password
-                    <input type="password" name="current_password" required autocomplete="current-password">
-                </label>
-                <button type="submit" class="btn">Save details</button>
-            </div>
-        </form>
-    </div>
+    @if ($user->isSystemUser())
+        <div class="panel">
+            <h2>Server login</h2>
+            <p class="muted" style="font-size:13px;margin:0 0 12px">
+                You signed in as server user <strong>{{ $user->system_username }}</strong>. The panel uses the
+                server password. Change it on the server with <code>passwd</code>.
+                Last sign-in: {{ $user->last_login_at?->format('Y-m-d H:i') ?? 'never' }}.
+            </p>
+        </div>
+    @else
+        <div class="panel">
+            <h2>Your details</h2>
+            <p class="muted" style="font-size:13px;margin:0 0 12px">
+                The password proves that you own this login.
+            </p>
+            <form method="POST" action="{{ route('account.update') }}">
+                @csrf
+                <div class="field">
+                    <label>
+                        Name
+                        <input type="text" name="name" value="{{ old('name', $user->name) }}" required maxlength="100">
+                    </label>
+                    <label>
+                        Email
+                        <input type="email" name="email" value="{{ old('email', $user->email) }}" required>
+                    </label>
+                    <label>
+                        Current password
+                        <input type="password" name="current_password" required autocomplete="current-password">
+                    </label>
+                    <button type="submit" class="btn">Save details</button>
+                </div>
+            </form>
+        </div>
 
-    <div class="panel">
-        <h2>Password</h2>
-        <p class="muted" style="font-size:13px;margin:0 0 12px">
-            @if ($user->password_changed_at)
-                Your password was changed on {{ $user->password_changed_at->format('Y-m-d H:i') }}.
-            @else
-                Change the password that you received when the account was made.
-            @endif
-        </p>
-        <a class="btn ghost small" href="{{ route('password.change') }}">Change the password</a>
-    </div>
+        <div class="panel">
+            <h2>Password</h2>
+            <p class="muted" style="font-size:13px;margin:0 0 12px">
+                @if ($user->password_changed_at)
+                    Your password was changed on {{ $user->password_changed_at->format('Y-m-d H:i') }}.
+                @else
+                    Change the password that you received when the account was made.
+                @endif
+            </p>
+            <a class="btn ghost small" href="{{ route('password.change') }}">Change the password</a>
+        </div>
+    @endif
 
     <div class="panel">
         <h2>Activity and API</h2>

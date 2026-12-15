@@ -13,6 +13,23 @@
         SetHandler "proxy:unix:__SOCKET__|fcgi://localhost"
     </FilesMatch>
 
+    # Friendly error pages of the server for this site.
+    Alias /__freenetly-errors /var/www/freenetly-errors
+    <Directory /var/www/freenetly-errors>
+        Options -Indexes
+        Require all granted
+    </Directory>
+    ErrorDocument 400 /__freenetly-errors/400.html
+    ErrorDocument 401 /__freenetly-errors/401.html
+    ErrorDocument 403 /__freenetly-errors/403.html
+    ErrorDocument 404 /__freenetly-errors/404.html
+    ErrorDocument 410 /__freenetly-errors/410.html
+    ErrorDocument 429 /__freenetly-errors/429.html
+    ErrorDocument 500 /__freenetly-errors/500.html
+    ErrorDocument 502 /__freenetly-errors/502.html
+    ErrorDocument 503 /__freenetly-errors/503.html
+    ErrorDocument 504 /__freenetly-errors/504.html
+
     # Redirects, blocked addresses and error pages of this site.
     IncludeOptional /etc/freenetly/site-extra/__DOMAIN__.conf
 

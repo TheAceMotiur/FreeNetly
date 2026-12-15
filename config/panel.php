@@ -15,7 +15,7 @@ return [
 
     'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
 
-    'version' => '1.23.0',
+    'version' => '1.24.0',
 
     /*
     | The GitHub page the panel downloads its updates from. install.sh writes
@@ -52,6 +52,12 @@ return [
     | Addresses that may open the admin panel. Empty allows every address.
     */
     'admin_ips' => env('PANEL_ADMIN_IPS', ''),
+
+    /*
+    | The server user that the installer ran as. It can log in with the
+    | server password. Root and sudo users can log in too.
+    */
+    'admin_user' => env('PANEL_ADMIN_USER', 'root'),
 
     /*
     | Set this to true when a proxy ends HTTPS and the panel still builds

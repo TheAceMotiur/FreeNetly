@@ -10,21 +10,31 @@ use Illuminate\View\View;
 
 class PasswordChangeController extends Controller
 {
-    public function show(): View
+    public function show(Request $request): View|RedirectResponse
     {
+        if ($request->user()?->isSystemUser()) {
+            return redirect()->route('dashboard')
+                ->with('error', 'Your login uses the server password. Change it on the server with passwd.');
+        }
+
         return view('auth.change-password', [
-            'required' => (bool) request()->user()?->must_change_password,
+            'required' => (bool) $request->user()?->must_change_password,
         ]);
     }
 
     public function update(Request $request): RedirectResponse
     {
+        $user = $request->user();
+
+        if ($user->isSystemUser()) {
+            return redirect()->route('dashboard')
+                ->with('error', 'Your login uses the server password. Change it on the server with passwd.');
+        }
+
         $data = $request->validate([
             'current_password' => ['required', 'string', 'current_password'],
             'password' => [...Passwords::rules(), 'confirmed', 'different:current_password'],
         ]);
-
-        $user = $request->user();
 
         $user->forceFill([
             'password' => $data['password'],

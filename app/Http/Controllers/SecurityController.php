@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Services\Audit;
+use App\Services\SystemAuth;
 use App\Services\Totp;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class SecurityController extends Controller
@@ -64,13 +66,25 @@ class SecurityController extends Controller
         return redirect()->route($this->indexRoute($request))->with('status', 'Two factor login is on.');
     }
 
-    public function disable(Request $request): RedirectResponse
+    public function disable(Request $request, SystemAuth $systemAuth): RedirectResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+        $user = $request->user();
 
-        $request->user()->forceFill([
+        if ($user->isSystemUser()) {
+            $request->validate(['password' => ['required', 'string']]);
+
+            if ($systemAuth->verify((string) $user->system_username, (string) $request->input('password')) === null) {
+                throw ValidationException::withMessages([
+                    'password' => 'The server password is not correct.',
+                ]);
+            }
+        } else {
+            $request->validate([
+                'password' => ['required', 'current_password'],
+            ]);
+        }
+
+        $user->forceFill([
             'two_factor_secret' => null,
             'two_factor_confirmed_at' => null,
         ])->save();

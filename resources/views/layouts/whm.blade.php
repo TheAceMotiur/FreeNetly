@@ -24,7 +24,7 @@
     </div>
 
     <div class="whm-user">
-        <span class="whm-mail">{{ auth()->user()->email }}</span>
+        <span class="whm-mail">{{ auth()->user()->loginName() }}</span>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button type="submit" class="whm-logout">Log out</button>

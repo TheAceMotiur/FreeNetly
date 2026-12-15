@@ -6,9 +6,11 @@ use App\Models\User;
 use App\Services\Audit;
 use App\Services\PanelLoginLog;
 use App\Services\PanelPorts;
+use App\Services\SystemAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -19,39 +21,116 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
-    public function login(Request $request, PanelLoginLog $log): RedirectResponse
+    public function login(Request $request, PanelLoginLog $log, SystemAuth $systemAuth): RedirectResponse
     {
-        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        $login = trim((string) $request->input('email'));
+        $isEmail = str_contains($login, '@');
+        $request->merge(['email' => $isEmail ? strtolower($login) : $login]);
 
         $credentials = $request->validate([
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'max:190'],
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
-            $log->failed($request->ip());
+        $remember = $request->boolean('remember');
 
-            throw ValidationException::withMessages([
-                'email' => 'The email or password is not correct.',
-            ]);
+        if ($isEmail) {
+            if (! Auth::attempt([
+                'email' => strtolower($login),
+                'password' => $credentials['password'],
+            ], $remember)) {
+                return $this->failed($request, $log, 'The email or password is not correct.');
+            }
+
+            /** @var User $user */
+            $user = Auth::user();
+
+            if ($user->isSuspended()) {
+                Auth::logout();
+                $request->session()->invalidate();
+
+                return $this->failed($request, $log, 'This account is suspended.');
+            }
+
+            return $this->completeLogin($request, $log, $user, $remember);
         }
 
-        /** @var User $user */
-        $user = Auth::user();
+        $serverUser = $systemAuth->verify($login, $credentials['password']);
+
+        if ($serverUser === null) {
+            return $this->failed($request, $log, 'The server username or password is not correct.');
+        }
+
+        if (! $serverUser['admin']) {
+            return $this->failed($request, $log, 'This server user cannot open the panel. Use root or a sudo user.');
+        }
+
+        $user = $this->systemUser($serverUser);
 
         if ($user->isSuspended()) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $log->failed($request->ip());
+            return $this->failed($request, $log, 'This account is suspended.');
+        }
 
-            throw ValidationException::withMessages([
-                'email' => 'This account is suspended.',
+        return $this->completeLogin($request, $log, $user, $remember);
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::logout();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+
+    /**
+     * @param  array{username: string, name: string, admin: bool}  $serverUser
+     */
+    private function systemUser(array $serverUser): User
+    {
+        $user = User::firstOrNew(['system_username' => $serverUser['username']]);
+
+        if (! $user->exists) {
+            $user->forceFill([
+                'email' => $this->systemEmail($serverUser['username']),
+                'email_verified_at' => now(),
+                'password' => Str::random(64),
             ]);
         }
 
-        if ($user->hasTwoFactor()) {
-            $remember = $request->boolean('remember');
+        $user->forceFill([
+            'name' => $serverUser['name'],
+            'role' => 'admin',
+            'must_change_password' => false,
+        ])->save();
 
+        return $user;
+    }
+
+    private function systemEmail(string $username): string
+    {
+        $local = strtolower($username);
+        $email = $local.'@freenetly.local';
+
+        if (! User::where('email', $email)->exists()) {
+            return $email;
+        }
+
+        for ($number = 2; $number < 100; $number++) {
+            $candidate = $local.$number.'@freenetly.local';
+
+            if (! User::where('email', $candidate)->exists()) {
+                return $candidate;
+            }
+        }
+
+        return $local.'-'.Str::lower(Str::random(8)).'@freenetly.local';
+    }
+
+    private function completeLogin(Request $request, PanelLoginLog $log, User $user, bool $remember): RedirectResponse
+    {
+        if ($user->hasTwoFactor()) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerate();
@@ -60,6 +139,10 @@ class AuthController extends Controller
             $request->session()->put('two_factor_attempts', 0);
 
             return redirect()->route('two-factor.show');
+        }
+
+        if (! Auth::check()) {
+            Auth::login($user, $remember);
         }
 
         $request->session()->regenerate();
@@ -85,13 +168,12 @@ class AuthController extends Controller
         return redirect()->intended(route('dashboard'));
     }
 
-    public function logout(Request $request): RedirectResponse
+    private function failed(Request $request, PanelLoginLog $log, string $message): never
     {
-        Auth::logout();
+        $log->failed($request->ip());
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        return redirect()->route('login');
+        throw ValidationException::withMessages([
+            'email' => $message,
+        ]);
     }
 }

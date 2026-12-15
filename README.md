@@ -23,14 +23,17 @@ The script:
 
 - installs Apache, MariaDB, PHP with PHP-FPM, certbot, phpMyAdmin, vsftpd
   and WP-CLI
-- creates the panel database and the panel admin user
+- creates the panel database in MariaDB
 - installs the panel in `/var/www/freenetly-panel`
 - serves the user panel on HTTPS port 2083 and the admin panel on HTTPS
   port 2087, like cPanel and WHM
 - redirects HTTP ports 2082 and 2086 to them
 - adds a daily backup job at 02:30
 
-It prints the panel URL and the admin login. A copy is saved in
+It prints the panel URLs. The admin login is your server username and server
+password. The installer does not create or print a separate panel password.
+The panel does not use SQLite; its data and login records use MariaDB.
+The URLs and the panel database login are saved in
 `/root/freenetly-panel-credentials.txt`.
 
 Options:
@@ -38,6 +41,9 @@ Options:
 ```sh
 sudo ./install.sh --port=2083 --admin-port=2087 --email=you@example.com
 ```
+
+`--email` sets the contact address for alerts and Let's Encrypt. It is not a
+panel login.
 
 Give the public address of the server with `--ip=` when the server has more
 than one address, for example a private address on a VPS network. The installer
@@ -51,8 +57,8 @@ sudo ./install.sh --ip=203.0.113.10
 The installer warns when the address it picked is private.
 
 Environment variables `PANEL_PORT`, `PANEL_ADMIN_PORT`, `PANEL_HTTP_PORT`,
-`PANEL_ADMIN_HTTP_PORT`, `PANEL_SERVER_IP`, `ADMIN_EMAIL`, `ADMIN_NAME`,
-`ADMIN_PASSWORD` and `PANEL_DB_PASS` work too.
+`PANEL_ADMIN_HTTP_PORT`, `PANEL_SERVER_IP`, `PANEL_CONTACT_EMAIL` and
+`PANEL_DB_PASS` work too. `ADMIN_EMAIL` is still read as the contact address.
 
 The installer writes `PANEL_GITHUB_REPO` and `PANEL_GITHUB_REF` to `.env`. For a
 fork, run it with `--github=owner/repo` and `--ref=main`. The admin panel then
@@ -61,8 +67,14 @@ it. The Panel update page has a button for the newest release and one for the
 branch.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
-nothing. Then run the installer. It keeps the app key, the admin password and
-the panel database password, so existing logins keep working.
+nothing. Then run the installer. It keeps the app key and the panel database
+password, so existing sessions and data keep working.
+
+Log in to the panel with the server user that ran the installer, or with
+`root`, and the server password. The helper checks the password against the
+server account. Root and users in the `sudo`, `admin` or `wheel` group can
+open the admin panel. The panel stores an admin record at the first server
+login. It never creates a random admin password.
 
 Websites made by a version before PHP-FPM are still on the old vhost. Delete
 and create them again in the panel to give them their own user and pool.
@@ -93,7 +105,7 @@ databases, FTP logins and parked domains. Disk use and bandwidth are measured
 from the server. Uploads and file writes stop at the disk limit.
 
 An admin can suspend an account. A suspended account cannot log in, and its
-website shows a "This account is suspended" page. Its FTP logins are locked and
+website shows a "This website is suspended" page. Its FTP logins are locked and
 its cron jobs stop. The admin can resume it, set a new password, change its
 package or remove it.
 
@@ -115,7 +127,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   service state.
 - **Websites**: create a domain with its own Linux user and PHP-FPM pool,
   enable, disable or delete it. Choose the PHP version per site. Files go to
-  `/var/www/<domain>/public_html`.
+  `/var/www/<domain>/public_html`. A new site starts with a welcome page that
+  says the website is ready. The owner can replace it with their own site.
 - **HTTPS**: request a Let's Encrypt certificate for a site with one button.
   certbot renews it, and a deploy hook reloads Apache.
 - **Site tools**: read the access and error log, and see the disk usage.
@@ -230,6 +243,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **PHP settings**: set the memory limit, the time limit, the upload size and
   the process count of each site. The values stay when you change the PHP
   version.
+- **Site error pages**: Apache shows a friendly FreeNetly page for 400, 401,
+  403, 404, 410, 429, 500, 502, 503 and 504 errors of each site. A site rule can
+  replace a code with its own page. The suspended and welcome pages use the
+  same clean layout.
 - **Bandwidth limit**: an hourly check blocks the sites of an account that used
   the whole monthly bandwidth of its package. The count adds the port 80 log and
   the HTTPS log. The site shows a short page and opens again when the new month
@@ -269,8 +286,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Login protection**: a failed panel login goes to
   `/var/log/freenetly-auth.log`, and fail2ban blocks the address after 5
   failures in 10 minutes. A session ends after 30 minutes without a click
-  (`PANEL_SESSION_MINUTES`). A login that an admin made must choose a new
-  password at the first sign-in.
+  (`PANEL_SESSION_MINUTES`). A hosting login that an admin made must choose a
+  new password at the first sign-in.
 - **Background tasks**: WordPress installs and panel updates run in a queue, so
   the page answers at once and a task cannot start twice. The page shows the
   state and refreshes itself.
@@ -285,8 +302,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   sign-in and the address it came from.
 - **Mail password rule**: a mailbox password needs 12 characters or more, with
   letters and numbers, like a panel login.
-- **Own details**: a user changes the own name and e-mail on the Account page.
-  The current password is needed.
+- **Own details**: a hosting user changes the own name and e-mail on the
+  Account page. The current password is needed. A server login uses the
+  server password and changes it on the server with `passwd`.
 - **Catch-all address**: one form on the E-mail page sends every unknown
   address of a domain to one inbox. Postfix reads the alias `@domain`.
 - **Change a site domain**: a site moves to a new name from the Websites page.
@@ -312,9 +330,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   server information, service state, and links to every admin task in groups.
   The user panel and WHM menus use the same groups: websites, e-mail and DNS,
   databases, backups, server, account and reseller.
-- **Password reset**: a "Forgot the password?" link sends a reset link by
-  e-mail. An admin can also make a reset link on the Accounts page and send it
-  by hand, which works before mail is set up.
+- **Password reset**: a "Forgot a hosting account password?" link sends a reset
+  link by e-mail. An admin can also make a reset link on the Accounts page and
+  send it by hand, which works before mail is set up. Server logins use the
+  server password and cannot be reset by e-mail.
 - **Security**: two factor login with an authenticator app. Every new or
   changed login needs 12 characters or more, with letters and numbers. Set
   `PANEL_ADMIN_IPS` to a comma separated list of addresses or networks that
@@ -431,11 +450,15 @@ Clear the config cache after you change `.env`:
 sudo -u www-data php /var/www/freenetly-panel/artisan optimize:clear
 ```
 
-Add or change an admin user:
+Add or change a panel admin with a password that you type (the command does
+not generate one):
 
 ```sh
-sudo -u www-data php /var/www/freenetly-panel/artisan panel:admin --email=you@example.com
+sudo -u www-data php /var/www/freenetly-panel/artisan panel:admin \
+  --email=you@example.com --password='a long password'
 ```
+
+For the admin panel, use a server user such as `root` and the server password.
 
 Make a backup from the command line:
 

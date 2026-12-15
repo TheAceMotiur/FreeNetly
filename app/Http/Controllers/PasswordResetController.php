@@ -26,6 +26,12 @@ class PasswordResetController extends Controller
         $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
         $request->validate(['email' => ['required', 'string', 'email']]);
 
+        if (User::where('email', $request->input('email'))->whereNotNull('system_username')->exists()) {
+            return back()->withInput()->withErrors([
+                'email' => 'This login uses the server password. Change it on the server, not here.',
+            ]);
+        }
+
         $status = Password::sendResetLink($request->only('email'));
 
         return $status === Password::RESET_LINK_SENT
@@ -50,6 +56,12 @@ class PasswordResetController extends Controller
             'email' => ['required', 'string', 'email'],
             'password' => [...Passwords::rules(), 'confirmed'],
         ]);
+
+        if (User::where('email', $data['email'])->whereNotNull('system_username')->exists()) {
+            return back()->withInput()->withErrors([
+                'email' => 'This login uses the server password. Change it on the server, not here.',
+            ]);
+        }
 
         $status = Password::reset($data, function (User $user, string $password): void {
             $user->forceFill([

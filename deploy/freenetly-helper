@@ -17,6 +17,9 @@ CUSTOM_PHP_DIR="/etc/freenetly/php"
 SITE_EXTRA_DIR="/etc/freenetly/site-extra"
 SYSTEMD_DIR="/etc/systemd/system"
 BANDWIDTH_ROOT="/var/www/freenetly-bandwidth"
+SUSPENDED_ROOT="/var/www/freenetly-suspended"
+ERROR_PAGES_ROOT="/var/www/freenetly-errors"
+PAGES_DIR="/usr/local/share/freenetly/pages"
 PANEL_DIR="/var/www/freenetly-panel"
 HELPER="/usr/local/sbin/freenetly-helper"
 VHOST_TEMPLATE="/usr/local/share/freenetly/vhost.stub"
@@ -35,6 +38,45 @@ URL_RE='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%+-]+$'
 fail() {
     echo "$*" >&2
     exit 1
+}
+
+# Write the shared suspended page and the friendly error pages from the
+# installed templates. The panel calls this when it creates or suspends a
+# site, and the installer calls it through pages:refresh.
+refresh_pages() {
+    install -d -o www-data -g www-data -m 0755 "$SUSPENDED_ROOT"
+
+    if [ -f "$PAGES_DIR/suspended.html" ]; then
+        install -m 0644 -o www-data -g www-data "$PAGES_DIR/suspended.html" "$SUSPENDED_ROOT/index.html" \
+            || fail "The suspended page could not be written."
+    fi
+
+    if [ -f "$PAGES_DIR/error.html" ]; then
+        install -d -o www-data -g www-data -m 0755 "$ERROR_PAGES_ROOT"
+
+        while IFS='|' read -r code title text; do
+            [ -n "$code" ] || continue
+            sed -e "s|__CODE__|$code|g" \
+                -e "s|__TITLE__|$title|g" \
+                -e "s|__TEXT__|$text|g" \
+                "$PAGES_DIR/error.html" > "$ERROR_PAGES_ROOT/$code.html.tmp" \
+                || fail "The error page $code could not be written."
+            chown www-data:www-data "$ERROR_PAGES_ROOT/$code.html.tmp"
+            chmod 0644 "$ERROR_PAGES_ROOT/$code.html.tmp"
+            mv "$ERROR_PAGES_ROOT/$code.html.tmp" "$ERROR_PAGES_ROOT/$code.html"
+        done <<'EOF'
+400|Bad request|The server could not understand the request. Check the address and try again.
+401|Sign in needed|This page needs a login. Sign in, then try again.
+403|Access denied|You do not have access to this page.
+404|Page not found|This page does not exist. Check the address, then try again.
+410|Page removed|This page was removed and is no longer available.
+429|Too many requests|Wait a minute, then try again.
+500|Server problem|The server hit a problem. Try again. The site owner can check the error log.
+502|Bad gateway|The server gave a bad answer. Try again in a moment.
+503|Service unavailable|The site is not available now. Try again soon.
+504|Server timeout|The server took too long to answer. Try again.
+EOF
+    fi
 }
 
 # The queue worker runs the panel update and the rollback. A restart from
@@ -855,6 +897,59 @@ action="${1:-}"
 shift || true
 
 case "$action" in
+    auth:verify)
+        # Check a server user and password. The panel sends the password on
+        # stdin, so it is not visible in the process list.
+        username="${1:-}"
+
+        if [[ ! "$username" =~ ^[A-Za-z_][A-Za-z0-9_-]{0,31}$ ]]; then
+            fail "The server username is not valid."
+        fi
+
+        IFS= read -r password || true
+
+        if [ -z "${password:-}" ]; then
+            fail "The server password is empty."
+        fi
+
+        passwd_entry=$(getent passwd "$username" || true)
+
+        if [ -z "$passwd_entry" ]; then
+            fail "The server user does not exist."
+        fi
+
+        IFS=: read -r pw_name pw_pass pw_uid pw_gid pw_gecos pw_dir pw_shell <<< "$passwd_entry"
+        shadow_entry=$(getent shadow "$username" 2>/dev/null || true)
+
+        if [ -z "$shadow_entry" ]; then
+            fail "The server password cannot be read."
+        fi
+
+        hash=$(printf '%s' "$shadow_entry" | cut -d: -f2)
+
+        case "$hash" in
+            ''|'!'*|'*'*)
+                fail "The server user cannot log in with a password."
+                ;;
+        esac
+
+        if ! printf '%s\n%s' "$hash" "$password" | php -r '
+            $hash = rtrim((string) fgets(STDIN), "\r\n");
+            $password = (string) stream_get_contents(STDIN);
+            if ($hash === "" || $password === "") { exit(1); }
+            $computed = crypt($password, $hash);
+            exit(is_string($computed) && hash_equals($hash, $computed) ? 0 : 1);
+        ' >/dev/null 2>&1; then
+            fail "The password is not correct."
+        fi
+
+        groups=$(id -nG "$username" 2>/dev/null | tr ' ' ',' || true)
+        gecos_name=${pw_gecos%%,*}
+        printf 'uid=%s\n' "$pw_uid"
+        printf 'name=%s\n' "${gecos_name:-$username}"
+        printf 'groups=%s\n' "$groups"
+        ;;
+
     site:create)
         domain=$(require_domain "${1:-}")
         version=$(require_version "${2:-}")
@@ -881,10 +976,15 @@ case "$action" in
 
         docroot="$WEB_ROOT/$domain/public_html"
         mkdir -p "$docroot"
+        refresh_pages
 
         if [ ! -f "$docroot/index.html" ]; then
-            printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body><h1>%s</h1><p>The site is ready. Add your files to %s.</p></body></html>\n' \
-                "$domain" "$domain" "$docroot" > "$docroot/index.html"
+            if [ -f "$PAGES_DIR/welcome.html" ]; then
+                sed "s|__DOMAIN__|$domain|g" "$PAGES_DIR/welcome.html" > "$docroot/index.html"
+            else
+                printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Welcome to %s</title></head><body><h1>Welcome to %s</h1><p>Your website is ready. Replace public_html/index.html with your own website.</p></body></html>\n' \
+                    "$domain" "$domain" > "$docroot/index.html"
+            fi
         fi
 
         fix_owner "$domain" "$user"
@@ -987,6 +1087,8 @@ case "$action" in
         if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
             fail "The site $domain does not exist."
         fi
+
+        refresh_pages
 
         cat > "$SITES_AVAILABLE/$domain-suspended.conf" <<EOF
 <VirtualHost *:80>
@@ -2163,7 +2265,7 @@ EOF
             --exclude 'vendor' \
             --exclude '.env' \
             --exclude '.env.*' \
-            --exclude 'database/database.sqlite' \
+            --exclude 'database.sqlite' \
             --exclude 'storage/logs/*' \
             --exclude 'storage/framework/cache/data/*' \
             --exclude 'storage/framework/sessions/*' \
@@ -2179,6 +2281,11 @@ EOF
         install -m 0644 "$source/deploy/vhost.stub" "$VHOST_TEMPLATE" 2>/dev/null || true
         install -m 0644 "$source/deploy/vhost-ssl.stub" /usr/local/share/freenetly/vhost-ssl.stub 2>/dev/null || true
         install -m 0644 "$source/deploy/packages.conf" /usr/local/share/freenetly/packages.conf 2>/dev/null || true
+        install -d -m 0755 /usr/local/share/freenetly/pages
+        install -m 0644 "$source/deploy/pages/welcome.html" /usr/local/share/freenetly/pages/welcome.html 2>/dev/null || true
+        install -m 0644 "$source/deploy/pages/suspended.html" /usr/local/share/freenetly/pages/suspended.html 2>/dev/null || true
+        install -m 0644 "$source/deploy/pages/error.html" /usr/local/share/freenetly/pages/error.html 2>/dev/null || true
+        refresh_pages >/dev/null 2>&1 || true
 
         chown -R www-data:www-data "$PANEL_DIR"
         chmod 640 "$PANEL_DIR/.env" 2>/dev/null || true
@@ -3790,6 +3897,11 @@ EOF
 
         reload_apache
         echo "The web attack filter of $domain is on."
+        ;;
+
+    pages:refresh)
+        refresh_pages
+        echo "The default pages are refreshed."
         ;;
 
     site:scan)

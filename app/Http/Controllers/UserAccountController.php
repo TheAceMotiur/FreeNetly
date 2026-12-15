@@ -33,6 +33,10 @@ class UserAccountController extends Controller
     {
         $user = $request->user();
 
+        if ($user->isSystemUser()) {
+            return back()->with('error', 'This login uses a server user. Change the server account on the server.');
+        }
+
         $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
 
         $data = $request->validate([
