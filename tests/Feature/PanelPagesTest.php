@@ -130,6 +130,15 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
     }
 
+    public function test_a_panel_update_refreshes_the_webmail_sign_on_plugin(): void
+    {
+        $helper = (string) file_get_contents(base_path('deploy/freenetly-helper'));
+
+        $this->assertStringContainsString('webmail:install|webmail:refresh)', $helper);
+        $this->assertStringContainsString('freenetly_autologin', $helper);
+        $this->assertStringContainsString('"$HELPER" webmail:refresh', $helper);
+    }
+
     public function test_admin_panel_links_stay_on_the_admin_port(): void
     {
         $index = (string) tempnam(sys_get_temp_dir(), 'pma');

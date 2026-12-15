@@ -2365,6 +2365,10 @@ EOF
                 rm -f "$old" "$BACKUP_DIR/db-before-update-$oldstamp.sql.gz"
             done || true
 
+        # Apply the server parts that need no package, for example the
+        # Roundcube sign-on plugin. A problem here must not fail the update.
+        "$HELPER" webmail:refresh >/dev/null 2>&1 || true
+
         echo "The panel is updated. Files: $backup Database: $snapshot"
         ;;
 
@@ -3984,21 +3988,27 @@ EOF
         fi
         ;;
 
-    webmail:install)
-        host=$(require_host "${1:-}")
+    webmail:install|webmail:refresh)
+        # webmail:refresh rewrites the Roundcube settings and the sign-on
+        # plugin without a package install. The panel update runs it.
+        if [ "${1:-}" = "refresh" ]; then
+            host=""
+        else
+            host=$(require_host "${1:-}")
 
-        if ! command -v apt-get >/dev/null 2>&1; then
-            fail "apt-get is not available on this server."
-        fi
+            if ! command -v apt-get >/dev/null 2>&1; then
+                fail "apt-get is not available on this server."
+            fi
 
-        printf '%s\n' \
-            'roundcube-core roundcube/dbconfig-install boolean true' \
-            'roundcube-core roundcube/database-type select sqlite3' \
-            | debconf-set-selections
+            printf '%s\n' \
+                'roundcube-core roundcube/dbconfig-install boolean true' \
+                'roundcube-core roundcube/database-type select sqlite3' \
+                | debconf-set-selections
 
-        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
-            if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
-                fail "The roundcube package could not be installed."
+            if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
+                if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
+                    fail "The roundcube package could not be installed."
+                fi
             fi
         fi
 
@@ -4011,6 +4021,11 @@ EOF
         done
 
         if [ -z "$webroot" ]; then
+            if [ "${1:-}" = "refresh" ]; then
+                echo "Roundcube is not installed."
+                exit 0
+            fi
+
             fail "Roundcube is installed, but its web folder was not found."
         fi
 
@@ -4023,6 +4038,11 @@ EOF
         done
 
         if [ -z "$config_file" ]; then
+            if [ "${1:-}" = "refresh" ]; then
+                echo "Roundcube is not configured."
+                exit 0
+            fi
+
             fail "Roundcube is installed, but its config file was not found."
         fi
 
@@ -4179,11 +4199,15 @@ EOF
         fi
 
         reload_apache
-        case "$host" in
-            *:*) url_host="[$host]" ;;
-            *) url_host="$host" ;;
-        esac
-        echo "http://$url_host/webmail"
+
+        if [ -n "$host" ]; then
+            case "$host" in
+                *:*) url_host="[$host]" ;;
+                *) url_host="$host" ;;
+            esac
+            echo "http://$url_host/webmail"
+        fi
+
         echo "Roundcube is ready in $webroot."
         ;;
 
