@@ -352,14 +352,28 @@ apt-get install -y -q \
     opendkim-tools \
     rsync
 
-# Mail protection, webmail and off-site copy tools. The panel still works
-# when one of these is missing; the page shows a clear message.
-for extra in spamassassin clamav-daemon amavisd-new roundcube rclone; do
+# Mail protection and off-site copy tools. The panel still works when one of
+# these is missing; the page shows a clear message.
+for extra in spamassassin clamav-daemon amavisd-new rclone; do
     if ! dpkg -s "$extra" >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$extra" >/dev/null 2>&1 \
             || info "$extra is not installed. The panel shows a message when it is needed."
     fi
 done
+
+# Roundcube webmail with SQLite. The helper connects it to the local mail
+# server after Step 7c.
+printf '%s\n' \
+    'roundcube-core roundcube/dbconfig-install boolean true' \
+    'roundcube-core roundcube/database-type select sqlite3' \
+    | debconf-set-selections
+if ! dpkg -s roundcube >/dev/null 2>&1; then
+    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
+            info "Roundcube is not installed. Use the Webmail button on the Mail delivery page."
+        fi
+    fi
+fi
 
 PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
 
@@ -816,6 +830,28 @@ else
     info "Postfix or Dovecot is not installed. E-mail stays off."
 fi
 
+log "Step 7d of 8: configure Roundcube webmail"
+WEBMAIL_URL=""
+if [ -f /usr/share/roundcube/index.php ] || [ -f /var/lib/roundcube/index.php ]; then
+    if WEBMAIL_RESULT="$("$HELPER" webmail:install "$SERVER_IP" 2>/dev/null)"; then
+        WEBMAIL_URL="$(printf '%s\n' "$WEBMAIL_RESULT" | head -n1)"
+        if [ -n "$WEBMAIL_URL" ] && [ -z "$WEBMAIL_PREV" ]; then
+            if grep -q '^PANEL_WEBMAIL_URL=' "$PANEL_DIR/.env"; then
+                sed -i "s|^PANEL_WEBMAIL_URL=.*|PANEL_WEBMAIL_URL=\"$WEBMAIL_URL\"|" "$PANEL_DIR/.env"
+            else
+                printf '\nPANEL_WEBMAIL_URL="%s"\n' "$WEBMAIL_URL" >> "$PANEL_DIR/.env"
+            fi
+            chown www-data:www-data "$PANEL_DIR/.env"
+            chmod 640 "$PANEL_DIR/.env"
+        fi
+        info "Roundcube webmail: $WEBMAIL_URL"
+    else
+        info "Roundcube is installed, but its webmail setup failed. Use the Webmail button on the Mail delivery page."
+    fi
+else
+    info "Roundcube is not installed. Use the Webmail button on the Mail delivery page."
+fi
+
 log "Step 8 of 8: publish the panel and phpMyAdmin with Apache"
 
 # phpMyAdmin: cookie login against MariaDB, own secret, writable temp dir.
@@ -835,7 +871,7 @@ cat > /etc/phpmyadmin/conf.d/90-freenetly.php <<EOF
 // Admin single sign-on with the panel database login.
 \$cfg['Servers'][2]['auth_type'] = 'signon';
 \$cfg['Servers'][2]['SignonSession'] = 'SignonSession';
-\$cfg['Servers'][2]['SignonURL'] = '$PANEL_URL_BASE/phpmyadmin-signon';
+\$cfg['Servers'][2]['SignonURL'] = '/phpmyadmin-signon';
 \$cfg['Servers'][2]['LogoutURL'] = '$PANEL_URL_BASE/logout';
 \$cfg['Servers'][2]['host'] = 'localhost';
 \$cfg['Servers'][2]['port'] = '3306';
@@ -972,6 +1008,19 @@ $PHPMYADMIN_INCLUDE
     <FilesMatch \.php\$>
         SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
     </FilesMatch>
+
+$PHPMYADMIN_INCLUDE
+
+    <Directory /usr/share/phpmyadmin>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+        DirectoryIndex index.php
+
+        <FilesMatch \.php\$>
+            SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
+        </FilesMatch>
+    </Directory>
 
     ErrorLog \${APACHE_LOG_DIR}/freenetly-panel-admin-error.log
     CustomLog \${APACHE_LOG_DIR}/freenetly-panel-admin-access.log combined
@@ -1213,12 +1262,15 @@ runuser -u www-data -- php "$PANEL_DIR/artisan" optimize >/dev/null
 systemctl restart freenetly-queue >/dev/null 2>&1 || true
 runuser -u www-data -- php "$PANEL_DIR/artisan" queue:restart >/dev/null 2>&1 || true
 
+WEBMAIL_SHOWN="${WEBMAIL_URL:-$WEBMAIL_PREV}"
+
 umask 077
 cat > "$CREDENTIALS_FILE" <<EOF
 FreeNetly control panel
 User panel:       https://$SERVER_IP:$PANEL_PORT
 Admin panel:      https://$SERVER_IP:$PANEL_ADMIN_PORT
 phpMyAdmin:       https://$SERVER_IP:$PANEL_PORT/phpmyadmin
+Webmail:          ${WEBMAIL_SHOWN:-not installed}
 Panel login:      server username ($INSTALL_USER or root) and server password
 Contact email:    $CONTACT_EMAIL
 
@@ -1236,6 +1288,7 @@ cat <<EOF
   User panel:  https://$SERVER_IP:$PANEL_PORT
   Admin panel: https://$SERVER_IP:$PANEL_ADMIN_PORT
   phpMyAdmin:  https://$SERVER_IP:$PANEL_PORT/phpmyadmin
+  Webmail:     ${WEBMAIL_SHOWN:-not installed}
   Login:       $INSTALL_USER (or root)
   Password:    your server password
 

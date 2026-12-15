@@ -49,6 +49,21 @@ a{color:var(--accent);text-decoration:none}
 .tile-icon .icon{width:17px;height:17px}
 [hidden]{display:none!important}
 
+/* Dashboard */
+.dashboard-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.dashboard-main{min-width:0}
+.dashboard-main .tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.dashboard-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:18px}
+.dash-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.dash-card h2{font-size:14px;margin:0 0 10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.dash-list{margin:0;display:flex;flex-direction:column}
+.dash-list div{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid var(--line)}
+.dash-list div:last-child{border-bottom:0;padding-bottom:0}
+.dash-list dt{font-size:12px;color:var(--muted)}
+.dash-list dd{margin:0;font-size:13px;font-weight:600;word-break:break-word}
+.dash-list code{font-size:12px;font-weight:500}
+.dash-more{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;margin-top:10px}
+
 /* Buttons */
 .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:var(--accent);color:#fff;padding:9px 14px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
 .btn:hover{background:var(--accent-dark)}
@@ -145,7 +160,13 @@ code{font-size:13px}
 .whm-side .nav-label:first-child{padding-top:4px}
 .whm-side-foot{margin-top:auto;padding:12px 10px 0;font-size:11px;color:#93a0b8;border-top:1px solid #e5e9f2;display:flex;flex-direction:column;gap:2px}
 .whm-side-foot .whm-ver{font-weight:600;color:#6b7a99}
-.whm-main{flex:1;min-width:0;max-width:1120px;padding:20px 26px 44px}
+.whm-main{flex:1;min-width:0;max-width:1280px;padding:20px 26px 44px}
+.whm-home-layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:18px;align-items:start}
+.whm-home-main{min-width:0}
+.whm-home-main .tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.whm-home-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:72px}
+.whm-service-list{display:flex;flex-direction:column;gap:8px}
+.whm-service-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
 .whm-heading{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .whm-heading h1{font-size:22px;margin:0;flex:1}
 .whm-mobile-nav{display:none;gap:6px;overflow-x:auto;background:#fff;border-bottom:1px solid #e1e5ee;padding:8px 12px}
@@ -245,6 +266,21 @@ code{font-size:13px}
   .website-table td.website-actions::before,.website-table td.website-empty::before{display:none}
   .website-table td.website-empty{display:block}
   .website-table .row-actions{justify-content:flex-start}
+}
+@media (max-width:1150px){
+  .whm-home-layout{grid-template-columns:1fr}
+  .whm-home-side{position:static}
+}
+@media (max-width:1100px){
+  .dashboard-main .tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .dashboard-layout{grid-template-columns:1fr}
+  .dashboard-side{position:static}
+}
+@media (max-width:520px){
+  .dashboard-main .tool-grid{grid-template-columns:1fr}
+  .whm-home-main .tool-grid{grid-template-columns:1fr}
 }
 @media (max-width:460px){
   .tool-tile{padding:10px 8px;font-size:13.5px;align-items:flex-start}

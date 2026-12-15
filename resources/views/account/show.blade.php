@@ -111,7 +111,7 @@
     @endif
 
     @if ($package)
-        <div class="panel">
+        <div class="panel" id="usage">
             <h2>Limits</h2>
             <table>
                 <thead>
@@ -142,7 +142,7 @@
         </div>
     @endif
 
-    <div class="panel">
+    <div class="panel" id="history">
         <h2>Usage history (last 30 days)</h2>
         @if ($history->isEmpty())
             <p class="muted" style="font-size:14px;margin:0">

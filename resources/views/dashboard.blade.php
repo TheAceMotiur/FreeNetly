@@ -5,94 +5,85 @@
 @section('content')
     @include('partials.alerts', ['alerts' => $alerts])
 
-    <div class="tool-search">
-        <x-icon name="search" />
-        <input id="toolSearch" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off">
-    </div>
+    <div class="dashboard-layout">
+        <div class="dashboard-main">
+            <div class="tool-search">
+                <x-icon name="search" />
+                <input id="toolSearch" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off">
+            </div>
 
-    @include('partials.tool-grid', ['sections' => $sections])
+            @include('partials.tool-grid', ['sections' => $sections])
+        </div>
 
-    <div class="cards">
-        <div class="card">
-            <div class="label">Websites</div>
-            <div class="value">{{ $websiteCount }}</div>
-            <div class="sub"><a href="{{ route('websites.index') }}">Manage websites</a></div>
-        </div>
-        <div class="card">
-            <div class="label">Databases</div>
-            <div class="value">{{ $databaseCount }}</div>
-            <div class="sub"><a href="{{ route('databases.index') }}">Manage databases</a></div>
-        </div>
-        <div class="card">
-            <div class="label">Mailboxes</div>
-            <div class="value">{{ $mailboxCount }}</div>
-            <div class="sub"><a href="{{ route('mail.index') }}">Manage e-mail</a></div>
-        </div>
-        <div class="card">
-            <div class="label">Hostname</div>
-            <div class="value">{{ $system['hostname'] }}</div>
-            <div class="sub">{{ $system['os'] }}</div>
-        </div>
-        <div class="card">
-            <div class="label">Uptime</div>
-            <div class="value">{{ $system['uptime'] }}</div>
-            <div class="sub">Load: {{ $system['load'] }}</div>
-        </div>
-    </div>
+        <aside class="dashboard-side">
+            <section class="dash-card">
+                <h2>Account</h2>
+                <dl class="dash-list">
+                    <div>
+                        <dt>Primary domain</dt>
+                        <dd>{{ $account['primary_domain'] ?: 'Not set' }}</dd>
+                    </div>
+                    <div>
+                        <dt>Shared IP address</dt>
+                        <dd>{{ $account['shared_ip'] }}</dd>
+                    </div>
+                    <div>
+                        <dt>Home directory</dt>
+                        <dd><code>{{ $account['home_directory'] }}</code></dd>
+                    </div>
+                    <div>
+                        <dt>Last login IP</dt>
+                        <dd>{{ $account['last_login_ip'] ?: 'Not recorded' }}</dd>
+                    </div>
+                    <div>
+                        <dt>Last sign-in</dt>
+                        <dd>{{ $account['last_login_at']?->format('Y-m-d H:i') ?? 'Never' }}</dd>
+                    </div>
+                </dl>
+            </section>
 
-    <div class="panel">
-        <h2>Server</h2>
-        <div class="muted">{{ \App\Services\SystemInfo::formatBytes($system['memory_used']) }} memory used of {{ \App\Services\SystemInfo::formatBytes($system['memory_total']) }} ({{ $memoryPercent }}%)</div>
-        <div class="bar"><span style="width: {{ $memoryPercent }}%"></span></div>
-        <div style="height:14px"></div>
-        <div class="muted">{{ \App\Services\SystemInfo::formatBytes($diskUsed) }} disk used of {{ \App\Services\SystemInfo::formatBytes($system['disk_total']) }} ({{ $diskPercent }}%)</div>
-        <div class="bar"><span style="width: {{ $diskPercent }}%"></span></div>
+            <section class="dash-card">
+                <h2>Statistics</h2>
+                <dl class="dash-list">
+                    @foreach ($stats as $stat)
+                        <div>
+                            <dt>{{ $stat['label'] }}</dt>
+                            <dd>{{ $stat['value'] }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+            </section>
 
-        <table style="margin-top:14px">
-            <tbody>
-            <tr>
-                <td>Apache</td>
-                <td>{{ $system['apache'] }}</td>
-                <td>MariaDB</td>
-                <td>{{ $system['mariadb'] }}</td>
-            </tr>
-            <tr>
-                <td>PHP</td>
-                <td>{{ $system['php'] }}</td>
-                <td>Timezone</td>
-                <td>{{ $system['timezone'] }}</td>
-            </tr>
-            </tbody>
-        </table>
-    </div>
-
-    <div class="panel">
-        <h2>Services</h2>
-        <table>
-            <thead>
-            <tr>
-                <th>Service</th>
-                <th>State</th>
-                <th></th>
-            </tr>
-            </thead>
-            <tbody>
-            @foreach ($services as $service)
-                <tr>
-                    <td>{{ $service['name'] }}</td>
-                    <td>
-                        @if ($service['active'])
-                            <span class="badge ok">running</span>
-                        @else
-                            <span class="badge off">{{ $service['state'] }}</span>
-                        @endif
-                    </td>
-                    <td style="text-align:right">
-                        <a class="btn ghost small" href="{{ route('services.index') }}">Details</a>
-                    </td>
-                </tr>
-            @endforeach
-            </tbody>
-        </table>
+            <section class="dash-card">
+                <h2>Server information</h2>
+                <dl class="dash-list">
+                    <div>
+                        <dt>Hostname</dt>
+                        <dd>{{ $system['hostname'] }}</dd>
+                    </div>
+                    <div>
+                        <dt>Operating system</dt>
+                        <dd>{{ $system['os'] }}</dd>
+                    </div>
+                    <div>
+                        <dt>Uptime</dt>
+                        <dd>{{ $system['uptime'] }}</dd>
+                    </div>
+                    <div>
+                        <dt>Load</dt>
+                        <dd>{{ $system['load'] }}</dd>
+                    </div>
+                    <div>
+                        <dt>Memory</dt>
+                        <dd>{{ \App\Services\SystemInfo::formatBytes($system['memory_used']) }} of {{ \App\Services\SystemInfo::formatBytes($system['memory_total']) }} ({{ $memoryPercent }}%)</dd>
+                    </div>
+                    <div>
+                        <dt>Services</dt>
+                        <dd>{{ $servicesRunning }} of {{ count($services) }} running</dd>
+                    </div>
+                </dl>
+                <a class="dash-more" href="{{ route('services.index') }}">Open services <span aria-hidden="true">&rarr;</span></a>
+            </section>
+        </aside>
     </div>
 @endsection

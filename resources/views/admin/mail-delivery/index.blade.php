@@ -140,17 +140,18 @@
         @endif
     </div>
 
-    <div class="panel">
-        <h2>Webmail</h2>
+    <div class="panel" id="webmail">
+        <h2>Webmail (Roundcube)</h2>
         @if ($webmail !== '')
             <p style="margin:0 0 12px">
-                <a class="btn small" href="{{ $webmail }}" target="_blank" rel="noopener">Open webmail</a>
+                <a class="btn small" href="{{ $webmail }}" target="_blank" rel="noopener">Open Roundcube webmail</a>
             </p>
         @endif
 
         <p class="muted" style="font-size:13px;margin:0 0 12px">
             Install Roundcube on this server, or point the panel to a webmail page
-            that you host. Users can also read their mail with any mail app.
+            that you host. The installer connects Roundcube to this server's IMAP and
+            SMTP services. Users can also read their mail with any mail app.
         </p>
 
         <form method="POST" action="{{ route('admin.mail-delivery.webmail.install') }}" class="field"
@@ -160,7 +161,7 @@
                 Server name for webmail
                 <input type="text" name="host" value="{{ old('host', request()->getHost()) }}" placeholder="mail.example.com" required>
             </label>
-            <button type="submit" class="btn small">Install webmail</button>
+            <button type="submit" class="btn small">Install Roundcube</button>
         </form>
 
         <form method="POST" action="{{ route('admin.mail-delivery.webmail.url') }}" class="field" style="margin-top:10px">

@@ -8,7 +8,11 @@
     @include('partials.styles')
 </head>
 <body>
-@php($adminBase = \App\Services\PanelPorts::adminBase(request()))
+@php
+    $adminBase = \App\Services\PanelPorts::adminBase(request());
+    $webmailUrl = app(\App\Services\WebmailInstaller::class)->url();
+    $phpmyadminInstalled = is_file((string) config('panel.phpmyadmin_index'));
+@endphp
 <div class="shell">
     <aside class="sidebar" id="sidebar">
         <a class="brand" href="{{ route('dashboard') }}">
@@ -21,40 +25,23 @@
                 <x-icon name="home" /> Tools
             </a>
 
-            <div class="nav-label">Websites</div>
-            <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
-                <x-icon name="globe" /> Websites
+            <div class="nav-label">E-mail</div>
+            <a href="{{ route('mail.index') }}" class="{{ request()->routeIs('mail.*') ? 'active' : '' }}">
+                <x-icon name="mail" /> E-mail
             </a>
-            <a href="{{ route('php-selector.index') }}" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
-                <x-icon name="document" /> PHP selector
-            </a>
+            @if ($webmailUrl !== '')
+                <a href="{{ $webmailUrl }}" target="_blank" rel="noopener" title="Open Roundcube webmail in a new tab">
+                    <x-icon name="mail" /> Webmail (Roundcube) &#8599;
+                </a>
+            @endif
+
+            <div class="nav-label">Files</div>
             <a href="{{ route('files.index') }}" class="{{ request()->routeIs('files.*') ? 'active' : '' }}">
-                <x-icon name="document" /> File manager
-            </a>
-            <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
-                <x-icon name="document" /> WordPress
+                <x-icon name="folder" /> File manager
             </a>
             <a href="{{ route('ftp.index') }}" class="{{ request()->routeIs('ftp.*') ? 'active' : '' }}">
                 <x-icon name="users" /> FTP accounts
             </a>
-
-            <div class="nav-label">E-mail and DNS</div>
-            <a href="{{ route('mail.index') }}" class="{{ request()->routeIs('mail.*') ? 'active' : '' }}">
-                <x-icon name="document" /> E-mail
-            </a>
-            <a href="{{ route('dns.index') }}" class="{{ request()->routeIs('dns.*') ? 'active' : '' }}">
-                <x-icon name="server" /> DNS records
-            </a>
-            <a href="{{ route('parked.index') }}" class="{{ request()->routeIs('parked.*') ? 'active' : '' }}">
-                <x-icon name="globe" /> Parked domains
-            </a>
-
-            <div class="nav-label">Databases</div>
-            <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.*') ? 'active' : '' }}">
-                <x-icon name="database" /> Databases
-            </a>
-
-            <div class="nav-label">Backups and cron</div>
             <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
                 <x-icon name="archive" /> Backups
             </a>
@@ -62,7 +49,34 @@
                 <x-icon name="clock" /> Cron jobs
             </a>
 
-            <div class="nav-label">Server</div>
+            <div class="nav-label">Databases</div>
+            <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.*') ? 'active' : '' }}">
+                <x-icon name="database" /> Databases
+            </a>
+            @if ($phpmyadminInstalled)
+                <a href="{{ \App\Services\PanelPorts::userBase(request()) }}/phpmyadmin-signon" target="_blank" rel="noopener" title="Open phpMyAdmin in a new tab">
+                    <x-icon name="database" /> phpMyAdmin &#8599;
+                </a>
+            @endif
+
+            <div class="nav-label">Domains</div>
+            <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
+                <x-icon name="globe" /> Websites
+            </a>
+            <a href="{{ route('parked.index') }}" class="{{ request()->routeIs('parked.*') ? 'active' : '' }}">
+                <x-icon name="globe" /> Parked domains
+            </a>
+            <a href="{{ route('dns.index') }}" class="{{ request()->routeIs('dns.*') ? 'active' : '' }}">
+                <x-icon name="server" /> DNS records
+            </a>
+            <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
+                <x-icon name="document" /> WordPress
+            </a>
+            <a href="{{ route('php-selector.index') }}" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
+                <x-icon name="document" /> PHP selector
+            </a>
+
+            <div class="nav-label">Metrics</div>
             <a href="{{ route('services.index') }}" class="{{ request()->routeIs('services.*') ? 'active' : '' }}">
                 <x-icon name="server" /> Services
             </a>
@@ -104,13 +118,6 @@
                 </a>
                 <a href="{{ $adminBase }}/activity">
                     <x-icon name="list" /> Activity log
-                </a>
-            @endif
-
-            @if (is_file((string) config('panel.phpmyadmin_index')))
-                <div class="nav-label">Tools</div>
-                <a href="{{ \App\Services\PanelPorts::userBase(request()) }}/phpmyadmin" target="_blank" rel="noopener" title="Open phpMyAdmin in a new tab">
-                    <x-icon name="database" /> phpMyAdmin &#8599;
                 </a>
             @endif
         </nav>

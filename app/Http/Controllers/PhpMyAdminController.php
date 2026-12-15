@@ -25,7 +25,7 @@ class PhpMyAdminController extends Controller
         $path = rtrim((string) (ini_get('session.save_path') ?: sys_get_temp_dir()), '/');
 
         if (! is_dir($path) || ! is_writable($path)) {
-            return redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php'))
+            return redirect($this->panelUrl($request, '/phpmyadmin/index.php'))
                 ->with('error', 'phpMyAdmin cannot store a session file.');
         }
 
@@ -39,15 +39,25 @@ class PhpMyAdminController extends Controller
         $file = $path.'/sess_'.$id;
 
         if (file_put_contents($file, $data) === false) {
-            return redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php'))
+            return redirect($this->panelUrl($request, '/phpmyadmin/index.php'))
                 ->with('error', 'phpMyAdmin cannot store a session file.');
         }
 
         @chmod($file, 0600);
 
-        $response = redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php?server=2'));
+        $response = redirect($this->panelUrl($request, '/phpmyadmin/index.php?server=2'));
         $response->headers->setCookie(cookie('SignonSession', $id, 5, '/', null, true, true, false, 'lax'));
 
         return $response;
+    }
+
+    /**
+     * Keep phpMyAdmin on the panel port that runs the sign-on.
+     */
+    private function panelUrl(Request $request, string $path): string
+    {
+        return PanelPorts::isAdminPort($request)
+            ? PanelPorts::adminUrl($request, $path)
+            : PanelPorts::userUrl($request, $path);
     }
 }

@@ -21,8 +21,8 @@ curl -fsSL https://raw.githubusercontent.com/TheAceMotiur/FreeNetly/main/install
 
 The script:
 
-- installs Apache, MariaDB, PHP with PHP-FPM, certbot, phpMyAdmin, vsftpd
-  and WP-CLI
+- installs Apache, MariaDB, PHP with PHP-FPM, certbot, phpMyAdmin, Roundcube,
+  vsftpd and WP-CLI
 - creates the panel database in MariaDB
 - installs the panel in `/var/www/freenetly-panel`
 - serves the user panel on HTTPS port 2083 and the admin panel on HTTPS
@@ -83,7 +83,8 @@ and create them again in the panel to give them their own user and pool.
 
 - **User panel**, port 2083: the tools for daily work. Everyone uses this page.
 - **Admin panel**, port 2087: the WHM style area for server work. Only admins
-  can open it. Admin pages opened on 2083 are sent to 2087.
+  can open it. Admin pages opened on 2083 are sent to 2087. Its links,
+  including the PHP selector and phpMyAdmin, stay on port 2087.
 
 Both areas share one login and one session. The ports are set in `.env` as
 `PANEL_PORT` and `PANEL_ADMIN_PORT`. The installer enforces them with
@@ -156,9 +157,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   Amavis when they are available.
 - **Autoresponder**: each mailbox has a vacation message with a subject, a text
   and an optional end date. The helper writes the reply text for Dovecot.
-- **Webmail**: the Mail delivery page installs Roundcube with one button and
-  saves the web address in the database. An admin can also set a web address
-  by hand. The E-mail page shows the webmail button to every user.
+- **Webmail (Roundcube)**: the installer installs Roundcube with SQLite and
+  connects it to the local Dovecot IMAP and Postfix SMTP services. It serves
+  Roundcube at `/webmail` and saves the address for the panel. The Mail delivery
+  page can install Roundcube again or set another web address by hand. The
+  E-mail page, dashboard and WHM home show the Roundcube link.
 - **Malware scan and web attack filter**: each site has a scan button that
   checks the files with ClamAV and common PHP web-shell patterns. The result
   and the files to check show on the Websites page. The web attack filter adds
@@ -413,9 +416,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   can use the user panel only. Hosting accounts are separate and stay on the
   Accounts page, so this page cannot change their role or remove their sites.
 - **Activity log**: who changed what, with time and IP address.
-- **phpMyAdmin**: on the panel port at `/phpmyadmin`. An admin can open it
-  with single sign-on from the admin home page; other users log in with their
-  own database user.
+- **phpMyAdmin**: on both panel ports at `/phpmyadmin`. An admin opens it
+  with single sign-on from the admin home on port 2087; other users log in
+  with their own database user.
 
 ## How it stays safe
 

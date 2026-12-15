@@ -20,9 +20,7 @@
                 </tr>
                 <tr>
                     <td>Password</td>
-                    <td><code>{{ $login['password'] }}</code></td>
-                    <td>User panel</td>
-                    <td>{{ \App\Services\PanelPorts::userBase(request()) }}</td>
+                    <td colspan="3"><code>{{ $login['password'] }}</code></td>
                 </tr>
                 </tbody>
             </table>

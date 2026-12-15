@@ -40,7 +40,7 @@
                     <button type="submit" class="btn">Make reseller</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    The reseller makes accounts on port {{ config('panel.port') }}. The disk and
+                    The reseller makes accounts in the user panel. The disk and
                     bandwidth budgets cover the packages of the accounts it makes. The
                     reseller's own website does not use these budgets.
                 </p>

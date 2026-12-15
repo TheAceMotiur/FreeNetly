@@ -46,7 +46,7 @@
 
             @if ($status['self_signed'])
                 <p class="muted" style="font-size:13px;padding:8px 10px 0">
-                    The browser shows a warning on ports 2083 and 2087. The certificate is not
+                    The browser shows a warning on the panel ports. The certificate is not
                     from a trusted authority. Use one of the two ways below to replace it.
                 </p>
             @endif

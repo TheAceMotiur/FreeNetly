@@ -70,6 +70,9 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
+    // Admin single sign-on for phpMyAdmin. It works on both panel ports.
+    Route::get('/phpmyadmin-signon', [PhpMyAdminController::class, 'signon'])->name('phpmyadmin.signon');
+
     // User panel, port 2083.
     Route::middleware('user.port')->group(function () {
         Route::get('/websites', [WebsiteController::class, 'index'])->name('websites.index');
@@ -184,8 +187,6 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/api-tokens', [UserApiTokenController::class, 'store'])->name('api-tokens.store');
         Route::delete('/api-tokens/{token}', [UserApiTokenController::class, 'destroy'])->name('api-tokens.destroy');
 
-        Route::get('/phpmyadmin-signon', [PhpMyAdminController::class, 'signon'])->name('phpmyadmin.signon');
-
         Route::get('/security', [SecurityController::class, 'index'])->name('security.index');
         Route::post('/security/enable', [SecurityController::class, 'enable'])->name('security.enable');
         Route::post('/security/confirm', [SecurityController::class, 'confirm'])->name('security.confirm');
@@ -215,6 +216,9 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/panel-update', [PanelUpdateController::class, 'index'])->name('panel-update.index');
         Route::post('/panel-update', [PanelUpdateController::class, 'store'])->name('panel-update.store');
         Route::post('/panel-update/rollback', [PanelUpdateController::class, 'rollback'])->name('panel-update.rollback');
+
+        Route::get('/admin/php-selector', [PhpSelectorController::class, 'index'])->name('admin.php-selector.index');
+        Route::post('/admin/php-selector/{website}', [PhpSelectorController::class, 'update'])->name('admin.php-selector.update');
 
         Route::get('/hosting-packages', [HostingPackageController::class, 'index'])->name('hosting-packages.index');
         Route::post('/hosting-packages', [HostingPackageController::class, 'store'])->name('hosting-packages.store');

@@ -10,7 +10,7 @@
 <body class="whm-body">
 @php
     $adminBase = \App\Services\PanelPorts::adminBase(request());
-    $userBase = \App\Services\PanelPorts::userBase(request());
+    $webmailUrl = app(\App\Services\WebmailInstaller::class)->url();
 @endphp
 
 <header class="whm-top">
@@ -41,12 +41,15 @@
     <a href="{{ $adminBase }}/admin/dns">DNS zones</a>
     <a href="{{ $adminBase }}/admin/mail">E-mail</a>
     <a href="{{ $adminBase }}/admin/mail-delivery">Mail delivery</a>
+    @if ($webmailUrl !== '')
+        <a href="{{ $webmailUrl }}" target="_blank" rel="noopener">Webmail</a>
+    @endif
     <a href="{{ $adminBase }}/admin/services">Services</a>
-    <a href="{{ $userBase }}/php">PHP selector</a>
+    <a href="{{ route('admin.php-selector.index') }}">PHP selector</a>
     <a href="{{ $adminBase }}/admin/backups">Backups</a>
     <a href="{{ $adminBase }}/admin/cron">Cron jobs</a>
     <a href="{{ $adminBase }}/packages">Software packages</a>
-    <a href="{{ $adminBase }}/admin/security">Administrator security</a>
+    <a href="{{ $adminBase }}/admin/security">Security</a>
     <a href="{{ $adminBase }}/admin/firewall">Firewall and bans</a>
     <a href="{{ $adminBase }}/admin/certificate">Panel certificate</a>
     <a href="{{ $adminBase }}/admin/api">API tokens</a>
@@ -83,18 +86,23 @@
                 <x-icon name="server" /> DNS zones
             </a>
             <a href="{{ $adminBase }}/admin/mail" class="{{ request()->routeIs('admin.mail.*') ? 'active' : '' }}">
-                <x-icon name="document" /> E-mail
+                <x-icon name="mail" /> E-mail
             </a>
             <a href="{{ $adminBase }}/admin/mail-delivery" class="{{ request()->routeIs('admin.mail-delivery.*') ? 'active' : '' }}">
                 <x-icon name="globe" /> Mail delivery
             </a>
+            @if ($webmailUrl !== '')
+                <a href="{{ $webmailUrl }}" target="_blank" rel="noopener">
+                    <x-icon name="mail" /> Webmail (Roundcube) &#8599;
+                </a>
+            @endif
 
-            <div class="nav-label">Server</div>
-            <a href="{{ $userBase }}/php" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
-                <x-icon name="document" /> PHP selector
-            </a>
+            <div class="nav-label">Server and databases</div>
             <a href="{{ $adminBase }}/admin/services" class="{{ request()->routeIs('admin.services.*') ? 'active' : '' }}">
                 <x-icon name="server" /> Services
+            </a>
+            <a href="{{ route('admin.php-selector.index') }}" class="{{ request()->routeIs('admin.php-selector.*') ? 'active' : '' }}">
+                <x-icon name="document" /> PHP selector
             </a>
             <a href="{{ $adminBase }}/admin/backups" class="{{ request()->routeIs('admin.backups.*') ? 'active' : '' }}">
                 <x-icon name="archive" /> Backups
@@ -102,11 +110,16 @@
             <a href="{{ $adminBase }}/admin/cron" class="{{ request()->routeIs('admin.cron.*') ? 'active' : '' }}">
                 <x-icon name="clock" /> Cron jobs
             </a>
-
-            <div class="nav-label">System</div>
             <a href="{{ $adminBase }}/packages" class="{{ request()->routeIs('packages.*') ? 'active' : '' }}">
                 <x-icon name="box" /> Software packages
             </a>
+            @if (is_file((string) config('panel.phpmyadmin_index')))
+                <a href="{{ $adminBase }}/phpmyadmin-signon" target="_blank" rel="noopener">
+                    <x-icon name="database" /> phpMyAdmin &#8599;
+                </a>
+            @endif
+
+            <div class="nav-label">Security</div>
             <a href="{{ $adminBase }}/admin/security" class="{{ request()->routeIs('admin.security.*') ? 'active' : '' }}">
                 <x-icon name="shield" /> Administrator security
             </a>
@@ -133,13 +146,6 @@
             <a href="{{ $adminBase }}/activity" class="{{ request()->routeIs('activity.*') ? 'active' : '' }}">
                 <x-icon name="list" /> Activity log
             </a>
-
-            @if (is_file((string) config('panel.phpmyadmin_index')))
-                <div class="nav-label">Tools</div>
-                <a href="{{ $userBase }}/phpmyadmin-signon" target="_blank" rel="noopener">
-                    <x-icon name="database" /> phpMyAdmin &#8599;
-                </a>
-            @endif
         </nav>
         <div class="whm-side-foot">
             <span class="whm-ver">FreeNetly WHM {{ config('panel.version') }}</span>

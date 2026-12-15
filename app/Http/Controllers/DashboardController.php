@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
+use App\Services\AccountUsage;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
 use Illuminate\Http\RedirectResponse;
@@ -12,7 +13,7 @@ use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(SystemInfo $system): View|RedirectResponse
+    public function index(SystemInfo $system, AccountUsage $usage): View|RedirectResponse
     {
         if (config('panel.enforce_ports') && PanelPorts::isAdminPort(request())) {
             return auth()->user()?->isAdmin()
@@ -21,47 +22,106 @@ class DashboardController extends Controller
         }
 
         $overview = $system->overview();
-        $diskUsed = max(0, (float) $overview['disk_total'] - (float) $overview['disk_free']);
+        $services = $system->services();
         $user = auth()->user();
+        $package = $user->package;
+        $usageSummary = $usage->summary($user);
+        $websiteCount = Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count();
+        $databaseCount = ManagedDatabase::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count();
+        $mailboxCount = Mailbox::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count();
+        $primaryWebsite = Website::where('user_id', $user->id)->orderBy('id')->first();
+        $sharedIp = trim((string) config('panel.dns_ip'));
+        $sharedIp = $sharedIp !== ''
+            ? $sharedIp
+            : (string) (request()->server('SERVER_ADDR') ?: request()->ip());
 
         return view('dashboard', [
             'system' => $overview,
-            'services' => $system->services(),
-            'websiteCount' => Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
-            'databaseCount' => ManagedDatabase::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
-            'mailboxCount' => Mailbox::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
+            'services' => $services,
+            'servicesRunning' => count(array_filter($services, fn (array $service): bool => $service['active'])),
             'memoryPercent' => $this->percent((float) $overview['memory_used'], (float) $overview['memory_total']),
-            'diskPercent' => $this->percent($diskUsed, (float) $overview['disk_total']),
-            'diskUsed' => $diskUsed,
             'sections' => $this->sections(),
             'alerts' => cache('panel.alerts', ['checked_at' => null, 'items' => []]),
+            'account' => [
+                'primary_domain' => $user->domain,
+                'shared_ip' => $sharedIp,
+                'home_directory' => $this->homeDirectory($user, $primaryWebsite),
+                'last_login_ip' => $user->last_login_ip,
+                'last_login_at' => $user->last_login_at,
+            ],
+            'stats' => $this->stats($user, $package, $usageSummary, $websiteCount, $databaseCount, $mailboxCount),
         ]);
     }
 
     /**
+     * @return list<array{label: string, value: string}>
+     */
+    private function stats($user, $package, array $usage, int $websiteCount, int $databaseCount, int $mailboxCount): array
+    {
+        $withLimit = fn (array $row): string => $package
+            ? $row['used'].' / '.$row['limit']
+            : $row['used'];
+
+        return [
+            ['label' => 'Websites', 'value' => (string) $websiteCount],
+            ['label' => 'Addon domains', 'value' => $withLimit($usage['addon'])],
+            ['label' => 'Alias domains', 'value' => $withLimit($usage['parked'])],
+            ['label' => 'MySQL databases', 'value' => $package ? $databaseCount.' / '.$package->mysql_databases : (string) $databaseCount],
+            ['label' => 'Mailboxes', 'value' => $package ? $mailboxCount.' / '.$package->mailboxes : (string) $mailboxCount],
+            ['label' => 'FTP accounts', 'value' => $withLimit($usage['ftp'])],
+            ['label' => 'Disk usage', 'value' => $package ? $usage['disk']['used'].' / '.$usage['disk']['limit'] : $usage['disk']['used'].' / ∞'],
+            ['label' => 'Bandwidth', 'value' => $package ? $usage['bandwidth']['used'].' / '.$usage['bandwidth']['limit'] : $usage['bandwidth']['used'].' / ∞'],
+        ];
+    }
+
+    private function homeDirectory($user, ?Website $primaryWebsite): string
+    {
+        if ($primaryWebsite?->document_root) {
+            return $primaryWebsite->document_root;
+        }
+
+        if (filled($user->domain)) {
+            return rtrim((string) config('panel.web_root'), '/').'/'.$user->domain.'/'.config('panel.document_root');
+        }
+
+        if ($user->isSystemUser()) {
+            $pw = function_exists('posix_getpwnam') ? posix_getpwnam($user->system_username) : false;
+
+            return is_array($pw) && filled($pw['dir'] ?? null)
+                ? (string) $pw['dir']
+                : '/home/'.$user->system_username;
+        }
+
+        return 'Not set';
+    }
+
+    /**
+     * The tool groups follow the order of the cPanel home page.
+     *
      * @return list<array{title: string, icon: string, tools: list<array{label: string, url: string, icon: string, external?: bool}>}>
      */
     private function sections(): array
     {
         $sections = [
-            'websites' => [
-                'title' => 'Websites',
-                'icon' => 'globe',
+            'email' => [
+                'title' => 'E-mail',
+                'icon' => 'mail',
                 'tools' => [
-                    ['label' => 'Manage websites', 'url' => route('websites.index'), 'icon' => 'globe'],
-                    ['label' => 'PHP selector', 'url' => route('php-selector.index'), 'icon' => 'document'],
-                    ['label' => 'File manager', 'url' => route('files.index'), 'icon' => 'document'],
-                    ['label' => 'WordPress', 'url' => route('wordpress.index'), 'icon' => 'document'],
-                    ['label' => 'FTP accounts', 'url' => route('ftp.index'), 'icon' => 'users'],
+                    ['label' => 'E-mail accounts', 'url' => route('mail.index'), 'icon' => 'mail'],
+                    ['label' => 'Forwarders and aliases', 'url' => route('mail.index').'#aliases', 'icon' => 'users'],
+                    ['label' => 'Spam and virus protection', 'url' => route('mail.index').'#protection', 'icon' => 'shield'],
+                    ['label' => 'Mail client settings', 'url' => route('mail.index').'#settings', 'icon' => 'document'],
                 ],
             ],
-            'mail' => [
-                'title' => 'E-mail and DNS',
-                'icon' => 'document',
+            'files' => [
+                'title' => 'Files',
+                'icon' => 'folder',
                 'tools' => [
-                    ['label' => 'E-mail', 'url' => route('mail.index'), 'icon' => 'document'],
-                    ['label' => 'DNS records', 'url' => route('dns.index'), 'icon' => 'server'],
-                    ['label' => 'Parked domains', 'url' => route('parked.index'), 'icon' => 'globe'],
+                    ['label' => 'File manager', 'url' => route('files.index'), 'icon' => 'folder'],
+                    ['label' => 'FTP accounts', 'url' => route('ftp.index'), 'icon' => 'users'],
+                    ['label' => 'Backups', 'url' => route('backups.index'), 'icon' => 'archive'],
+                    ['label' => 'Cron jobs', 'url' => route('cron.index'), 'icon' => 'clock'],
+                    ['label' => 'Disk usage', 'url' => route('account.show').'#usage', 'icon' => 'chart'],
                 ],
             ],
             'databases' => [
@@ -71,22 +131,49 @@ class DashboardController extends Controller
                     ['label' => 'Manage databases', 'url' => route('databases.index'), 'icon' => 'database'],
                 ],
             ],
-            'backups' => [
-                'title' => 'Backups and cron',
-                'icon' => 'archive',
+            'domains' => [
+                'title' => 'Domains',
+                'icon' => 'globe',
                 'tools' => [
-                    ['label' => 'Backup files', 'url' => route('backups.index'), 'icon' => 'archive'],
-                    ['label' => 'Cron jobs', 'url' => route('cron.index'), 'icon' => 'clock'],
+                    ['label' => 'Websites and HTTPS', 'url' => route('websites.index'), 'icon' => 'globe'],
+                    ['label' => 'Parked domains', 'url' => route('parked.index'), 'icon' => 'globe'],
+                    ['label' => 'DNS records', 'url' => route('dns.index'), 'icon' => 'server'],
+                    ['label' => 'WordPress', 'url' => route('wordpress.index'), 'icon' => 'document'],
+                    ['label' => 'PHP selector', 'url' => route('php-selector.index'), 'icon' => 'document'],
+                    ['label' => 'Malware scan and firewall', 'url' => route('websites.index'), 'icon' => 'shield'],
                 ],
             ],
-            'system' => [
-                'title' => 'Server',
-                'icon' => 'server',
+            'metrics' => [
+                'title' => 'Metrics',
+                'icon' => 'chart',
                 'tools' => [
+                    ['label' => 'Usage limits', 'url' => route('account.show').'#usage', 'icon' => 'chart'],
+                    ['label' => 'Usage history', 'url' => route('account.show').'#history', 'icon' => 'list'],
                     ['label' => 'Services', 'url' => route('services.index'), 'icon' => 'server'],
+                    ['label' => 'Activity log', 'url' => route('account.activity'), 'icon' => 'list'],
                 ],
             ],
         ];
+
+        $webmail = trim((string) config('panel.webmail_url'));
+
+        if ($webmail !== '') {
+            $sections['email']['tools'][] = [
+                'label' => 'Webmail (Roundcube)',
+                'url' => $webmail,
+                'icon' => 'globe',
+                'external' => true,
+            ];
+        }
+
+        if (is_file((string) config('panel.phpmyadmin_index'))) {
+            $sections['databases']['tools'][] = [
+                'label' => 'phpMyAdmin',
+                'url' => PanelPorts::userUrl(request(), '/phpmyadmin-signon'),
+                'icon' => 'database',
+                'external' => true,
+            ];
+        }
 
         if (auth()->user()?->isReseller()) {
             $sections['reseller'] = [
@@ -103,28 +190,24 @@ class DashboardController extends Controller
             'icon' => 'shield',
             'tools' => [
                 ['label' => 'Account overview', 'url' => route('account.show'), 'icon' => 'users'],
-                ['label' => 'Activity', 'url' => route('account.activity'), 'icon' => 'list'],
                 ['label' => 'API tokens', 'url' => route('api-tokens.index'), 'icon' => 'lock'],
                 ['label' => 'Security', 'url' => route('security.index'), 'icon' => 'shield'],
             ],
         ];
 
-        if (is_file((string) config('panel.phpmyadmin_index'))) {
-            $sections['databases']['tools'][] = [
-                'label' => 'phpMyAdmin',
-                'url' => PanelPorts::userUrl(request(), '/phpmyadmin-signon'),
-                'icon' => 'database',
-                'external' => true,
-            ];
-        }
-
         if (auth()->user()?->isAdmin()) {
             $adminBase = PanelPorts::adminBase(request());
-            $sections['system']['tools'][] = ['label' => 'System packages', 'url' => $adminBase.'/packages', 'icon' => 'box'];
-            $sections['account']['tools'][] = ['label' => 'Accounts', 'url' => $adminBase.'/accounts', 'icon' => 'users'];
-            $sections['account']['tools'][] = ['label' => 'Users', 'url' => $adminBase.'/users', 'icon' => 'users'];
-            $sections['account']['tools'][] = ['label' => 'Admin panel', 'url' => $adminBase.'/admin', 'icon' => 'lock'];
-            $sections['account']['tools'][] = ['label' => 'Activity log', 'url' => $adminBase.'/activity', 'icon' => 'list'];
+            $sections['administration'] = [
+                'title' => 'Administration',
+                'icon' => 'lock',
+                'tools' => [
+                    ['label' => 'Admin panel', 'url' => $adminBase.'/admin', 'icon' => 'lock'],
+                    ['label' => 'System packages', 'url' => $adminBase.'/packages', 'icon' => 'box'],
+                    ['label' => 'Accounts', 'url' => $adminBase.'/accounts', 'icon' => 'users'],
+                    ['label' => 'Users', 'url' => $adminBase.'/users', 'icon' => 'users'],
+                    ['label' => 'Activity log', 'url' => $adminBase.'/activity', 'icon' => 'list'],
+                ],
+            ];
         }
 
         return array_values($sections);

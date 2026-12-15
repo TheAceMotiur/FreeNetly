@@ -30,6 +30,7 @@ class PhpSelectorController extends Controller
         return view('php-selector.index', [
             'websites' => $websites,
             'phpVersions' => PhpVersions::available(),
+            'adminPanel' => $request->routeIs('admin.php-selector.*'),
         ]);
     }
 
@@ -107,7 +108,11 @@ class PhpSelectorController extends Controller
             'Changed PHP of '.$website->domain.' to '.$data['php_version'].' ('.$extensionNote.')',
         );
 
-        return redirect()->route('php-selector.index')
+        $route = $request->routeIs('admin.php-selector.*')
+            ? 'admin.php-selector.index'
+            : 'php-selector.index';
+
+        return redirect()->route($route)
             ->with('status', "The PHP settings of {$website->domain} are saved. It uses PHP {$data['php_version']}.");
     }
 

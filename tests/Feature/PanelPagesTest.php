@@ -2,7 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\HostingPackage;
+use App\Models\PanelSetting;
+use App\Models\ParkedDomain;
 use App\Models\User;
+use App\Models\Website;
+use App\Services\PanelHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,8 +21,44 @@ class PanelPagesTest extends TestCase
             ->get('/')
             ->assertOk()
             ->assertSee('Tools')
-            ->assertSee('Manage websites')
+            ->assertSeeInOrder(['E-mail', 'Files', 'Databases', 'Domains', 'Metrics'])
+            ->assertSee('Statistics')
             ->assertSee('Services');
+    }
+
+    public function test_the_dashboard_shows_account_details_and_statistics(): void
+    {
+        config(['panel.dns_ip' => '203.0.113.10']);
+        $package = HostingPackage::default();
+        $user = User::factory()->create([
+            'domain' => 'example.test',
+            'package_id' => $package->id,
+            'last_login_ip' => '198.51.100.7',
+        ]);
+        $site = Website::create([
+            'domain' => 'example.test',
+            'document_root' => '/var/www/example.test/public_html',
+            'user_id' => $user->id,
+        ]);
+        ParkedDomain::create([
+            'user_id' => $user->id,
+            'website_id' => $site->id,
+            'domain' => 'alias.test',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/')
+            ->assertOk()
+            ->assertSee('Shared IP address')
+            ->assertSee('203.0.113.10')
+            ->assertSee('Home directory')
+            ->assertSee('/var/www/example.test/public_html')
+            ->assertSee('Last login IP')
+            ->assertSee('198.51.100.7')
+            ->assertSee('Alias domains')
+            ->assertSee('1 / '.$package->parked_domains)
+            ->assertSee('Disk usage')
+            ->assertSee('Bandwidth');
     }
 
     public function test_admin_pages_move_to_the_admin_port(): void
@@ -52,8 +93,70 @@ class PanelPagesTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get('/admin')
             ->assertOk()
+            ->assertSeeInOrder(['Accounts', 'Domains and e-mail', 'Server and databases', 'Security', 'Maintenance'])
+            ->assertSee('Server statistics')
             ->assertSee('Server information')
-            ->assertSee('Hosting packages');
+            ->assertSee('Service status')
+            ->assertSee('Hosting packages')
+            ->assertSee('Webmail (Roundcube)');
+    }
+
+    public function test_webmail_install_accepts_an_ip_address(): void
+    {
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runLong')
+                ->once()
+                ->with('webmail:install', '203.0.113.10')
+                ->andReturn("http://203.0.113.10/webmail\nRoundcube is ready.");
+        });
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.mail-delivery.webmail.install'), ['host' => '203.0.113.10'])
+            ->assertSessionHas('status');
+
+        $this->assertSame('http://203.0.113.10/webmail', PanelSetting::get('webmail_url'));
+    }
+
+    public function test_roundcube_webmail_is_connected_to_the_local_mail_server(): void
+    {
+        $helper = (string) file_get_contents(base_path('deploy/freenetly-helper'));
+        $installer = (string) file_get_contents(base_path('install.sh'));
+
+        $this->assertStringContainsString('roundcube-sqlite3', $helper);
+        $this->assertStringContainsString("default_host'] = 'ssl://localhost:993'", $helper);
+        $this->assertStringContainsString("smtp_server'] = 'tls://localhost:587'", $helper);
+        $this->assertStringContainsString('freenetly-webmail.conf', $helper);
+        $this->assertStringContainsString('webmail:install', $installer);
+        $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
+    }
+
+    public function test_admin_panel_links_stay_on_the_admin_port(): void
+    {
+        $index = (string) tempnam(sys_get_temp_dir(), 'pma');
+        config([
+            'panel.enforce_ports' => true,
+            'panel.port' => 2083,
+            'panel.admin_port' => 2087,
+            'panel.phpmyadmin_index' => $index,
+        ]);
+
+        try {
+            $this->actingAs(User::factory()->create(['role' => 'admin']))
+                ->get('https://localhost:2087/admin')
+                ->assertOk()
+                ->assertSee('https://localhost:2087/admin/php-selector')
+                ->assertSee('https://localhost:2087/phpmyadmin-signon')
+                ->assertDontSee(':2083');
+        } finally {
+            @unlink($index);
+        }
+    }
+
+    public function test_an_operator_cannot_open_the_admin_php_selector(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->get(route('admin.php-selector.index'))
+            ->assertForbidden();
     }
 
     public function test_an_operator_cannot_open_the_admin_panel(): void

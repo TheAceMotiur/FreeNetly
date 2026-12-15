@@ -172,6 +172,44 @@ require_domain() {
     printf '%s' "$domain"
 }
 
+require_host() {
+    local host="${1:-}"
+
+    if [ -z "$host" ]; then
+        fail "A domain name or IP address is required."
+    fi
+
+    if [ "${#host}" -gt 253 ]; then
+        fail "The host name is too long."
+    fi
+
+    if [[ "$host" =~ $DOMAIN_RE ]]; then
+        printf '%s' "$host"
+        return 0
+    fi
+
+    if [[ "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        local octet
+        local IFS=.
+
+        for octet in $host; do
+            if [ "$((10#$octet))" -gt 255 ]; then
+                fail "The host name is not valid."
+            fi
+        done
+
+        printf '%s' "$host"
+        return 0
+    fi
+
+    if [[ "$host" == *:* && "$host" =~ ^[0-9A-Fa-f:]+$ ]]; then
+        printf '%s' "$host"
+        return 0
+    fi
+
+    fail "The host name is not valid."
+}
+
 require_version() {
     local version="${1:-}"
 
@@ -3941,11 +3979,16 @@ EOF
         ;;
 
     webmail:install)
-        host=$(require_domain "${1:-}")
+        host=$(require_host "${1:-}")
 
         if ! command -v apt-get >/dev/null 2>&1; then
             fail "apt-get is not available on this server."
         fi
+
+        printf '%s\n' \
+            'roundcube-core roundcube/dbconfig-install boolean true' \
+            'roundcube-core roundcube/database-type select sqlite3' \
+            | debconf-set-selections
 
         if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
             if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
@@ -3965,27 +4008,69 @@ EOF
             fail "Roundcube is installed, but its web folder was not found."
         fi
 
+        config_file=""
+        for candidate in /etc/roundcube/config.inc.php /var/lib/roundcube/config/config.inc.php /usr/share/roundcube/config/config.inc.php; do
+            if [ -f "$candidate" ]; then
+                config_file="$candidate"
+                break
+            fi
+        done
+
+        if [ -z "$config_file" ]; then
+            fail "Roundcube is installed, but its config file was not found."
+        fi
+
+        install -d -o root -g root -m 0755 /etc/freenetly
+
+        if [ -s /etc/freenetly/webmail-des-key ]; then
+            des_key=$(tr -d ' \n' < /etc/freenetly/webmail-des-key)
+        else
+            des_key=$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
+            printf '%s' "$des_key" > /etc/freenetly/webmail-des-key
+            chmod 0600 /etc/freenetly/webmail-des-key
+        fi
+
+        sed -i '/^# BEGIN FreeNetly webmail$/,/^# END FreeNetly webmail$/d' "$config_file"
+        {
+            printf '\n# BEGIN FreeNetly webmail\n'
+            printf '%s\n' "\$config['product_name'] = 'FreeNetly Webmail';"
+            printf '%s\n' "\$config['default_host'] = 'ssl://localhost:993';"
+            printf '%s\n' "\$config['smtp_server'] = 'tls://localhost:587';"
+            printf '%s\n' "\$config['smtp_user'] = '%u';"
+            printf '%s\n' "\$config['smtp_pass'] = '%p';"
+            printf "\$config['des_key'] = '%s';\n" "$des_key"
+            printf '%s\n' "\$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
+            printf '%s\n' "\$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
+            printf '%s\n' '# END FreeNetly webmail'
+        } >> "$config_file"
+
         if [ -f /etc/apache2/conf-available/roundcube.conf ]; then
             a2enconf roundcube >/dev/null 2>&1 || true
-        else
-            cat > /etc/apache2/conf-available/freenetly-webmail.conf <<EOF
+        fi
+
+        # Always serve Roundcube at /webmail, also when the package uses /roundcube.
+        cat > /etc/apache2/conf-available/freenetly-webmail.conf <<EOF
 # Written by the FreeNetly panel.
 Alias /webmail $webroot
 <Directory $webroot>
     Options +FollowSymLinks
     AllowOverride All
     Require all granted
+    DirectoryIndex index.php
 </Directory>
 EOF
-            a2enconf freenetly-webmail >/dev/null 2>&1 || true
-        fi
+        a2enconf freenetly-webmail >/dev/null 2>&1 || true
 
         if ! apache2ctl configtest >/dev/null 2>&1; then
             fail "Apache rejects the webmail configuration."
         fi
 
         reload_apache
-        echo "http://$host/webmail"
+        case "$host" in
+            *:*) url_host="[$host]" ;;
+            *) url_host="$host" ;;
+        esac
+        echo "http://$url_host/webmail"
         echo "Roundcube is ready in $webroot."
         ;;
 

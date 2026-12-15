@@ -7,13 +7,16 @@ use App\Models\Mailbox;
 use App\Models\User;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
+use App\Services\WebmailInstaller;
 use Illuminate\View\View;
 
 class AdminController extends Controller
 {
-    public function index(SystemInfo $system): View
+    public function index(SystemInfo $system, WebmailInstaller $webmail): View
     {
         $overview = $system->overview();
+        $services = $system->services();
+        $webmailUrl = $webmail->url();
         $sections = [
             [
                 'title' => 'Accounts',
@@ -30,23 +33,26 @@ class AdminController extends Controller
                 'icon' => 'globe',
                 'tools' => [
                     ['label' => 'DNS zones', 'url' => route('admin.dns.index'), 'icon' => 'server'],
-                    ['label' => 'E-mail', 'url' => route('admin.mail.index'), 'icon' => 'document'],
+                    ['label' => 'E-mail', 'url' => route('admin.mail.index'), 'icon' => 'mail'],
                     ['label' => 'Mail delivery', 'url' => route('admin.mail-delivery.index'), 'icon' => 'globe'],
+                    $webmailUrl !== ''
+                        ? ['label' => 'Webmail (Roundcube)', 'url' => $webmailUrl, 'icon' => 'mail', 'external' => true]
+                        : ['label' => 'Webmail (Roundcube)', 'url' => route('admin.mail-delivery.index').'#webmail', 'icon' => 'mail'],
                 ],
             ],
             [
-                'title' => 'Server',
+                'title' => 'Server and databases',
                 'icon' => 'server',
                 'tools' => [
                     ['label' => 'Services', 'url' => route('admin.services.index'), 'icon' => 'server'],
-                    ['label' => 'PHP selector', 'url' => PanelPorts::userUrl(request(), '/php'), 'icon' => 'document'],
+                    ['label' => 'PHP selector', 'url' => route('admin.php-selector.index'), 'icon' => 'document'],
                     ['label' => 'Backups', 'url' => route('admin.backups.index'), 'icon' => 'archive'],
                     ['label' => 'Cron jobs', 'url' => route('admin.cron.index'), 'icon' => 'clock'],
-                    ['label' => 'System packages', 'url' => route('packages.index'), 'icon' => 'box'],
+                    ['label' => 'Software packages', 'url' => route('packages.index'), 'icon' => 'box'],
                 ],
             ],
             [
-                'title' => 'System',
+                'title' => 'Security',
                 'icon' => 'shield',
                 'tools' => [
                     ['label' => 'Administrator security', 'url' => route('admin.security.index'), 'icon' => 'shield'],
@@ -68,30 +74,41 @@ class AdminController extends Controller
         ];
 
         if (is_file((string) config('panel.phpmyadmin_index'))) {
-            $sections[] = [
-                'title' => 'Tools',
+            $sections[2]['tools'][] = [
+                'label' => 'phpMyAdmin',
+                'url' => PanelPorts::adminBase(request()).'/phpmyadmin-signon',
                 'icon' => 'database',
-                'tools' => [
-                    [
-                        'label' => 'phpMyAdmin',
-                        'url' => PanelPorts::userUrl(request(), '/phpmyadmin-signon'),
-                        'icon' => 'database',
-                        'external' => true,
-                    ],
-                ],
+                'external' => true,
             ];
         }
+
+        $servicesRunning = count(array_filter($services, fn (array $service): bool => $service['active']));
+        $accountCount = User::whereNotNull('domain')->count();
+        $resellerCount = User::where('is_reseller', true)->count();
+        $resellerAccounts = User::whereNotNull('reseller_id')->count();
+        $dnsCount = DnsZone::count();
+        $mailboxCount = Mailbox::count();
 
         return view('admin.index', [
             'sections' => $sections,
             'system' => $overview,
-            'services' => $system->services(),
+            'services' => $services,
+            'servicesRunning' => $servicesRunning,
             'alerts' => cache('panel.alerts', ['checked_at' => null, 'items' => []]),
-            'accountCount' => User::whereNotNull('domain')->count(),
-            'resellerCount' => User::where('is_reseller', true)->count(),
-            'resellerAccounts' => User::whereNotNull('reseller_id')->count(),
-            'dnsCount' => DnsZone::count(),
-            'mailboxCount' => Mailbox::count(),
+            'webmail' => $webmailUrl,
+            'stats' => [
+                ['label' => 'Accounts', 'value' => (string) $accountCount],
+                ['label' => 'Resellers', 'value' => (string) $resellerCount],
+                ['label' => 'Managed accounts', 'value' => (string) $resellerAccounts],
+                ['label' => 'DNS zones', 'value' => (string) $dnsCount],
+                ['label' => 'Mailboxes', 'value' => (string) $mailboxCount],
+                ['label' => 'Webmail', 'value' => $webmailUrl !== '' ? 'Configured' : 'Not set'],
+            ],
+            'accountCount' => $accountCount,
+            'resellerCount' => $resellerCount,
+            'resellerAccounts' => $resellerAccounts,
+            'dnsCount' => $dnsCount,
+            'mailboxCount' => $mailboxCount,
         ]);
     }
 }

@@ -49,7 +49,7 @@
     @endif
 </div>
 
-<div class="panel">
+<div class="panel" id="mailboxes">
     <h2>Mailboxes ({{ $mailboxes->total() }}@if ($package) of {{ $package->mailboxes }}@endif)</h2>
 
     <form method="GET" action="{{ route($prefix.'.index') }}" class="field" style="margin-bottom:12px">
@@ -193,7 +193,7 @@
     @endif
 </div>
 
-<div class="panel">
+<div class="panel" id="aliases">
     <h2>Aliases and forwarders ({{ $aliases->count() }}@if ($package) of {{ $package->mail_aliases }}@endif)</h2>
     <p class="muted" style="font-size:13px;margin:0 0 14px">
         An alias sends mail for one address to another address. Use it for a role address
@@ -286,7 +286,7 @@
     </table>
 </div>
 
-<div class="panel">
+<div class="panel" id="protection">
     <h2>Spam and virus protection</h2>
     <p class="muted" style="font-size:13px;margin:0 0 14px">
         Set the spam score and the virus check for each mail domain. A lower score
@@ -361,11 +361,11 @@
     @endforelse
 </div>
 
-<div class="panel">
+<div class="panel" id="settings">
     <h2>Mail client settings</h2>
     @if ($webmail !== '')
         <p style="margin:0 0 12px">
-            <a class="btn small" href="{{ $webmail }}" target="_blank" rel="noopener">Open webmail</a>
+            <a class="btn small" href="{{ $webmail }}" target="_blank" rel="noopener">Open Roundcube webmail</a>
         </p>
     @endif
     <table>

@@ -38,10 +38,14 @@ class MailDeliveryController extends Controller
     public function webmailInstall(Request $request, WebmailInstaller $webmail): RedirectResponse
     {
         $data = $request->validate([
-            'host' => ['required', 'string', 'max:253', 'regex:'.DnsZone::DOMAIN_REGEX],
+            'host' => ['required', 'string', 'max:253'],
         ]);
 
         $host = strtolower(trim($data['host']));
+
+        if (preg_match(DnsZone::DOMAIN_REGEX, $host) !== 1 && filter_var($host, FILTER_VALIDATE_IP) === false) {
+            return back()->withInput()->with('error', 'Use a domain name or an IP address for the webmail server name.');
+        }
 
         try {
             $result = $webmail->install($host);

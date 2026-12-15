@@ -236,6 +236,33 @@ class PhpSelectorTest extends TestCase
         $this->assertSame(['mysqli'], $site->fresh()->php_extensions);
     }
 
+    public function test_an_admin_uses_the_php_selector_on_the_admin_route(): void
+    {
+        $this->account();
+        $site = $this->site('example.com');
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('configurePhp')->once();
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($admin)
+            ->get(route('admin.php-selector.index'))
+            ->assertOk()
+            ->assertSee('example.com')
+            ->assertSee(route('admin.php-selector.update', $site), false);
+
+        $this->actingAs($admin)
+            ->post(route('admin.php-selector.update', $site), $this->settings([
+                'php_extensions_mode' => 'custom',
+                'php_extensions' => ['mysqli'],
+            ]))
+            ->assertRedirect(route('admin.php-selector.index'))
+            ->assertSessionHas('status');
+
+        $this->assertSame(['mysqli'], $site->fresh()->php_extensions);
+    }
+
     public function test_a_helper_error_keeps_the_old_configuration(): void
     {
         $user = $this->account();

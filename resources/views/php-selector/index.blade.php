@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends($adminPanel ? 'layouts.whm' : 'layouts.app')
 
 @section('title', 'PHP selector')
 
@@ -54,7 +54,7 @@
                 @endif
             </p>
 
-            <form method="POST" action="{{ route('websites.php-selector.update', $website) }}">
+            <form method="POST" action="{{ $adminPanel ? route('admin.php-selector.update', $website) : route('websites.php-selector.update', $website) }}">
                 @csrf
                 <input type="hidden" name="website_id" value="{{ $website->id }}">
 
@@ -145,9 +145,11 @@
 
                 <button type="submit" class="btn">Save PHP settings</button>
 
-                <a class="btn ghost small" style="margin-left:6px" href="{{ route('websites.php-settings', $website) }}">
-                    Simple settings page
-                </a>
+                @unless ($adminPanel)
+                    <a class="btn ghost small" style="margin-left:6px" href="{{ route('websites.php-settings', $website) }}">
+                        Simple settings page
+                    </a>
+                @endunless
             </form>
         </div>
     @empty

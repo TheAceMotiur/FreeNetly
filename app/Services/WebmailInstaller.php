@@ -30,7 +30,10 @@ class WebmailInstaller
         $url = trim((string) strtok($output, "\n"));
 
         if (preg_match('#^https?://#', $url) !== 1) {
-            $url = 'http://'.$host.'/webmail';
+            $urlHost = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+                ? '['.$host.']'
+                : $host;
+            $url = 'http://'.$urlHost.'/webmail';
         }
 
         PanelSetting::put(self::SETTING, $url);

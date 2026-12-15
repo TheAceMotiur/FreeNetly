@@ -52,6 +52,17 @@
             <circle cx="11" cy="11" r="6.5"/>
             <path d="m16 16 4 4"/>
             @break
+        @case('mail')
+            <rect x="3" y="5" width="18" height="14" rx="2"/>
+            <path d="m3 7 9 6 9-6"/>
+            @break
+        @case('folder')
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+            @break
+        @case('chart')
+            <path d="M3 20h18"/>
+            <path d="M7 20v-6M12 20V8M17 20v-9"/>
+            @break
         @case('document')
             <path d="M7 3h7l4 4v14H7V3Z"/>
             <path d="M14 3v5h4M10 12h6M10 16h6"/>
