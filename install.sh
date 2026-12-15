@@ -481,6 +481,9 @@ if [ "$GITHUB_REF_WAS_SET" = "1" ]; then GITHUB_REF_PREV="$GITHUB_REF"; fi
 [ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
 [ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
 [ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$CONTACT_EMAIL"
+case "$ACME_EMAIL_PREV" in
+    *@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) ACME_EMAIL_PREV="" ;;
+esac
 [ -n "$ALERTS_PREV" ] || ALERTS_PREV=true
 [ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$CONTACT_EMAIL"
 [ -n "$SESSION_MINUTES_PREV" ] || SESSION_MINUTES_PREV=30

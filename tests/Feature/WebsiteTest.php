@@ -180,6 +180,29 @@ class WebsiteTest extends TestCase
         $this->assertDatabaseHas('mailboxes', ['email' => 'info@shop.example.com']);
     }
 
+    public function test_https_uses_the_site_domain_when_the_acme_email_is_reserved(): void
+    {
+        config(['panel.acme_email' => 'admin@freenetly.local', 'panel.dns_ip' => '']);
+
+        $user = User::factory()->create();
+        $website = Website::create([
+            'domain' => 'example.com',
+            'document_root' => '/var/www/example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('secure')->once()->with('example.com', 'admin@example.com');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($user)
+            ->post(route('websites.secure', $website))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseHas('websites', ['id' => $website->id, 'https' => true]);
+    }
+
     public function test_a_website_can_be_enabled_and_disabled(): void
     {
         $user = User::factory()->create();

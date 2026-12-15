@@ -199,11 +199,7 @@ class WebsiteController extends Controller
     {
         $this->authorizeSite($request, $website);
 
-        $email = (string) config('panel.acme_email');
-
-        if ($email === '') {
-            return back()->with('error', 'Set PANEL_ACME_EMAIL in the panel .env file first.');
-        }
+        $email = $this->acmeEmail($website->domain);
 
         $dnsWarning = $this->dnsWarning($website->domain);
 
@@ -814,6 +810,27 @@ class WebsiteController extends Controller
 
         return redirect()->route('backups.index')
             ->with('status', 'The backup of '.$website->domain.' is ready: '.$backup->filename);
+    }
+
+    /**
+     * Let's Encrypt rejects reserved addresses such as admin@freenetly.local.
+     * Use the site domain when the panel has no usable contact address.
+     */
+    private function acmeEmail(string $domain): string
+    {
+        $email = strtolower(trim((string) config('panel.acme_email')));
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
+            foreach (['.local', '.localhost', '.test', '.invalid', '.example'] as $suffix) {
+                if (str_ends_with($email, $suffix)) {
+                    return 'admin@'.$domain;
+                }
+            }
+
+            return $email;
+        }
+
+        return 'admin@'.$domain;
     }
 
     /**

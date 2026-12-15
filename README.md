@@ -43,7 +43,8 @@ sudo ./install.sh --port=2083 --admin-port=2087 --email=you@example.com
 ```
 
 `--email` sets the contact address for alerts and Let's Encrypt. It is not a
-panel login.
+panel login. When the address is not valid for Let's Encrypt, the panel uses
+`admin@` and the site domain for the certificate request.
 
 Give the public address of the server with `--ip=` when the server has more
 than one address, for example a private address on a VPS network. The installer

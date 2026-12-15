@@ -1347,7 +1347,13 @@ EOF
         email="${2:-}"
         docroot="$WEB_ROOT/$domain/public_html"
 
-        if [[ ! "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
+        # Let's Encrypt rejects reserved addresses such as admin@freenetly.local.
+        # Use the site domain when the panel has no usable contact address.
+        case "$email" in
+            ''|*@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) email="admin@$domain" ;;
+        esac
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
             fail "A valid e-mail address is required for Let's Encrypt."
         fi
 
