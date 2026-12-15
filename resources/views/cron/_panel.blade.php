@@ -5,8 +5,12 @@
         <div class="field">
             <label>
                 Website (runs as its user)
-                <select name="website_id">
-                    <option value="">None (runs as www-data)</option>
+                <select name="website_id" @required(! auth()->user()->isAdmin())>
+                    @if (auth()->user()->isAdmin())
+                        <option value="">None (runs as www-data)</option>
+                    @else
+                        <option value="">Choose a website</option>
+                    @endif
                     @foreach ($websites as $website)
                         <option value="{{ $website->id }}" @selected(old('website_id') == $website->id)>
                             {{ $website->domain }} ({{ $website->system_user ?? 'www-data' }})
@@ -58,6 +62,38 @@
                 </td>
                 <td>
                     <div class="row-actions">
+                        <details class="more">
+                            <summary class="btn ghost small">Edit</summary>
+                            <div class="more-box">
+                                <form method="POST" action="{{ route($prefix.'.update', $job) }}">
+                                    @csrf
+                                    <label>
+                                        Website (runs as its user)
+                                        <select name="website_id" @required(! auth()->user()->isAdmin())>
+                                            @if (auth()->user()->isAdmin())
+                                                <option value="">None (runs as www-data)</option>
+                                            @else
+                                                <option value="">Choose a website</option>
+                                            @endif
+                                            @foreach ($websites as $website)
+                                                <option value="{{ $website->id }}" @selected($job->website_id === $website->id)>
+                                                    {{ $website->domain }} ({{ $website->system_user ?? 'www-data' }})
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                    </label>
+                                    <label>
+                                        Schedule
+                                        <input type="text" name="schedule" value="{{ $job->schedule }}" required maxlength="100">
+                                    </label>
+                                    <label>
+                                        Command
+                                        <input type="text" name="command" value="{{ $job->command }}" required maxlength="1000">
+                                    </label>
+                                    <button type="submit" class="btn small">Save job</button>
+                                </form>
+                            </div>
+                        </details>
                         <form method="POST" action="{{ route($prefix.'.toggle', $job) }}" class="inline">
                             @csrf
                             <button type="submit" class="btn ghost small">{{ $job->enabled ? 'Pause' : 'Resume' }}</button>

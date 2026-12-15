@@ -166,6 +166,86 @@ code{font-size:13px}
   .whm-mobile-nav{display:flex}
   .whm-main{padding:16px}
 }
+@media (max-width:700px){
+  .field label{min-width:100%;flex-basis:100%}
+  .mail-table thead{display:none}
+  .mail-table,.mail-table tbody,.mail-table tr,.mail-table td{display:block;width:100%}
+  .mail-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .mail-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .mail-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .mail-table td.mail-actions{display:block;padding-top:8px}
+  .mail-table td.mail-actions::before,.mail-table td.mail-empty::before{display:none}
+  .mail-table td.mail-empty{display:block}
+  .mail-table .row-actions{justify-content:flex-start}
+  .alias-table thead{display:none}
+  .alias-table,.alias-table tbody,.alias-table tr,.alias-table td{display:block;width:100%}
+  .alias-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .alias-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .alias-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .alias-table td.alias-actions{display:block;padding-top:8px}
+  .alias-table td.alias-actions::before,.alias-table td.alias-empty::before{display:none}
+  .alias-table td.alias-empty{display:block}
+  .alias-table .row-actions{justify-content:flex-start}
+  .dns-table thead{display:none}
+  .dns-table,.dns-table tbody,.dns-table tr,.dns-table td{display:block;width:100%}
+  .dns-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .dns-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .dns-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .dns-table td.dns-actions{display:block;padding-top:8px}
+  .dns-table td.dns-actions::before,.dns-table td[colspan]::before{display:none}
+  .dns-table td[colspan]{display:block}
+  .dns-table .row-actions{justify-content:flex-start}
+  .reseller-package-table thead,.reseller-account-table thead{display:none}
+  .reseller-package-table,.reseller-package-table tbody,.reseller-package-table tr,.reseller-package-table td,
+  .reseller-account-table,.reseller-account-table tbody,.reseller-account-table tr,.reseller-account-table td{display:block;width:100%}
+  .reseller-package-table tr,.reseller-account-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .reseller-package-table td,.reseller-account-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .reseller-package-table td::before,.reseller-account-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .reseller-account-table td.reseller-actions{display:block;padding-top:8px}
+  .reseller-account-table td.reseller-actions::before,.reseller-package-table td.reseller-empty::before,.reseller-account-table td.reseller-empty::before{display:none}
+  .reseller-package-table td.reseller-empty,.reseller-account-table td.reseller-empty{display:block}
+  .reseller-account-table .row-actions{justify-content:flex-start}
+  .panel-user-table thead,.admin-reseller-table thead{display:none}
+  .panel-user-table,.panel-user-table tbody,.panel-user-table tr,.panel-user-table td,
+  .admin-reseller-table,.admin-reseller-table tbody,.admin-reseller-table tr,.admin-reseller-table td{display:block;width:100%}
+  .panel-user-table tr,.admin-reseller-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .panel-user-table td,.admin-reseller-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .panel-user-table td::before,.admin-reseller-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .panel-user-table td.user-actions,.admin-reseller-table td.admin-reseller-actions{display:block;padding-top:8px}
+  .panel-user-table td.user-actions::before,.admin-reseller-table td.admin-reseller-actions::before,.panel-user-table td.user-empty::before,.admin-reseller-table td.admin-reseller-empty::before{display:none}
+  .panel-user-table td.user-empty,.admin-reseller-table td.admin-reseller-empty{display:block}
+  .panel-user-table .row-actions,.admin-reseller-table .row-actions{justify-content:flex-start}
+  .account-table thead{display:none}
+  .account-table,.account-table tbody,.account-table tr,.account-table td{display:block;width:100%}
+  .account-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .account-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .account-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .account-table td.account-actions{display:block;padding-top:8px}
+  .account-table td.account-actions::before,.account-table td.account-empty::before{display:none}
+  .account-table td.account-empty{display:block}
+  .account-table .row-actions{justify-content:flex-start}
+  .hosting-package-table thead{display:none}
+  .hosting-package-table,.hosting-package-table tbody,.hosting-package-table tr,.hosting-package-table td{display:block;width:100%}
+  .hosting-package-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .hosting-package-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important}
+  .hosting-package-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .hosting-package-table td.hosting-package-actions{display:block;padding-top:8px}
+  .hosting-package-table td.hosting-package-actions::before,.hosting-package-table td.hosting-package-empty::before{display:none}
+  .hosting-package-table td.hosting-package-empty{display:block}
+  .hosting-package-table .row-actions{justify-content:flex-start}
+  .website-table thead{display:none}
+  .website-table,.website-table tbody,.website-table tr,.website-table td{display:block;width:100%}
+  .website-table tr{border:1px solid var(--line);border-radius:9px;padding:8px 0;margin-bottom:10px}
+  .website-table td{border:0;padding:5px 12px;display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left!important;overflow-wrap:anywhere}
+  .website-table td::before{content:attr(data-label);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);flex:0 0 86px}
+  .website-table td[data-label="Domain"]{display:block}
+  .website-table td[data-label="Domain"]::before{display:block;margin-bottom:2px}
+  .website-table td > div{min-width:0;overflow-wrap:anywhere}
+  .website-table td.website-actions{display:block;padding-top:8px}
+  .website-table td.website-actions::before,.website-table td.website-empty::before{display:none}
+  .website-table td.website-empty{display:block}
+  .website-table .row-actions{justify-content:flex-start}
+}
 @media (max-width:460px){
   .tool-tile{padding:10px 8px;font-size:13.5px;align-items:flex-start}
   .tool-tile .tile-icon{width:28px;height:28px}

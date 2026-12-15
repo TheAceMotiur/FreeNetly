@@ -23,6 +23,7 @@ class PasswordResetController extends Controller
 
     public function email(Request $request): RedirectResponse
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
         $request->validate(['email' => ['required', 'string', 'email']]);
 
         $status = Password::sendResetLink($request->only('email'));
@@ -42,6 +43,8 @@ class PasswordResetController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+
         $data = $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'string', 'email'],

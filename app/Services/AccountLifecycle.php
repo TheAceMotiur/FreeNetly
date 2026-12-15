@@ -3,7 +3,10 @@
 namespace App\Services;
 
 use App\Models\CronJob;
+use App\Models\DnsZone;
 use App\Models\FtpAccount;
+use App\Models\MailAlias;
+use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\ParkedDomain;
 use App\Models\User;
@@ -19,6 +22,8 @@ class AccountLifecycle
         private readonly PanelHelper $helper,
         private readonly ManagedDatabases $databases,
         private readonly SiteFiles $files,
+        private readonly MailAccounts $mail,
+        private readonly DnsZones $dns,
     ) {}
 
     public function suspend(User $user): void
@@ -29,6 +34,11 @@ class AccountLifecycle
             } catch (Throwable $exception) {
                 report($exception);
             }
+        }
+
+        // A reseller goes offline with the accounts it made.
+        foreach ($user->subAccounts()->get() as $sub) {
+            $this->suspend($sub);
         }
 
         $user->update(['suspended_at' => now()]);
@@ -46,6 +56,11 @@ class AccountLifecycle
             }
         }
 
+        // The accounts of a reseller come back with it.
+        foreach ($user->subAccounts()->get() as $sub) {
+            $this->resume($sub);
+        }
+
         $user->update(['suspended_at' => null]);
 
         Audit::log('account.resume', 'Resumed account '.($user->domain ?: $user->email));
@@ -60,6 +75,41 @@ class AccountLifecycle
     public function terminate(User $user): array
     {
         $problems = [];
+        $siteIds = Website::where('user_id', $user->id)->pluck('id')->all();
+        $domains = Website::where('user_id', $user->id)->pluck('domain')
+            ->push($user->domain)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        // Remove mail first. The website rows cascade, so a delete of the row
+        // alone would leave the Maildir folder on disk.
+        $mailboxes = Mailbox::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->get();
+
+        foreach ($mailboxes as $mailbox) {
+            try {
+                $this->mail->delete($mailbox);
+            } catch (Throwable $exception) {
+                $problems[] = $exception->getMessage();
+                report($exception);
+            }
+        }
+
+        $aliases = MailAlias::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->get();
+
+        foreach ($aliases as $alias) {
+            try {
+                $alias->delete();
+            } catch (Throwable $exception) {
+                $problems[] = $exception->getMessage();
+                report($exception);
+            }
+        }
 
         foreach (FtpAccount::where('user_id', $user->id)->get() as $ftp) {
             try {
@@ -81,7 +131,12 @@ class AccountLifecycle
             }
         }
 
-        foreach (CronJob::where('user_id', $user->id)->get() as $job) {
+        // Also take the jobs an admin added to a site of this account.
+        $jobs = CronJob::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->get();
+
+        foreach ($jobs as $job) {
             try {
                 $this->helper->run('cron:delete', (string) $job->id);
                 $job->delete();
@@ -105,6 +160,24 @@ class AccountLifecycle
             try {
                 $this->helper->run('site:delete', $website->domain);
                 $website->delete();
+            } catch (Throwable $exception) {
+                $problems[] = $exception->getMessage();
+                report($exception);
+            }
+        }
+
+        foreach ($domains as $domain) {
+            $zone = DnsZone::where('domain', $domain)->first();
+
+            if ($zone === null
+                || Website::where('domain', $domain)->exists()
+                || User::where('domain', $domain)->where('id', '!=', $user->id)->exists()
+                || ParkedDomain::where('domain', $domain)->exists()) {
+                continue;
+            }
+
+            try {
+                $this->dns->destroy($zone);
             } catch (Throwable $exception) {
                 $problems[] = $exception->getMessage();
                 report($exception);

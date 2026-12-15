@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\MailAlias;
 use App\Models\Mailbox;
 use Throwable;
 
@@ -18,9 +19,11 @@ class MailDelivery
     public function domains(): array
     {
         $names = Mailbox::query()->pluck('email')
-            ->map(fn ($email) => strtolower(substr((string) strrchr((string) $email, '@'), 1)))
+            ->merge(MailAlias::query()->pluck('alias'))
+            ->map(fn ($address) => $this->domainOf((string) $address))
             ->filter()
             ->unique()
+            ->sort()
             ->values();
 
         $expected = (string) config('panel.dns_ip');
@@ -31,6 +34,19 @@ class MailDelivery
         }
 
         return $results;
+    }
+
+    /**
+     * The domain has a mailbox, an alias or a catch-all address.
+     */
+    public function hasDomain(string $domain): bool
+    {
+        $suffix = '@'.strtolower($domain);
+
+        return Mailbox::query()->pluck('email')
+            ->contains(fn ($email) => str_ends_with(strtolower((string) $email), $suffix))
+            || MailAlias::query()->pluck('alias')
+                ->contains(fn ($alias) => str_ends_with(strtolower((string) $alias), $suffix));
     }
 
     /**
@@ -138,6 +154,41 @@ class MailDelivery
         $this->helper->run('mail:flush');
     }
 
+    /**
+     * Check the public DNS and the local mail ports of one domain.
+     *
+     * @return list<array{name: string, ok: bool, found: string, hint: string}>
+     */
+    public function test(string $domain): array
+    {
+        $results = $this->checks($domain, (string) config('panel.dns_ip'));
+
+        foreach ([
+            ['SMTP port 25', 25, 'Incoming mail from other servers.'],
+            ['Submission port 587', 587, 'Outgoing mail with STARTTLS.'],
+            ['IMAP over SSL port 993', 993, 'Mail client incoming mail.'],
+            ['POP3 over SSL port 995', 995, 'Mail client incoming mail.'],
+        ] as [$name, $port, $hint]) {
+            $connection = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
+            $banner = '';
+
+            if (is_resource($connection)) {
+                stream_set_timeout($connection, 1);
+                $banner = trim((string) fgets($connection, 200));
+                fclose($connection);
+            }
+
+            $results[] = [
+                'name' => $name,
+                'ok' => $banner !== '',
+                'found' => $banner !== '' ? $banner : 'no answer',
+                'hint' => $hint.' Start the mail service if the port is closed.',
+            ];
+        }
+
+        return $results;
+    }
+
     public function clear(): void
     {
         $this->helper->run('mail:clear');
@@ -164,5 +215,12 @@ class MailDelivery
         }
 
         return null;
+    }
+
+    private function domainOf(string $address): string
+    {
+        $at = strrchr($address, '@');
+
+        return $at === false ? '' : strtolower(substr($at, 1));
     }
 }

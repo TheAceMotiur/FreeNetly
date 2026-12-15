@@ -25,13 +25,18 @@ use App\Http\Controllers\ParkedDomainController;
 use App\Http\Controllers\PasswordChangeController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PhpMyAdminController;
+use App\Http\Controllers\PhpSelectorController;
 use App\Http\Controllers\QuotaController;
+use App\Http\Controllers\ResellerController;
+use App\Http\Controllers\ResellerPanelController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SlowTasksController;
 use App\Http\Controllers\TwoFactorChallengeController;
 use App\Http\Controllers\UserAccountController;
+use App\Http\Controllers\UserApiTokenController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\UserDnsController;
 use App\Http\Controllers\WebsiteController;
 use App\Http\Controllers\WordPressController;
 use Illuminate\Support\Facades\Route;
@@ -73,8 +78,13 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/websites/{website}/secure', [WebsiteController::class, 'secure'])->name('websites.secure');
         Route::post('/websites/{website}/https-only', [WebsiteController::class, 'httpsOnly'])->name('websites.https-only');
         Route::post('/websites/{website}/php', [WebsiteController::class, 'changePhp'])->name('websites.php');
+        Route::post('/websites/{website}/domain', [WebsiteController::class, 'changeDomain'])->name('websites.domain');
         Route::get('/websites/{website}/php-settings', [WebsiteController::class, 'phpSettingsForm'])->name('websites.php-settings');
         Route::post('/websites/{website}/php-settings', [WebsiteController::class, 'phpSettings'])->name('websites.php-settings.store');
+        Route::get('/php', [PhpSelectorController::class, 'index'])->name('php-selector.index');
+        Route::post('/websites/{website}/php-selector', [PhpSelectorController::class, 'update'])->name('websites.php-selector.update');
+        Route::post('/websites/{website}/scan', [WebsiteController::class, 'scan'])->name('websites.scan');
+        Route::post('/websites/{website}/waf', [WebsiteController::class, 'waf'])->name('websites.waf');
         Route::get('/websites/{website}/logs', [WebsiteController::class, 'logs'])->name('websites.logs');
         Route::post('/websites/{website}/backup', [WebsiteController::class, 'backup'])->name('websites.backup');
         Route::post('/websites/{website}/staging', [WebsiteController::class, 'staging'])->name('websites.staging');
@@ -98,6 +108,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/cron', [CronJobController::class, 'index'])->name('cron.index');
         Route::post('/cron', [CronJobController::class, 'store'])->name('cron.store');
+        Route::post('/cron/{job}', [CronJobController::class, 'update'])->name('cron.update');
         Route::post('/cron/{job}/toggle', [CronJobController::class, 'toggle'])->name('cron.toggle');
         Route::delete('/cron/{job}', [CronJobController::class, 'destroy'])->name('cron.destroy');
 
@@ -123,10 +134,17 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/mail', [MailController::class, 'index'])->name('mail.index');
         Route::post('/mail', [MailController::class, 'store'])->name('mail.store');
         Route::delete('/mail/{mailbox}', [MailController::class, 'destroy'])->name('mail.destroy');
+        Route::post('/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('mail.toggle');
         Route::post('/mail/{mailbox}/password', [MailController::class, 'password'])->name('mail.password');
         Route::post('/mail/{mailbox}/quota', [MailController::class, 'quota'])->name('mail.quota');
         Route::post('/mail/aliases', [MailController::class, 'aliasStore'])->name('mail.aliases.store');
+        Route::post('/mail/catch-all', [MailController::class, 'catchAll'])->name('mail.catch-all');
+        Route::delete('/mail/catch-all/{website}', [MailController::class, 'catchAllDestroy'])->name('mail.catch-all.delete');
         Route::delete('/mail/aliases/{alias}', [MailController::class, 'aliasDestroy'])->name('mail.aliases.destroy');
+        Route::post('/mail/protection/{website}', [MailController::class, 'protection'])->name('mail.protection');
+        Route::post('/mail/protection/{website}/rules', [MailController::class, 'ruleStore'])->name('mail.protection.rules.store');
+        Route::delete('/mail/protection-rules/{rule}', [MailController::class, 'ruleDestroy'])->name('mail.protection.rules.destroy');
+        Route::post('/mail/{mailbox}/autoresponder', [MailController::class, 'autoresponder'])->name('mail.autoresponder');
 
         Route::get('/ftp', [FtpController::class, 'index'])->name('ftp.index');
         Route::post('/ftp', [FtpController::class, 'store'])->name('ftp.store');
@@ -137,10 +155,34 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/parked-domains', [ParkedDomainController::class, 'store'])->name('parked.store');
         Route::delete('/parked-domains/{parkedDomain}', [ParkedDomainController::class, 'destroy'])->name('parked.destroy');
 
+        Route::get('/dns', [UserDnsController::class, 'index'])->name('dns.index');
+        Route::post('/dns', [UserDnsController::class, 'store'])->name('dns.store');
+        Route::post('/dns/{zone}/records', [UserDnsController::class, 'recordStore'])->name('dns.records.store');
+        Route::put('/dns/{zone}/records/{record}', [UserDnsController::class, 'recordUpdate'])->name('dns.records.update');
+        Route::delete('/dns/{zone}/records/{record}', [UserDnsController::class, 'recordDestroy'])->name('dns.records.destroy');
+
+        Route::middleware('reseller')->group(function () {
+            Route::get('/reseller', [ResellerPanelController::class, 'index'])->name('reseller.index');
+            Route::post('/reseller/accounts', [ResellerPanelController::class, 'store'])->name('reseller.accounts.store');
+            Route::post('/reseller/accounts/bulk', [ResellerPanelController::class, 'bulk'])->name('reseller.accounts.bulk');
+            Route::post('/reseller/accounts/{account}/suspend', [ResellerPanelController::class, 'suspend'])->name('reseller.accounts.suspend');
+            Route::post('/reseller/accounts/{account}/resume', [ResellerPanelController::class, 'resume'])->name('reseller.accounts.resume');
+            Route::post('/reseller/accounts/{account}/password', [ResellerPanelController::class, 'password'])->name('reseller.accounts.password');
+            Route::post('/reseller/accounts/{account}/reset-link', [ResellerPanelController::class, 'resetLink'])->name('reseller.accounts.reset-link');
+            Route::post('/reseller/accounts/{account}/package', [ResellerPanelController::class, 'package'])->name('reseller.accounts.package');
+            Route::delete('/reseller/accounts/{account}', [ResellerPanelController::class, 'destroy'])->name('reseller.accounts.destroy');
+        });
+
         Route::get('/wordpress', [WordPressController::class, 'index'])->name('wordpress.index');
         Route::post('/wordpress', [WordPressController::class, 'store'])->name('wordpress.store');
 
         Route::get('/account', [UserAccountController::class, 'show'])->name('account.show');
+        Route::post('/account', [UserAccountController::class, 'update'])->name('account.update');
+        Route::get('/account/activity', [UserAccountController::class, 'activity'])->name('account.activity');
+
+        Route::get('/api-tokens', [UserApiTokenController::class, 'index'])->name('api-tokens.index');
+        Route::post('/api-tokens', [UserApiTokenController::class, 'store'])->name('api-tokens.store');
+        Route::delete('/api-tokens/{token}', [UserApiTokenController::class, 'destroy'])->name('api-tokens.destroy');
 
         Route::get('/phpmyadmin-signon', [PhpMyAdminController::class, 'signon'])->name('phpmyadmin.signon');
 
@@ -157,12 +199,18 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/accounts', [AccountController::class, 'index'])->name('accounts.index');
         Route::post('/accounts', [AccountController::class, 'store'])->name('accounts.store');
+        Route::post('/accounts/bulk', [AccountController::class, 'bulk'])->name('accounts.bulk');
         Route::post('/accounts/{account}/suspend', [AccountController::class, 'suspend'])->name('accounts.suspend');
         Route::post('/accounts/{account}/resume', [AccountController::class, 'resume'])->name('accounts.resume');
         Route::post('/accounts/{account}/password', [AccountController::class, 'password'])->name('accounts.password');
         Route::post('/accounts/{account}/reset-link', [AccountController::class, 'resetLink'])->name('accounts.reset-link');
         Route::post('/accounts/{account}/package', [AccountController::class, 'package'])->name('accounts.package');
         Route::post('/accounts/{account}/terminate', [AccountController::class, 'terminate'])->name('accounts.terminate');
+
+        Route::get('/admin/resellers', [ResellerController::class, 'index'])->name('resellers.index');
+        Route::post('/admin/resellers', [ResellerController::class, 'store'])->name('resellers.store');
+        Route::post('/admin/resellers/{reseller}/limits', [ResellerController::class, 'limits'])->name('resellers.limits');
+        Route::post('/admin/resellers/{reseller}/revoke', [ResellerController::class, 'revoke'])->name('resellers.revoke');
 
         Route::get('/panel-update', [PanelUpdateController::class, 'index'])->name('panel-update.index');
         Route::post('/panel-update', [PanelUpdateController::class, 'store'])->name('panel-update.store');
@@ -171,6 +219,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/hosting-packages', [HostingPackageController::class, 'index'])->name('hosting-packages.index');
         Route::post('/hosting-packages', [HostingPackageController::class, 'store'])->name('hosting-packages.store');
         Route::post('/hosting-packages/{package}/default', [HostingPackageController::class, 'makeDefault'])->name('hosting-packages.default');
+        Route::post('/hosting-packages/{package}', [HostingPackageController::class, 'update'])->name('hosting-packages.update');
+        Route::delete('/hosting-packages/{package}', [HostingPackageController::class, 'destroy'])->name('hosting-packages.destroy');
 
         Route::get('/packages', [PackageController::class, 'index'])->name('packages.index');
         Route::post('/packages/install', [PackageController::class, 'install'])->name('packages.install');
@@ -182,6 +232,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::post('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::post('/users/{user}/two-factor', [UserController::class, 'resetTwoFactor'])->name('users.two-factor.reset');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
 
         Route::get('/admin/services', [ServiceController::class, 'index'])->name('admin.services.index');
@@ -191,6 +243,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/admin/backups', [BackupController::class, 'index'])->name('admin.backups.index');
         Route::post('/admin/backups', [BackupController::class, 'store'])->name('admin.backups.store');
         Route::post('/admin/backups/schedule', [BackupController::class, 'schedule'])->name('admin.backups.schedule');
+        Route::post('/admin/backups/remote', [BackupController::class, 'remoteSave'])->name('admin.backups.remote');
+        Route::delete('/admin/backups/remote/{target}', [BackupController::class, 'remoteDestroy'])->name('admin.backups.remote.delete');
         Route::post('/admin/backups/drill', [BackupController::class, 'drill'])->name('admin.backups.drill');
         Route::get('/admin/backups/{backup}/download', [BackupController::class, 'download'])->name('admin.backups.download');
         Route::post('/admin/backups/{backup}/verify', [BackupController::class, 'verify'])->name('admin.backups.verify');
@@ -204,22 +258,33 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/admin/cron', [CronJobController::class, 'index'])->name('admin.cron.index');
         Route::post('/admin/cron', [CronJobController::class, 'store'])->name('admin.cron.store');
+        Route::post('/admin/cron/{job}', [CronJobController::class, 'update'])->name('admin.cron.update');
         Route::post('/admin/cron/{job}/toggle', [CronJobController::class, 'toggle'])->name('admin.cron.toggle');
         Route::delete('/admin/cron/{job}', [CronJobController::class, 'destroy'])->name('admin.cron.destroy');
 
         Route::get('/admin/mail', [MailController::class, 'index'])->name('admin.mail.index');
         Route::post('/admin/mail', [MailController::class, 'store'])->name('admin.mail.store');
         Route::delete('/admin/mail/{mailbox}', [MailController::class, 'destroy'])->name('admin.mail.destroy');
+        Route::post('/admin/mail/{mailbox}/toggle', [MailController::class, 'toggle'])->name('admin.mail.toggle');
         Route::post('/admin/mail/{mailbox}/password', [MailController::class, 'password'])->name('admin.mail.password');
         Route::post('/admin/mail/{mailbox}/quota', [MailController::class, 'quota'])->name('admin.mail.quota');
         Route::post('/admin/mail/aliases', [MailController::class, 'aliasStore'])->name('admin.mail.aliases.store');
+        Route::post('/admin/mail/catch-all', [MailController::class, 'catchAll'])->name('admin.mail.catch-all');
+        Route::delete('/admin/mail/catch-all/{website}', [MailController::class, 'catchAllDestroy'])->name('admin.mail.catch-all.delete');
         Route::delete('/admin/mail/aliases/{alias}', [MailController::class, 'aliasDestroy'])->name('admin.mail.aliases.destroy');
+        Route::post('/admin/mail/protection/{website}', [MailController::class, 'protection'])->name('admin.mail.protection');
+        Route::post('/admin/mail/protection/{website}/rules', [MailController::class, 'ruleStore'])->name('admin.mail.protection.rules.store');
+        Route::delete('/admin/mail/protection-rules/{rule}', [MailController::class, 'ruleDestroy'])->name('admin.mail.protection.rules.destroy');
+        Route::post('/admin/mail/{mailbox}/autoresponder', [MailController::class, 'autoresponder'])->name('admin.mail.autoresponder');
 
         Route::get('/admin/mail-delivery', [MailDeliveryController::class, 'index'])->name('admin.mail-delivery.index');
         Route::post('/admin/mail-delivery/flush', [MailDeliveryController::class, 'flush'])->name('admin.mail-delivery.flush');
         Route::post('/admin/mail-delivery/clear', [MailDeliveryController::class, 'clear'])->name('admin.mail-delivery.clear');
         Route::post('/admin/mail-delivery/dkim', [MailDeliveryController::class, 'dkim'])->name('admin.mail-delivery.dkim');
         Route::post('/admin/mail-delivery/dns', [MailDeliveryController::class, 'dnsRecords'])->name('admin.mail-delivery.dns');
+        Route::post('/admin/mail-delivery/webmail/install', [MailDeliveryController::class, 'webmailInstall'])->name('admin.mail-delivery.webmail.install');
+        Route::post('/admin/mail-delivery/webmail/url', [MailDeliveryController::class, 'webmailUrl'])->name('admin.mail-delivery.webmail.url');
+        Route::post('/admin/mail-delivery/test', [MailDeliveryController::class, 'test'])->name('admin.mail-delivery.test');
 
         Route::get('/admin/dns', [DnsZoneController::class, 'index'])->name('admin.dns.index');
         Route::post('/admin/dns', [DnsZoneController::class, 'store'])->name('admin.dns.store');
@@ -227,6 +292,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/admin/dns/{zone}/records', [DnsZoneController::class, 'recordStore'])->name('admin.dns.records.store');
         Route::put('/admin/dns/{zone}/records/{record}', [DnsZoneController::class, 'recordUpdate'])->name('admin.dns.records.update');
         Route::delete('/admin/dns/{zone}/records/{record}', [DnsZoneController::class, 'recordDestroy'])->name('admin.dns.records.destroy');
+        Route::get('/admin/dns/{zone}/export', [DnsZoneController::class, 'export'])->name('admin.dns.export');
+        Route::post('/admin/dns/{zone}/import', [DnsZoneController::class, 'import'])->name('admin.dns.import');
 
         Route::get('/admin/security', [SecurityController::class, 'index'])->name('admin.security.index');
         Route::post('/admin/security/enable', [SecurityController::class, 'enable'])->name('admin.security.enable');
@@ -261,8 +328,11 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/admin/api', [ApiTokenController::class, 'store'])->name('admin.api.store');
         Route::delete('/admin/api/{token}', [ApiTokenController::class, 'destroy'])->name('admin.api.destroy');
 
-        Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->name('backups.restore');
     });
+
+    // One restore route for an account and for an admin. The controller
+    // checks who owns the backup.
+    Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->name('backups.restore');
 });
 
 // JSON API with a bearer token.
@@ -272,4 +342,18 @@ Route::middleware(['api.token', 'throttle:60,1'])->prefix('api/v1')->group(funct
     Route::get('/mailboxes', [ApiController::class, 'mailboxes'])->name('api.mailboxes');
     Route::get('/dns-zones', [ApiController::class, 'zones'])->name('api.zones');
     Route::post('/backups', [ApiController::class, 'backup'])->name('api.backups.store');
+    Route::post('/sites', [ApiController::class, 'createSite'])->name('api.sites.store');
+    Route::post('/mailboxes', [ApiController::class, 'createMailbox'])->name('api.mailboxes.store');
+    Route::delete('/mailboxes/{mailbox}', [ApiController::class, 'destroyMailbox'])->name('api.mailboxes.destroy');
+    Route::get('/backups', [ApiController::class, 'backups'])->name('api.backups.index');
+    Route::post('/backups/{backup}/offsite', [ApiController::class, 'backupOffsite'])->name('api.backups.offsite');
+    Route::get('/dns-zones/{zone}/records', [ApiController::class, 'zoneRecords'])->name('api.dns.records.index');
+    Route::post('/dns-zones/{zone}/records', [ApiController::class, 'createZoneRecord'])->name('api.dns.records.store');
+    Route::delete('/dns-zones/{zone}/records/{record}', [ApiController::class, 'destroyZoneRecord'])->name('api.dns.records.destroy');
+    Route::get('/databases', [ApiController::class, 'databases'])->name('api.databases.index');
+    Route::post('/databases', [ApiController::class, 'createDatabase'])->name('api.databases.store');
+    Route::delete('/databases/{database}', [ApiController::class, 'destroyDatabase'])->name('api.databases.destroy');
+    Route::get('/accounts', [ApiController::class, 'accounts'])->name('api.accounts.index');
+    Route::post('/accounts/{account}/suspend', [ApiController::class, 'suspendAccount'])->name('api.accounts.suspend');
+    Route::post('/accounts/{account}/resume', [ApiController::class, 'resumeAccount'])->name('api.accounts.resume');
 });

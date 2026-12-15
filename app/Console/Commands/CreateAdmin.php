@@ -17,7 +17,7 @@ class CreateAdmin extends Command
 
     public function handle(): int
     {
-        $email = (string) ($this->option('email') ?: $this->ask('Admin email'));
+        $email = strtolower(trim((string) ($this->option('email') ?: $this->ask('Admin email'))));
         $name = (string) ($this->option('name') ?: 'Administrator');
         $password = (string) ($this->option('password') ?: Str::password(20, symbols: false));
 

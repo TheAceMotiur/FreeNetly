@@ -13,3 +13,9 @@ Schedule::command('panel:backup-schedule')->everyFiveMinutes()->withoutOverlappi
 Schedule::command('panel:bandwidth')->hourly()->withoutOverlapping();
 Schedule::command('panel:quota')->hourly()->withoutOverlapping();
 Schedule::command('panel:backup-check')->dailyAt('03:40')->withoutOverlapping();
+Schedule::command('panel:activity-prune --days='.(int) config('panel.activity_keep_days', 90))
+    ->dailyAt('04:10')
+    ->withoutOverlapping();
+Schedule::command('panel:usage-snapshot')
+    ->dailyAt('23:50')
+    ->withoutOverlapping();

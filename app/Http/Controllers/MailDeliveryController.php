@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DnsRecord;
 use App\Models\DnsZone;
-use App\Models\Mailbox;
 use App\Services\Audit;
 use App\Services\DnsZones;
 use App\Services\MailDelivery;
+use App\Services\WebmailInstaller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -19,7 +20,7 @@ use Throwable;
  */
 class MailDeliveryController extends Controller
 {
-    public function index(MailDelivery $mail): View
+    public function index(MailDelivery $mail, WebmailInstaller $webmail): View
     {
         $domains = $mail->domains();
 
@@ -27,7 +28,66 @@ class MailDeliveryController extends Controller
             'domains' => $domains,
             'zones' => DnsZone::whereIn('domain', array_column($domains, 'domain'))->pluck('domain')->all(),
             'queue' => $mail->queue(),
-            'webmail' => (string) config('panel.webmail_url'),
+            'webmail' => $webmail->url(),
+        ]);
+    }
+
+    /**
+     * Install Roundcube on this server and show its web address.
+     */
+    public function webmailInstall(Request $request, WebmailInstaller $webmail): RedirectResponse
+    {
+        $data = $request->validate([
+            'host' => ['required', 'string', 'max:253', 'regex:'.DnsZone::DOMAIN_REGEX],
+        ]);
+
+        $host = strtolower(trim($data['host']));
+
+        try {
+            $result = $webmail->install($host);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'Webmail was not installed: '.$exception->getMessage());
+        }
+
+        Audit::log('mail.webmail.install', 'Installed webmail at '.$result['url']);
+
+        return back()->with('status', 'Webmail is ready at '.$result['url'].'.');
+    }
+
+    public function webmailUrl(Request $request, WebmailInstaller $webmail): RedirectResponse
+    {
+        $data = $request->validate([
+            'url' => ['nullable', 'string', 'max:190'],
+        ]);
+
+        try {
+            $webmail->saveUrl($data['url'] ?? null);
+        } catch (RuntimeException $exception) {
+            return back()->withInput()->with('error', $exception->getMessage());
+        }
+
+        Audit::log('mail.webmail.url', 'Changed the webmail address');
+
+        return back()->with('status', 'The webmail address is saved.');
+    }
+
+    /**
+     * Check the DNS and the local mail ports for one domain.
+     */
+    public function test(Request $request, MailDelivery $mail): RedirectResponse
+    {
+        $data = $request->validate([
+            'domain' => ['required', 'string', 'max:253', 'regex:'.DnsZone::DOMAIN_REGEX],
+        ]);
+
+        $domain = strtolower(trim($data['domain']));
+        Audit::log('mail.test', 'Tested mail delivery for '.$domain);
+
+        return back()->with('mail_test', [
+            'domain' => $domain,
+            'results' => $mail->test($domain),
         ]);
     }
 
@@ -36,7 +96,7 @@ class MailDeliveryController extends Controller
      */
     public function dkim(Request $request, MailDelivery $mail, DnsZones $dns): RedirectResponse
     {
-        $domain = $this->checkedDomain($request);
+        $domain = $this->checkedDomain($request, $mail);
 
         try {
             $record = $mail->makeDkim($domain);
@@ -57,22 +117,40 @@ class MailDeliveryController extends Controller
         $zone = DnsZone::where('domain', $domain)->first();
 
         if ($zone !== null) {
+            $row = $zone->records()->where('name', $name)->where('type', 'TXT')->first();
+            $before = $row?->only(['content', 'ttl']);
+            $wasNew = $row === null;
+
             try {
-                if (! $zone->records()->where('name', $name)->where('type', 'TXT')->exists()) {
-                    $zone->records()->create([
+                if ($wasNew) {
+                    $row = $zone->records()->create([
                         'name' => $name,
                         'type' => 'TXT',
                         'content' => $record['txt'],
                         'ttl' => 3600,
                     ]);
-                    $dns->sync($zone);
                     $note = ' The DKIM key is made and the TXT record '.$name.' is added to the zone.';
                 } else {
-                    $note = ' The DKIM key is made. The zone already has a record at '.$name.'.';
+                    // A new key replaces the old one. The old record would fail DKIM.
+                    $row->update(['content' => $record['txt'], 'ttl' => 3600]);
+                    $note = ' The DKIM key is made and the TXT record '.$name.' is updated in the zone.';
                 }
+
+                $dns->sync($zone);
             } catch (Throwable $exception) {
                 report($exception);
-                $note .= ' The zone could not be updated: '.$exception->getMessage();
+
+                try {
+                    if ($wasNew) {
+                        $row?->delete();
+                    } elseif ($row !== null && $before !== null) {
+                        $row->update($before);
+                    }
+                } catch (Throwable) {
+                    // Keep the original error. The panel log has both.
+                }
+
+                $note .= ' The zone could not be updated, so the DNS record is unchanged: '.$exception->getMessage();
             }
         }
 
@@ -84,9 +162,9 @@ class MailDeliveryController extends Controller
     /**
      * Add the SPF and DMARC records to the zone of this server.
      */
-    public function dnsRecords(Request $request, DnsZones $dns): RedirectResponse
+    public function dnsRecords(Request $request, MailDelivery $mail, DnsZones $dns): RedirectResponse
     {
-        $domain = $this->checkedDomain($request);
+        $domain = $this->checkedDomain($request, $mail);
         $zone = DnsZone::where('domain', $domain)->first();
 
         if ($zone === null) {
@@ -94,24 +172,41 @@ class MailDeliveryController extends Controller
         }
 
         $added = 0;
+        $created = [];
 
         $records = [
-            ['name' => '@', 'type' => 'TXT', 'content' => 'v=spf1 a mx -all'],
-            ['name' => '_dmarc', 'type' => 'TXT', 'content' => 'v=DMARC1; p=none'],
+            ['name' => 'mail', 'type' => 'A', 'content' => $zone->ip ?: (string) config('panel.dns_ip')],
             ['name' => '@', 'type' => 'MX', 'content' => 'mail.'.$domain, 'priority' => 10],
+            ['name' => '@', 'type' => 'TXT', 'content' => 'v=spf1 a mx ~all'],
+            ['name' => '_dmarc', 'type' => 'TXT', 'content' => 'v=DMARC1; p=none'],
         ];
 
         foreach ($records as $record) {
-            $exists = $zone->records()
-                ->where('name', $record['name'])
-                ->where('type', $record['type'])
-                ->exists();
-
-            if ($exists) {
+            if ($record['content'] === '') {
                 continue;
             }
 
-            $zone->records()->create($record + ['ttl' => 3600]);
+            $query = $zone->records()
+                ->where('name', $record['name'])
+                ->where('type', $record['type']);
+
+            // Do not treat a site verification TXT record as an SPF record.
+            if ($record['type'] === 'TXT') {
+                $prefix = str_starts_with($record['content'], 'v=spf1')
+                    ? 'v=spf1'
+                    : (str_starts_with($record['content'], 'v=DMARC1') ? 'v=DMARC1' : '');
+
+                if ($prefix !== '') {
+                    $query->where('content', 'like', $prefix.'%');
+                }
+            }
+
+            if ($query->exists()) {
+                continue;
+            }
+
+            $row = $zone->records()->create($record + ['ttl' => 3600]);
+            $created[] = $row->id;
             $added++;
         }
 
@@ -122,7 +217,10 @@ class MailDeliveryController extends Controller
         } catch (Throwable $exception) {
             report($exception);
 
-            return back()->with('error', 'The records are saved, but BIND refused the zone: '.$exception->getMessage());
+            // Keep the zone in step with the database: no half-added records.
+            DnsRecord::whereIn('id', $created)->delete();
+
+            return back()->with('error', 'The mail records are not saved. BIND refused the zone: '.$exception->getMessage());
         }
 
         Audit::log('mail.dns', 'Added '.$added.' mail record(s) to '.$domain);
@@ -163,9 +261,9 @@ class MailDeliveryController extends Controller
     }
 
     /**
-     * The domain must have a mailbox in the panel.
+     * The domain must have a mailbox, an alias or a catch-all in the panel.
      */
-    private function checkedDomain(Request $request): string
+    private function checkedDomain(Request $request, MailDelivery $mail): string
     {
         $data = $request->validate([
             'domain' => ['required', 'string', 'max:190'],
@@ -173,10 +271,7 @@ class MailDeliveryController extends Controller
 
         $domain = strtolower(trim($data['domain']));
 
-        $known = Mailbox::query()->pluck('email')
-            ->contains(fn ($email) => str_ends_with(strtolower((string) $email), '@'.$domain));
-
-        abort_unless($known, 404);
+        abort_unless($mail->hasDomain($domain), 404);
 
         return $domain;
     }

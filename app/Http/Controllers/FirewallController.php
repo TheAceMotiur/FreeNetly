@@ -121,7 +121,7 @@ class FirewallController extends Controller
         return $this->run(
             fn () => $firewall->unban($data['jail'], $data['ip']),
             'firewall.unban',
-            'Banned '.$data['ip'].' in '.$data['jail'].'.',
+            'Removed the ban of '.$data['ip'].' in '.$data['jail'].'.',
             $data['ip'].' is free again.',
             route('admin.firewall.index'),
         );

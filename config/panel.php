@@ -15,7 +15,7 @@ return [
 
     'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
 
-    'version' => '1.19.0',
+    'version' => '1.23.0',
 
     /*
     | The GitHub page the panel downloads its updates from. install.sh writes
@@ -52,6 +52,33 @@ return [
     | Addresses that may open the admin panel. Empty allows every address.
     */
     'admin_ips' => env('PANEL_ADMIN_IPS', ''),
+
+    /*
+    | Set this to true when a proxy ends HTTPS and the panel still builds
+    | http links. Then every generated link and redirect uses https and the
+    | host of APP_URL. Set APP_URL to the public address of the panel.
+    */
+    'force_https' => (bool) env('PANEL_FORCE_HTTPS', false),
+
+    /*
+    | The reverse proxies the panel may trust. "*" trusts every proxy, a
+    | comma separated list trusts only those addresses. Empty trusts none.
+    | A proxy must be listed before the panel shows the real visitor address.
+    */
+    'trusted_proxies' => env('PANEL_TRUSTED_PROXIES', ''),
+
+    /*
+    | The public address of the panel when a tunnel or a proxy rewrites the
+    | Host header, for example https://panel.example.com. Empty uses the
+    | address of the request.
+    */
+    'public_url' => env('PANEL_PUBLIC_URL', ''),
+
+    /*
+    | Old activity rows leave after this many days. The schedule runs the
+    | panel:activity-prune command each day.
+    */
+    'activity_keep_days' => (int) env('PANEL_ACTIVITY_KEEP_DAYS', 90),
 
     /*
     | Turn every alert off. False hides the alert box in the panel and stops
@@ -110,6 +137,7 @@ return [
     'sites_enabled' => env('PANEL_SITES_ENABLED', '/etc/apache2/sites-enabled'),
     'default_php' => env('PANEL_DEFAULT_PHP', '8.3'),
     'php_versions_glob' => '/etc/php/*/fpm/php-fpm.conf',
+    'php_mods_root' => env('PANEL_PHP_MODS_ROOT', '/etc/php'),
 
     /*
     |--------------------------------------------------------------------------

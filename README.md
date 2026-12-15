@@ -3,8 +3,7 @@
 A small web control panel for a Debian or Ubuntu server. It manages Apache
 websites and MariaDB databases from one page.
 
-This is a working base, not a finished commercial product. It has no billing,
-no DNS management and no e-mail server.
+The panel has no billing, no invoices and no payment record.
 
 ## Install
 
@@ -123,14 +122,87 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Databases**: create a MariaDB database with its own user and a generated
   password, or drop both.
 - **Backups**: make a full backup (all sites and databases) or one site, then
-  download, restore or delete it. A daily job runs at 02:30.
+  download, restore or delete it. An account restores its own site backups in
+  the user panel. A daily job runs at 02:30.
 - **Cron jobs**: add a schedule and a command. It runs as the site user, or as
   `www-data` when no site is chosen.
 - **Services**: restart Apache and MariaDB, and set the server timezone.
 - **Accounts** (admin panel): create a domain, pick a package, and give the
   owner a login for the user panel.
-- **Hosting packages** (admin panel): add or change packages and pick the
-  default one.
+- **Hosting packages** (admin panel): add, change or delete packages and pick
+  the default one. A package that an account still uses cannot be deleted. A
+  new limit below what an account already holds is refused.
+- **Mail limits**: each package sets the number of mailboxes and the number of
+  aliases. The E-mail page shows the count and stops at the limit. A mailbox
+  can be turned off and on again without deleting its mail. An alias or a
+  catch-all also adds the MX, SPF and DMARC records to the DNS zone.
+- **Spam and virus protection**: each mail domain has an on/off switch, a spam
+  score from 1 to 10, a virus check switch and allow or block rules for an
+  address or a whole domain. The helper writes the policy per domain and one
+  SpamAssassin file for Amavis. The installer adds SpamAssassin, ClamAV and
+  Amavis when they are available.
+- **Autoresponder**: each mailbox has a vacation message with a subject, a text
+  and an optional end date. The helper writes the reply text for Dovecot.
+- **Webmail**: the Mail delivery page installs Roundcube with one button and
+  saves the web address in the database. An admin can also set a web address
+  by hand. The E-mail page shows the webmail button to every user.
+- **Malware scan and web attack filter**: each site has a scan button that
+  checks the files with ClamAV and common PHP web-shell patterns. The result
+  and the files to check show on the Websites page. The web attack filter adds
+  Apache rules that block common SQL injection, cross-site scripting and path
+  attacks. The filter is off by default.
+- **DNS CAA, SRV and import**: DNS zones accept CAA and SRV records. An admin
+  can download a zone file and import records from text or a zone file. Bad
+  lines are skipped and reported.
+- **Usage history**: a daily command stores the disk and bandwidth use of each
+  account. The Account page shows the last 30 days. The alerts warn at 90% of
+  the package limit.
+- **Bulk account actions**: the Accounts page and the Reseller page suspend,
+  resume or remove several selected accounts at once.
+- **Off-site backup target**: save an S3 or Backblaze B2 bucket on the Backups
+  page. The secret key is encrypted in the database and kept out of the
+  process list. The button and the scheduled copy use rclone. The old
+  `PANEL_OFFSITE_CMD` command still works when no target is saved.
+- **Mail test**: the Mail delivery page tests the DNS records of a domain and
+  the local ports 25, 587, 993 and 995, and shows the first line of the answer.
+- **API**: a token lists, adds and removes DNS records and databases, lists and
+  suspends or resumes accounts (admin token), and lists backups and copies a
+  backup off-site (admin token).
+- **Real-server smoke test**: run
+  `sudo /usr/local/share/freenetly/server-smoke-test.sh` after `install.sh` or
+  after a server change. It checks services, ports, configuration, folders,
+  the panel and the helper without changing anything.
+- **Edit users and cron jobs**: an admin changes the name, the e-mail, the role
+  or the password of a panel user, and clears two factor when a phone is lost.
+  A cron job keeps its place when the schedule or the command changes.
+- **Account search**: the Accounts page has a text search and 50 rows on each
+  page.
+- **Activity filters**: the activity log filters by reseller, user, action text
+  and date. Old rows leave after 90 days (`panel:activity-prune`).
+- **Reseller accounts** (admin panel): give a hosting account the right to make
+  its own accounts. Set the number of accounts and the disk and bandwidth
+  budgets. The reseller makes accounts on the Reseller page of the user panel,
+  and the panel stops it at every limit. The budgets cover the packages of
+  the accounts it makes, not its own website.
+- **Reseller tools** (user panel): a reseller suspends, resumes, removes or
+  sets a new password on its own accounts, makes a reset link and changes the
+  package. It cannot touch the accounts of another reseller. The Reseller page
+  shows the slots and budgets left, the packages open to resellers, the use of
+  each account and a short list of the reseller limits.
+- **Reseller safety** (admin panel): the admin cannot remove a reseller that
+  still owns accounts, unless the admin removes the accounts with it. A new
+  limit below what the reseller already uses is refused. The owner of each
+  account shows on the Accounts page, and a filter shows the accounts of one
+  reseller. The server home shows the reseller total.
+- **Reseller suspend**: a suspended reseller takes its accounts with it, and
+  they all come back on resume.
+- **Reseller e-mail**: a new account owner gets the domain, login, password
+  and panel address by e-mail. The reseller gets an e-mail when the admin
+  changes its limits.
+- **Packages for resellers**: a package is open to resellers unless the admin
+  clears the box. A reseller cannot choose or move to a closed package.
+- **Reseller activity**: the activity log has a reseller column and a filter,
+  so each reseller's changes are on one page.
 - **Packages** (admin panel, system packages): install or remove software from a fixed
   catalog, and install system updates. The catalog is
   `/usr/local/share/freenetly/packages.conf`.
@@ -149,6 +221,12 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   files back to the live site; tick "database too" to copy the staging database
   into the live one. A file backup and a database dump come first, so
   "Undo the push" puts both back.
+- **PHP selector**: choose the PHP version, the memory limit, the time limit,
+  the upload size, the process count and the PHP extensions of each site on
+  one page. The values stay when you change the PHP version. A site with
+  custom extensions gets a private PHP-FPM service with only the selected
+  modules. Other sites stay on the shared pool and the server default
+  extensions. The simple PHP settings page also stays.
 - **PHP settings**: set the memory limit, the time limit, the upload size and
   the process count of each site. The values stay when you change the PHP
   version.
@@ -162,9 +240,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   refuses to remove a rule for SSH or for a panel port.
 - **Mail delivery** (admin panel): check the MX, SPF, DKIM and DMARC records
   and the PTR of the server, read the mail queue, send it again or empty it, and
-  open the webmail link from `PANEL_WEBMAIL_URL`. "Make DKIM key" makes a
-  signing key with opendkim and adds the TXT record to the zone of this server.
-  The panel also adds the MX, SPF and DMARC records with one button.
+  open the webmail link from `PANEL_WEBMAIL_URL`. The page also checks domains
+  that have only an alias or a catch-all. "Make DKIM key" makes a signing key
+  with opendkim and adds the TXT record to the zone of this server. The panel
+  also adds the MX, SPF and DMARC records with one button. If BIND refuses the
+  zone, the new records are removed again.
 - **Site rules**: add a redirect, block an IPv4 address or give a site its own
   error page. The panel writes one Apache file per site and keeps the old file
   when Apache refuses a rule.
@@ -199,9 +279,39 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   check the panel health, and go back to the old files and the old database if
   a step fails. The backups are in `/var/backups/freenetly`.
 - **Account actions** (admin panel): suspend, resume, set a new password,
-  change the package or remove an account.
-- **Admin home** (port 2087): server information, service state, and links to
-  every admin task.
+  change the package or remove an account. Each password and package change
+  goes into the activity log.
+- **Sign-in history**: the Users page and the Account page show the last
+  sign-in and the address it came from.
+- **Mail password rule**: a mailbox password needs 12 characters or more, with
+  letters and numbers, like a panel login.
+- **Own details**: a user changes the own name and e-mail on the Account page.
+  The current password is needed.
+- **Catch-all address**: one form on the E-mail page sends every unknown
+  address of a domain to one inbox. Postfix reads the alias `@domain`.
+- **Change a site domain**: a site moves to a new name from the Websites page.
+  The panel makes a backup, copies the files, removes the old site and starts
+  the new site without HTTPS. Mail and parked domains must go first.
+- **API writes**: a token makes a website, makes a mailbox and removes a
+  mailbox, inside the limits of its owner.
+- **Site backup choice**: a user picks the website to back up on the Backups
+  page, and the E-mail, Users and Backups lists have pages.
+- **One place for a domain**: a domain can be a website, the main domain of
+  an account, or a parked name, never two of them. The panel refuses the
+  second use.
+- **Package fit**: the panel refuses a package change when the account already
+  holds more websites, databases, FTP logins or parked names than the new
+  package allows.
+- **Two factor tries**: five wrong codes end the login, and the user signs in
+  again.
+- **DNS zone guard**: the panel refuses to remove a zone that still belongs to
+  a live website, parked domain or account. An account can create a missing
+  zone for its own parked domain. Nameserver records and the ns1 and ns2
+  address records stay with the admin.
+- **Admin home** (port 2087): account, reseller, DNS and mailbox counts,
+  server information, service state, and links to every admin task in groups.
+  The user panel and WHM menus use the same groups: websites, e-mail and DNS,
+  databases, backups, server, account and reseller.
 - **Password reset**: a "Forgot the password?" link sends a reset link by
   e-mail. An admin can also make a reset link on the Accounts page and send it
   by hand, which works before mail is set up.
@@ -217,7 +327,26 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Panel log** (admin panel): the end of the panel log on one page. It turns
   over each day with the other logs.
 - **HTTPS only**: a site with a certificate can send every visitor to HTTPS
-  and add HSTS. The button is on the Websites page.
+  and add HSTS. The button is on the Websites page. Set
+  `PANEL_FORCE_HTTPS=true` when a proxy ends HTTPS and the panel still builds
+  http links.
+- **Reverse proxy**: set `PANEL_TRUSTED_PROXIES` to the proxy addresses, or
+  to `*` when the proxy changes its address. The panel then shows the real
+  visitor address and builds HTTPS links. Empty trusts no proxy. The list is
+  read at request time, so `php artisan optimize` does not break it.
+- **Public address**: set `PANEL_PUBLIC_URL` (for example
+  `https://panel.example.com`) when a tunnel or a proxy rewrites the Host
+  header. Every panel link and redirect then uses this address. Empty uses
+  the address of the request.
+- **Error pages**: a 403, 404, 419, 429, 500 or 503 answer shows a small
+  FreeNetly page with a plain message and a link back to the panel. A
+  database error shows a short message; the details go to the panel log.
+- **Browser guards**: every panel page sends `X-Frame-Options`, a
+  no-sniff type, a same-origin referrer and a small permissions policy. An
+  HTTPS page also sends HSTS for one year.
+- **Activity log size**: rows older than `PANEL_ACTIVITY_KEEP_DAYS` days (90 by
+  default) leave each night at 04:10. Zero is not allowed. The command
+  `panel:activity-prune` does the same by hand.
 - **Alerts**: the panel warns when the disk quota is off, the backup check
   failed, the mail queue is long, the restore test failed or a site
   certificate ends soon.
@@ -261,9 +390,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   checks of the root helper. It needs no root and changes nothing.
 - **Command line**: `panel:ftp list|delete`, `panel:parked list|delete`,
   `panel:db-snapshot` and `panel:db-restore` work without the web pages.
-- **Users**: admins and operators. Operators manage sites, databases, backups
-  and cron jobs. Admins also manage users, read the activity log and restore a
-  backup.
+- **Panel users**: admins and operators. An admin can open WHM. An operator
+  can use the user panel only. Hosting accounts are separate and stay on the
+  Accounts page, so this page cannot change their role or remove their sites.
 - **Activity log**: who changed what, with time and IP address.
 - **phpMyAdmin**: on the panel port at `/phpmyadmin`. An admin can open it
   with single sign-on from the admin home page; other users log in with their
@@ -342,10 +471,22 @@ file and the Install button appears on the page. Editing the file needs root.
 Apache, MariaDB, PHP, FPM, `libapache2-mod-fcgid` and certbot are protected.
 The helper refuses to remove them.
 
-### PHP versions
+### PHP versions and extensions
 
-Only PHP 8.3 FPM is installed by default. Install another version with
-`apt-get install php8.2-fpm`, then choose it per site in the panel.
+Only the PHP version of the operating system is installed by default. Install
+another version with `apt-get install php8.2-fpm`, then choose it per site on
+the PHP selector page.
+
+The selector reads the modules in `/etc/php/<version>/mods-available`. Install
+a module package for a version, for example `apt-get install php8.3-redis`,
+then reload the PHP selector page. A site can use the server default set or
+choose its own set. The helper writes a private PHP-FPM service for a site
+with its own set, on its own socket, and points the Apache site at that
+socket. The site root, open_basedir and disabled shell functions stay the
+same.
+
+The installer adds common modules: MySQLi, PDO MySQL, cURL, GD, mbstring, XML,
+ZIP, Intl, BC Math, SQLite and SOAP.
 
 ### Uninstall
 
@@ -358,8 +499,13 @@ backups. `--purge` also removes the panel files and the panel database.
 
 ## Off-site backup copy
 
-After each full backup the panel can copy the file to another place. Install
-`rclone`, run `rclone config` once, then set the command in `.env`:
+After each full backup the panel can copy the file to another place. Save an
+S3 or Backblaze B2 bucket on the Backups page (admin panel). The installer
+adds `rclone`. The secret key is encrypted in the panel database and passed to
+rclone in the environment, not on the command line.
+
+The old command form still works when no target is saved. Run `rclone config`
+once, then set the command in `.env`:
 
 ```sh
 PANEL_OFFSITE_CMD="rclone copy {file} remote:freenetly/backups"
@@ -384,6 +530,8 @@ sudo systemctl status freenetly-queue
 
 ## Before production use
 
+- Run `sudo /usr/local/share/freenetly/server-smoke-test.sh` on the real
+  server and fix every FAIL line before you open the panel to the internet.
 - Replace the self-signed panel certificate with a trusted one.
 - Review the sudoers rule and the helper script yourself.
 - Keep `APP_DEBUG=false` (the installer sets it).

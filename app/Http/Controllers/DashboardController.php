@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
 use App\Services\PanelPorts;
@@ -28,6 +29,7 @@ class DashboardController extends Controller
             'services' => $system->services(),
             'websiteCount' => Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
             'databaseCount' => ManagedDatabase::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
+            'mailboxCount' => Mailbox::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))->count(),
             'memoryPercent' => $this->percent((float) $overview['memory_used'], (float) $overview['memory_total']),
             'diskPercent' => $this->percent($diskUsed, (float) $overview['disk_total']),
             'diskUsed' => $diskUsed,
@@ -41,52 +43,74 @@ class DashboardController extends Controller
      */
     private function sections(): array
     {
-        $tools = [
-            [
+        $sections = [
+            'websites' => [
                 'title' => 'Websites',
                 'icon' => 'globe',
                 'tools' => [
                     ['label' => 'Manage websites', 'url' => route('websites.index'), 'icon' => 'globe'],
+                    ['label' => 'PHP selector', 'url' => route('php-selector.index'), 'icon' => 'document'],
                     ['label' => 'File manager', 'url' => route('files.index'), 'icon' => 'document'],
                     ['label' => 'WordPress', 'url' => route('wordpress.index'), 'icon' => 'document'],
+                    ['label' => 'FTP accounts', 'url' => route('ftp.index'), 'icon' => 'users'],
                 ],
             ],
-            [
+            'mail' => [
+                'title' => 'E-mail and DNS',
+                'icon' => 'document',
+                'tools' => [
+                    ['label' => 'E-mail', 'url' => route('mail.index'), 'icon' => 'document'],
+                    ['label' => 'DNS records', 'url' => route('dns.index'), 'icon' => 'server'],
+                    ['label' => 'Parked domains', 'url' => route('parked.index'), 'icon' => 'globe'],
+                ],
+            ],
+            'databases' => [
                 'title' => 'Databases',
                 'icon' => 'database',
                 'tools' => [
                     ['label' => 'Manage databases', 'url' => route('databases.index'), 'icon' => 'database'],
                 ],
             ],
-            [
-                'title' => 'Backups',
+            'backups' => [
+                'title' => 'Backups and cron',
                 'icon' => 'archive',
                 'tools' => [
                     ['label' => 'Backup files', 'url' => route('backups.index'), 'icon' => 'archive'],
                     ['label' => 'Cron jobs', 'url' => route('cron.index'), 'icon' => 'clock'],
                 ],
             ],
-            [
-                'title' => 'System',
+            'system' => [
+                'title' => 'Server',
                 'icon' => 'server',
                 'tools' => [
                     ['label' => 'Services', 'url' => route('services.index'), 'icon' => 'server'],
                 ],
             ],
-            [
-                'title' => 'Account',
-                'icon' => 'shield',
+        ];
+
+        if (auth()->user()?->isReseller()) {
+            $sections['reseller'] = [
+                'title' => 'Reseller',
+                'icon' => 'users',
                 'tools' => [
-                    ['label' => 'Account overview', 'url' => route('account.show'), 'icon' => 'users'],
-                    ['label' => 'FTP accounts', 'url' => route('ftp.index'), 'icon' => 'users'],
-                    ['label' => 'Parked domains', 'url' => route('parked.index'), 'icon' => 'globe'],
-                    ['label' => 'Security', 'url' => route('security.index'), 'icon' => 'shield'],
+                    ['label' => 'Reseller accounts', 'url' => route('reseller.index'), 'icon' => 'users'],
                 ],
+            ];
+        }
+
+        $sections['account'] = [
+            'title' => 'Account',
+            'icon' => 'shield',
+            'tools' => [
+                ['label' => 'Account overview', 'url' => route('account.show'), 'icon' => 'users'],
+                ['label' => 'Activity', 'url' => route('account.activity'), 'icon' => 'list'],
+                ['label' => 'API tokens', 'url' => route('api-tokens.index'), 'icon' => 'lock'],
+                ['label' => 'Security', 'url' => route('security.index'), 'icon' => 'shield'],
             ],
         ];
 
         if (is_file((string) config('panel.phpmyadmin_index'))) {
-            $tools[1]['tools'][] = [
+            $sections['databases']['tools'][] = [
                 'label' => 'phpMyAdmin',
                 'url' => PanelPorts::userUrl(request(), '/phpmyadmin-signon'),
                 'icon' => 'database',
@@ -96,14 +120,14 @@ class DashboardController extends Controller
 
         if (auth()->user()?->isAdmin()) {
             $adminBase = PanelPorts::adminBase(request());
-            $tools[3]['tools'][] = ['label' => 'System packages', 'url' => $adminBase.'/packages', 'icon' => 'box'];
-            $tools[4]['tools'][] = ['label' => 'Accounts', 'url' => $adminBase.'/accounts', 'icon' => 'users'];
-            $tools[4]['tools'][] = ['label' => 'Users', 'url' => $adminBase.'/users', 'icon' => 'users'];
-            $tools[4]['tools'][] = ['label' => 'Admin panel', 'url' => $adminBase.'/admin', 'icon' => 'lock'];
-            $tools[4]['tools'][] = ['label' => 'Activity log', 'url' => $adminBase.'/activity', 'icon' => 'list'];
+            $sections['system']['tools'][] = ['label' => 'System packages', 'url' => $adminBase.'/packages', 'icon' => 'box'];
+            $sections['account']['tools'][] = ['label' => 'Accounts', 'url' => $adminBase.'/accounts', 'icon' => 'users'];
+            $sections['account']['tools'][] = ['label' => 'Users', 'url' => $adminBase.'/users', 'icon' => 'users'];
+            $sections['account']['tools'][] = ['label' => 'Admin panel', 'url' => $adminBase.'/admin', 'icon' => 'lock'];
+            $sections['account']['tools'][] = ['label' => 'Activity log', 'url' => $adminBase.'/activity', 'icon' => 'list'];
         }
 
-        return $tools;
+        return array_values($sections);
     }
 
     private function percent(float $used, float $total): int

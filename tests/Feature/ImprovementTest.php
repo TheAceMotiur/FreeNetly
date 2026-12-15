@@ -39,6 +39,7 @@ class ImprovementTest extends TestCase
         $sites = Mockery::mock(ApacheSites::class);
         $sites->shouldReceive('exists')->andReturnFalse();
         $sites->shouldReceive('create')->once();
+        $sites->shouldReceive('configurePhp')->once();
         $sites->shouldReceive('documentRoot')->andReturn('/var/www/staging.example.com/public_html');
         $this->app->instance(ApacheSites::class, $sites);
 

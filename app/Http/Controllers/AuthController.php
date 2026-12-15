@@ -21,6 +21,8 @@ class AuthController extends Controller
 
     public function login(Request $request, PanelLoginLog $log): RedirectResponse
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+
         $credentials = $request->validate([
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
@@ -55,12 +57,19 @@ class AuthController extends Controller
             $request->session()->regenerate();
             $request->session()->put('two_factor_id', $user->id);
             $request->session()->put('two_factor_remember', $remember);
+            $request->session()->put('two_factor_attempts', 0);
 
             return redirect()->route('two-factor.show');
         }
 
         $request->session()->regenerate();
         $request->session()->put('panel_last_seen', now()->timestamp);
+
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
+
         Audit::log('auth.login', 'Signed in from '.$request->ip());
 
         if ($user->must_change_password) {

@@ -42,14 +42,15 @@ class FtpController extends Controller
         $website = Website::findOrFail($data['website_id']);
         abort_unless($user->isAdmin() || $website->user_id === $user->id, 403);
 
-        $package = $user->package;
+        $owner = $website->user ?? $user;
+        $package = $owner->package;
 
-        if ($package !== null && FtpAccount::where('user_id', $user->id)->count() >= $package->ftp_accounts) {
-            return back()->with('error', 'Your package allows '.$package->ftp_accounts.' FTP accounts.');
+        if ($package !== null && FtpAccount::where('user_id', $owner->id)->count() >= $package->ftp_accounts) {
+            return back()->with('error', 'The package allows '.$package->ftp_accounts.' FTP accounts.');
         }
 
         try {
-            $account = $ftp->create($user, $website, $data['name']);
+            $account = $ftp->create($owner, $website, $data['name']);
         } catch (RuntimeException $exception) {
             report($exception);
 

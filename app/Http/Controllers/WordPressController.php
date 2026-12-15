@@ -43,10 +43,11 @@ class WordPressController extends Controller
         $website = Website::findOrFail($data['website_id']);
         abort_unless($user->isAdmin() || $website->user_id === $user->id, 403);
 
-        $package = $user->package;
+        $owner = $website->user ?? $user;
+        $package = $owner->package;
 
-        if ($package !== null && ManagedDatabase::where('user_id', $user->id)->count() >= $package->mysql_databases) {
-            return back()->with('error', 'Your package allows '.$package->mysql_databases.' MySQL databases.');
+        if ($package !== null && ManagedDatabase::where('user_id', $owner->id)->count() >= $package->mysql_databases) {
+            return back()->with('error', 'The package allows '.$package->mysql_databases.' MySQL databases.');
         }
 
         $slug = Str::lower(preg_replace('/[^a-z0-9]+/i', '_', $website->domain) ?? 'site');
@@ -54,7 +55,7 @@ class WordPressController extends Controller
         $name = preg_match('/^[a-z][a-z0-9_]{1,24}$/', $name) === 1 ? $name : 'wp_site_'.Str::lower(Str::random(4));
 
         $task = PanelTask::create([
-            'user_id' => $user->id,
+            'user_id' => $owner->id,
             'type' => 'wordpress',
             'status' => PanelTask::STATUS_QUEUED,
             'payload' => [

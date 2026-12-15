@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ParkedDomain;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\DomainGuard;
 use App\Services\ParkedDomains;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,7 +30,7 @@ class ParkedDomainController extends Controller
         ]);
     }
 
-    public function store(Request $request, ParkedDomains $parked): RedirectResponse
+    public function store(Request $request, ParkedDomains $parked, DomainGuard $guard): RedirectResponse
     {
         $user = $request->user();
 
@@ -43,18 +44,23 @@ class ParkedDomainController extends Controller
 
         $domain = strtolower(trim($data['domain']));
 
-        if ($domain === $website->domain || ParkedDomain::where('domain', $domain)->exists()) {
+        if ($domain === $website->domain) {
             return back()->withInput()->with('error', 'The domain '.$domain.' is already used.');
         }
 
-        $package = $user->package;
+        $owner = $website->user ?? $user;
+        $package = $owner->package;
 
-        if ($package !== null && ParkedDomain::where('user_id', $user->id)->count() >= $package->parked_domains) {
-            return back()->with('error', 'Your package allows '.$package->parked_domains.' parked domains.');
+        if ($package !== null && ParkedDomain::where('user_id', $owner->id)->count() >= $package->parked_domains) {
+            return back()->with('error', 'The package allows '.$package->parked_domains.' parked domains.');
+        }
+
+        if ($problem = $guard->conflict($domain)) {
+            return back()->withInput()->with('error', $problem);
         }
 
         try {
-            $parked->park($user, $website, $domain);
+            $parked->park($owner, $website, $domain);
         } catch (RuntimeException $exception) {
             report($exception);
 

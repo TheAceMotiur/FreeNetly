@@ -1,5 +1,90 @@
 @php($adminPanel = $prefix === 'admin.backups')
 
+@if ($adminPanel && isset($remoteTarget))
+    <div class="panel">
+        <h2>Off-site target</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 14px">
+            Keep a copy of every backup in S3 or Backblaze B2. The panel uses rclone
+            and keeps the secret key in the encrypted database field. An empty
+            secret key keeps the saved one.
+        </p>
+
+        @if ($remoteTarget)
+            <table style="margin-bottom:14px">
+                <tbody>
+                <tr>
+                    <td>Status</td>
+                    <td>
+                        @if ($remoteTarget->last_status === 'ok')
+                            <span class="badge ok">last copy ok</span>
+                        @elseif ($remoteTarget->last_status === 'failed')
+                            <span class="badge off">last copy failed</span>
+                        @else
+                            <span class="badge off">not used yet</span>
+                        @endif
+                        <span class="muted" style="font-size:12px">{{ $remoteTarget->last_run_at?->format('Y-m-d H:i') }}</span>
+                    </td>
+                    <td>Message</td>
+                    <td class="muted" style="font-size:12px;word-break:break-all">{{ $remoteTarget->last_message ?: '—' }}</td>
+                </tr>
+                </tbody>
+            </table>
+        @endif
+
+        <form method="POST" action="{{ route('admin.backups.remote') }}">
+            @csrf
+            <div class="field">
+                <label>
+                    Storage
+                    <select name="driver">
+                        <option value="s3" @selected(old('driver', $remoteTarget?->driver ?? 's3') === 's3')>Amazon S3 or S3-compatible</option>
+                        <option value="b2" @selected(old('driver', $remoteTarget?->driver) === 'b2')>Backblaze B2</option>
+                    </select>
+                </label>
+                <label>
+                    Bucket
+                    <input type="text" name="bucket" value="{{ old('bucket', $remoteTarget?->bucket) }}" placeholder="my-backups" required>
+                </label>
+                <label>
+                    Region (S3)
+                    <input type="text" name="region" value="{{ old('region', $remoteTarget?->region) }}" placeholder="eu-west-1">
+                </label>
+                <label>
+                    Endpoint (optional)
+                    <input type="text" name="endpoint" value="{{ old('endpoint', $remoteTarget?->endpoint) }}" placeholder="https://s3.example.com">
+                </label>
+                <label>
+                    Access key
+                    <input type="text" name="access_key" value="{{ old('access_key', $remoteTarget?->access_key) }}" required autocomplete="off">
+                </label>
+                <label>
+                    Secret key
+                    <input type="password" name="secret_key" value="" autocomplete="new-password"
+                           placeholder="{{ $remoteTarget ? 'leave empty to keep' : 'required' }}" @required($remoteTarget === null)>
+                </label>
+                <label>
+                    Folder in the bucket
+                    <input type="text" name="path" value="{{ old('path', $remoteTarget?->path ?? 'freenetly/backups') }}" required>
+                </label>
+                <label style="flex-direction:row;align-items:center;gap:8px">
+                    <input type="checkbox" name="enabled" value="1" @checked(old('enabled', $remoteTarget?->enabled ?? true))>
+                    Use this target
+                </label>
+                <button type="submit" class="btn">Save target</button>
+            </div>
+        </form>
+
+        @if ($remoteTarget)
+            <form method="POST" action="{{ route('admin.backups.remote.delete', $remoteTarget) }}" style="margin-top:10px"
+                  onsubmit="return confirm('Remove the off-site backup target?');">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn danger small">Remove target</button>
+            </form>
+        @endif
+    </div>
+@endif
+
 @if ($adminPanel && ! empty($schedule))
     <div class="panel">
         <h2>Backup plan</h2>
@@ -90,9 +175,23 @@
         Restore brings the sites and their databases back. Restore the whole server brings everything back.
     </p>
     <form method="POST" action="{{ route($prefix.'.store') }}"
-          onsubmit="return confirm('Create a full backup now?');">
+          onsubmit="return confirm('Create a backup now?');">
         @csrf
-        <button type="submit" class="btn">Create full backup</button>
+        @unless ($adminPanel)
+            @if ($websites->isNotEmpty())
+                <div class="field" style="margin-bottom:10px">
+                    <label style="max-width:320px">
+                        Website
+                        <select name="website_id">
+                            @foreach ($websites as $website)
+                                <option value="{{ $website->id }}">{{ $website->domain }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </div>
+            @endif
+        @endunless
+        <button type="submit" class="btn">Create {{ $adminPanel ? 'full ' : '' }}backup</button>
     </form>
 </div>
 
@@ -154,20 +253,20 @@
                             <button type="submit" class="btn ghost small">Check</button>
                         </form>
 
-                        @if ($adminPanel || auth()->user()->isAdmin())
-                            <form method="POST" action="{{ route($prefix.'.restore', $backup) }}" class="inline"
+                        @if ($adminPanel || ! $backup->isFull())
+                            <form method="POST" action="{{ route('backups.restore', $backup) }}" class="inline"
                                   onsubmit="return confirm('Restore {{ $backup->filename }}? Current site files and databases are overwritten. Mail, DNS and the panel database stay as they are.');">
                                 @csrf
                                 <button type="submit" class="btn ghost small">Restore</button>
                             </form>
+                        @endif
 
-                            @if ($backup->isFull() && $backup->hasServerData())
-                                <form method="POST" action="{{ route('admin.backups.restore-server', $backup) }}" class="inline"
-                                      onsubmit="return confirm('Restore the WHOLE server from {{ $backup->filename }}? Site files, mail, DNS zones, Apache sites, cron files and the panel database are all overwritten. A copy of the current server state is saved first. You may have to sign in again.');">
-                                    @csrf
-                                    <button type="submit" class="btn danger small">Restore whole server</button>
-                                </form>
-                            @endif
+                        @if ($adminPanel && $backup->isFull() && $backup->hasServerData())
+                            <form method="POST" action="{{ route('admin.backups.restore-server', $backup) }}" class="inline"
+                                  onsubmit="return confirm('Restore the WHOLE server from {{ $backup->filename }}? Site files, mail, DNS zones, Apache sites, cron files and the panel database are all overwritten. A copy of the current server state is saved first. You may have to sign in again.');">
+                                @csrf
+                                <button type="submit" class="btn danger small">Restore whole server</button>
+                            </form>
                         @endif
 
                         <form method="POST" action="{{ route($prefix.'.destroy', $backup) }}" class="inline"
@@ -186,6 +285,22 @@
         @endforelse
         </tbody>
     </table>
+
+    @if ($backups->hasPages())
+        <div class="pager">
+            <div>
+                @if ($backups->previousPageUrl())
+                    <a class="btn ghost small" href="{{ $backups->previousPageUrl() }}">Previous</a>
+                @endif
+            </div>
+            <div class="muted" style="font-size:13px">Page {{ $backups->currentPage() }} of {{ $backups->lastPage() }}</div>
+            <div>
+                @if ($backups->nextPageUrl())
+                    <a class="btn ghost small" href="{{ $backups->nextPageUrl() }}">Next</a>
+                @endif
+            </div>
+        </div>
+    @endif
 </div>
 
 @if ($adminPanel && isset($tasks))

@@ -71,12 +71,34 @@ class MailAccounts
 
     public function addAlias(User $user, Website $website, string $local, string $destination): MailAlias
     {
-        return MailAlias::create([
+        $alias = MailAlias::create([
             'website_id' => $website->id,
             'user_id' => $user->id,
             'alias' => $local.'@'.$website->domain,
             'destination' => $destination,
         ]);
+
+        $this->publishDns($website);
+
+        return $alias;
+    }
+
+    /**
+     * The catch-all address of a domain. Postfix reads the alias "@domain"
+     * and sends every unknown address of that domain to the destination.
+     */
+    public function setCatchAll(Website $website, int $userId, string $destination): MailAlias
+    {
+        $alias = '@'.$website->domain;
+
+        $row = MailAlias::updateOrCreate(
+            ['alias' => $alias],
+            ['website_id' => $website->id, 'user_id' => $userId, 'destination' => $destination],
+        );
+
+        $this->publishDns($website);
+
+        return $row;
     }
 
     /**
@@ -97,12 +119,23 @@ class MailAccounts
             $changed = false;
 
             foreach ($records as $record) {
-                $exists = $zone->records()
+                $query = $zone->records()
                     ->where('name', $record['name'])
-                    ->where('type', $record['type'])
-                    ->exists();
+                    ->where('type', $record['type']);
 
-                if ($exists) {
+                // A site often already has a TXT record for another service.
+                // Only an SPF or DMARC record with the right prefix counts.
+                if ($record['type'] === 'TXT') {
+                    $prefix = str_starts_with($record['content'], 'v=spf1')
+                        ? 'v=spf1'
+                        : (str_starts_with($record['content'], 'v=DMARC1') ? 'v=DMARC1' : '');
+
+                    if ($prefix !== '') {
+                        $query->where('content', 'like', $prefix.'%');
+                    }
+                }
+
+                if ($query->exists()) {
                     continue;
                 }
 

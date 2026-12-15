@@ -3,16 +3,25 @@
 namespace App\Http\Controllers;
 
 use App\Models\Backup;
+use App\Models\CronJob;
+use App\Models\DnsZone;
+use App\Models\FtpAccount;
+use App\Models\MailAlias;
+use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
+use App\Models\ParkedDomain;
+use App\Models\User;
 use App\Models\Website;
 use App\Services\ApacheSites;
 use App\Services\Audit;
 use App\Services\BackupService;
 use App\Services\DnsZones;
+use App\Services\DomainGuard;
 use App\Services\ManagedDatabases;
 use App\Services\PanelHelper;
 use App\Services\PhpVersions;
 use App\Services\SiteRules;
+use App\Services\SiteSecurity;
 use App\Services\SiteUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,7 +50,7 @@ class WebsiteController extends Controller
         ]);
     }
 
-    public function store(Request $request, ApacheSites $sites, DnsZones $dns): RedirectResponse
+    public function store(Request $request, ApacheSites $sites, DnsZones $dns, DomainGuard $guard): RedirectResponse
     {
         $data = Validator::make($request->all(), [
             'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
@@ -50,8 +59,8 @@ class WebsiteController extends Controller
 
         $domain = strtolower(trim($data['domain']));
 
-        if (Website::where('domain', $domain)->exists() || $sites->exists($domain)) {
-            return back()->withInput()->with('error', "The website {$domain} already exists.");
+        if ($problem = $guard->conflict($domain)) {
+            return back()->withInput()->with('error', $problem);
         }
 
         $package = $request->user()->package;
@@ -117,7 +126,7 @@ class WebsiteController extends Controller
         return redirect()->route('websites.index')->with('status', $message);
     }
 
-    public function destroy(Request $request, Website $website, ApacheSites $sites): RedirectResponse
+    public function destroy(Request $request, Website $website, ApacheSites $sites, DnsZones $dns): RedirectResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -128,6 +137,31 @@ class WebsiteController extends Controller
                 .'. Terminate the account to remove it.');
         }
 
+        // Other rows point at this site. A cascade delete would remove the
+        // panel rows but leave mail folders, FTP logins and Apache aliases.
+        $dependencies = [];
+
+        if (Mailbox::where('website_id', $website->id)->exists()) {
+            $dependencies[] = 'mailboxes';
+        }
+        if (MailAlias::where('website_id', $website->id)->exists()) {
+            $dependencies[] = 'mail aliases';
+        }
+        if (ParkedDomain::where('website_id', $website->id)->exists()) {
+            $dependencies[] = 'parked domains';
+        }
+        if (FtpAccount::where('website_id', $website->id)->exists()) {
+            $dependencies[] = 'FTP accounts';
+        }
+        if (CronJob::where('website_id', $website->id)->exists()) {
+            $dependencies[] = 'cron jobs';
+        }
+
+        if ($dependencies !== []) {
+            return back()->with('error', 'Remove the '.implode(', ', $dependencies).' of '.$website->domain
+                .' first. They belong to this site.');
+        }
+
         try {
             $sites->delete($website->domain);
         } catch (RuntimeException $exception) {
@@ -136,12 +170,29 @@ class WebsiteController extends Controller
             return back()->with('error', 'Apache could not remove the website: '.$exception->getMessage());
         }
 
+        $domain = $website->domain;
         $website->delete();
 
-        Audit::log('site.delete', 'Removed website '.$website->domain);
+        $zoneNote = '';
+        $zone = DnsZone::where('domain', $domain)->first();
+
+        if ($zone !== null
+            && ! Website::where('domain', $domain)->exists()
+            && ! User::where('domain', $domain)->exists()
+            && ! ParkedDomain::where('domain', $domain)->exists()) {
+            try {
+                $dns->destroy($zone);
+                $zoneNote = ' The DNS zone is removed.';
+            } catch (RuntimeException $exception) {
+                report($exception);
+                $zoneNote = ' The DNS zone could not be removed: '.$exception->getMessage();
+            }
+        }
+
+        Audit::log('site.delete', 'Removed website '.$domain);
 
         return redirect()->route('websites.index')
-            ->with('status', "The website {$website->domain} is removed. Its files stay in ".$sites->documentRoot($website->domain).'.');
+            ->with('status', "The website {$domain} is removed. Its files stay in ".$sites->documentRoot($domain).'.'.$zoneNote);
     }
 
     public function secure(Request $request, Website $website, ApacheSites $sites): RedirectResponse
@@ -205,6 +256,106 @@ class WebsiteController extends Controller
             ->with('status', $on
                 ? "{$website->domain} now sends every visitor to HTTPS."
                 : "{$website->domain} answers on HTTP and HTTPS again.");
+    }
+
+    /**
+     * Move a site to a new name. The files are copied to the new site, the old
+     * site is removed and the old files stay on disk. A backup comes first.
+     */
+    public function changeDomain(
+        Request $request,
+        Website $website,
+        ApacheSites $sites,
+        PanelHelper $helper,
+        BackupService $backups,
+        DomainGuard $guard,
+        DnsZones $dns,
+        SiteRules $rules,
+    ): RedirectResponse {
+        $this->authorizeSite($request, $website);
+
+        $data = $request->validate([
+            'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
+        ]);
+
+        $new = strtolower(trim($data['domain']));
+        $old = $website->domain;
+
+        if ($new === $old) {
+            return back()->with('error', 'Use a different domain.');
+        }
+
+        if ($website->user?->domain === $old) {
+            return back()->with('error', 'This is the main website of the account. The account domain cannot change here.');
+        }
+
+        if ($website->https || $website->force_https) {
+            return back()->with('error', 'Turn HTTPS off for '.$old.' before you change the domain. Ask for a certificate on the new name after the change.');
+        }
+
+        if (Mailbox::where('website_id', $website->id)->exists() || ParkedDomain::where('website_id', $website->id)->exists()) {
+            return back()->with('error', 'Remove the mailboxes and the parked domains of '.$old.' first. Mail stays on the old name.');
+        }
+
+        if ($website->staging_source_id !== null || Website::where('staging_source_id', $website->id)->exists()) {
+            return back()->with('error', 'A staging copy is linked to '.$old.'. Remove the link first.');
+        }
+
+        if ($problem = $guard->conflict($new, $website)) {
+            return back()->with('error', $problem);
+        }
+
+        try {
+            $backup = $backups->createSite($website);
+            $sites->create($new, (string) $website->php_version);
+            $sites->configurePhp(
+                $new,
+                (string) $website->php_version,
+                (int) $website->php_memory_mb,
+                (int) $website->php_max_execution,
+                (int) $website->php_upload_mb,
+                (int) $website->php_max_children,
+                $website->php_extensions,
+            );
+            $helper->run('site:clone', $old, $new);
+            $sites->delete($old);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The domain change failed: '.$exception->getMessage());
+        }
+
+        $website->update([
+            'domain' => $new,
+            'document_root' => $sites->documentRoot($new),
+            'system_user' => SiteUser::forDomain($new),
+            'https' => false,
+            'force_https' => false,
+        ]);
+
+        $note = '';
+
+        try {
+            $rules->apply($website->fresh());
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $note .= ' The site rules could not be applied to the new name.';
+        }
+
+        try {
+            if ($dns->createIfMissing($new)->wasRecentlyCreated) {
+                $note .= ' A DNS zone for the new name was created.';
+            }
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $note .= ' The DNS zone could not be created.';
+        }
+
+        Audit::log('site.domain', 'Moved the website '.$old.' to '.$new.' (backup '.$backup->filename.')');
+
+        return redirect()->route('websites.index')
+            ->with('status', "The site {$old} now uses {$new}. A backup was saved first: {$backup->filename}."
+                .' The old files stay in '.rtrim((string) config('panel.web_root'), '/')."/{$old}. Turn HTTPS on for the new name when the DNS record is ready.".$note);
     }
 
     public function changePhp(Request $request, Website $website, ApacheSites $sites): RedirectResponse
@@ -273,6 +424,56 @@ class WebsiteController extends Controller
 
         return redirect()->route('websites.index')
             ->with('status', 'The PHP settings of '.$website->domain.' are saved.');
+    }
+
+    /**
+     * Scan the files of one site for malware and common web shells.
+     */
+    public function scan(Request $request, Website $website, SiteSecurity $security): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        try {
+            $result = $security->scan($website);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The scan failed: '.$exception->getMessage());
+        }
+
+        Audit::log('site.scan', 'Scanned '.$website->domain.' for malware');
+
+        if ($result['threats'] === []) {
+            return redirect()->route('websites.index')
+                ->with('status', 'The scan of '.$website->domain.' found no malware in '.$result['scanned'].' file(s).');
+        }
+
+        return redirect()->route('websites.index')
+            ->with('error', 'The scan of '.$website->domain.' found '.count($result['threats']).' file(s) to check. See the list on the Websites page.');
+    }
+
+    /**
+     * Switch the web attack filter of one site on or off.
+     */
+    public function waf(Request $request, Website $website, SiteSecurity $security): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $on = ! $website->waf_enabled;
+
+        try {
+            $security->waf($website, $on);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The web attack filter was not changed: '.$exception->getMessage());
+        }
+
+        Audit::log('site.waf', ($on ? 'Enabled' : 'Disabled').' the web attack filter for '.$website->domain);
+
+        return redirect()->route('websites.index')->with('status', $on
+            ? 'The web attack filter is on for '.$website->domain.'. Common SQL injection, cross-site scripting and path attacks are blocked.'
+            : 'The web attack filter is off for '.$website->domain.'.');
     }
 
     public function logs(Request $request, Website $website, ApacheSites $sites): View
@@ -381,7 +582,7 @@ class WebsiteController extends Controller
         return redirect()->route('websites.tools', $website)->with('status', 'The rule is removed.');
     }
 
-    public function staging(Request $request, Website $website, ApacheSites $sites, PanelHelper $helper, ManagedDatabases $databases): RedirectResponse
+    public function staging(Request $request, Website $website, ApacheSites $sites, PanelHelper $helper, ManagedDatabases $databases, DomainGuard $guard): RedirectResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -396,8 +597,8 @@ class WebsiteController extends Controller
             return back()->with('error', 'Use a different domain for the staging copy.');
         }
 
-        if (Website::where('domain', $domain)->exists() || $sites->exists($domain)) {
-            return back()->with('error', "The website {$domain} already exists.");
+        if ($problem = $guard->conflict($domain, $website)) {
+            return back()->with('error', $problem);
         }
 
         $package = $request->user()->package;
@@ -406,8 +607,29 @@ class WebsiteController extends Controller
             return back()->with('error', 'Your package allows '.$package->addon_domains.' addon domains. Remove one first.');
         }
 
+        // Check the database before the copy starts, so a wrong id leaves nothing behind.
+        $databaseId = (int) ($data['database_id'] ?? 0);
+        $sourceDatabase = null;
+
+        if ($databaseId > 0) {
+            $sourceDatabase = ManagedDatabase::where('user_id', $website->user_id)->find($databaseId);
+
+            if ($sourceDatabase === null) {
+                return back()->withInput()->with('error', 'That database does not belong to this account.');
+            }
+        }
+
         try {
             $sites->create($domain, (string) $website->php_version);
+            $sites->configurePhp(
+                $domain,
+                (string) $website->php_version,
+                (int) $website->php_memory_mb,
+                (int) $website->php_max_execution,
+                (int) $website->php_upload_mb,
+                (int) $website->php_max_children,
+                $website->php_extensions,
+            );
         } catch (RuntimeException $exception) {
             report($exception);
 
@@ -419,6 +641,11 @@ class WebsiteController extends Controller
             'document_root' => $sites->documentRoot($domain),
             'system_user' => SiteUser::forDomain($domain),
             'php_version' => $website->php_version,
+            'php_memory_mb' => $website->php_memory_mb,
+            'php_max_execution' => $website->php_max_execution,
+            'php_upload_mb' => $website->php_upload_mb,
+            'php_max_children' => $website->php_max_children,
+            'php_extensions' => $website->php_extensions,
             'https' => false,
             'user_id' => $website->user_id,
             'staging_source_id' => $website->id,
@@ -435,20 +662,13 @@ class WebsiteController extends Controller
         }
 
         $note = ' The files are copied. The database is not copied.';
-        $databaseId = (int) ($data['database_id'] ?? 0);
 
-        if ($databaseId > 0) {
-            $source = ManagedDatabase::where('user_id', $website->user_id)->find($databaseId);
-
-            if ($source === null) {
-                return back()->with('error', 'That database does not belong to this account.');
-            }
-
+        if ($sourceDatabase !== null) {
             try {
-                $copy->update(['source_database' => $source->name]);
-                $newName = $this->stagingDatabaseName($source->name);
+                $copy->update(['source_database' => $sourceDatabase->name]);
+                $newName = $this->stagingDatabaseName($sourceDatabase->name);
                 $password = $databases->create($newName);
-                $helper->run('db:copy', $source->name, $newName);
+                $helper->run('db:copy', $sourceDatabase->name, $newName);
 
                 ManagedDatabase::create([
                     'name' => $newName,
@@ -457,7 +677,7 @@ class WebsiteController extends Controller
                 ]);
 
                 $copy->update(['staging_database' => $newName]);
-                $note = ' The database '.$source->name.' is copied to the new database '.$newName
+                $note = ' The database '.$sourceDatabase->name.' is copied to the new database '.$newName
                     .' with the user '.$databases->username($newName).' and the password '.$password
                     .'. Put these values in the config file of the staging site.';
             } catch (RuntimeException|\Throwable $exception) {

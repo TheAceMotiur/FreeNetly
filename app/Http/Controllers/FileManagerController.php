@@ -345,6 +345,11 @@ class FileManagerController extends Controller
 
     public function search(Request $request): View|RedirectResponse
     {
+        if (! $request->filled('website')) {
+            return redirect()->route('files.index')
+                ->with('error', 'Choose a website before you search.');
+        }
+
         $query = trim((string) $request->query('q'));
         $website = Website::findOrFail((int) $request->query('website'));
         $this->authorizeSite($request, $website);

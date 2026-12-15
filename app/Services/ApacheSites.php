@@ -64,6 +64,33 @@ class ApacheSites
     }
 
     /**
+     * Save the PHP version, limits, and the extension set of one site.
+     *
+     * @param  list<string>|null  $extensions  null uses the server default extensions
+     */
+    public function configurePhp(
+        string $domain,
+        string $version,
+        int $memoryMb,
+        int $maxExecution,
+        int $uploadMb,
+        int $maxChildren,
+        ?array $extensions,
+    ): void {
+        $this->helper->run(
+            'site:php-config',
+            $domain,
+            $version,
+            (string) $memoryMb,
+            (string) $maxExecution,
+            (string) $uploadMb,
+            (string) $maxChildren,
+            $extensions === null ? 'default' : 'custom',
+            implode(',', $extensions ?? []),
+        );
+    }
+
+    /**
      * Show the bandwidth page instead of the site, or open the site again.
      */
     public function limitBandwidth(string $domain, bool $blocked): void

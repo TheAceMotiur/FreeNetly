@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'must_change_password', 'password_changed_at', 'role', 'package_id', 'domain', 'suspended_at', 'two_factor_secret', 'two_factor_confirmed_at'])]
+#[Fillable(['name', 'email', 'password', 'must_change_password', 'password_changed_at', 'last_login_at', 'last_login_ip', 'role', 'package_id', 'domain', 'reseller_id', 'is_reseller', 'reseller_max_accounts', 'reseller_disk_mb', 'reseller_bandwidth_mb', 'suspended_at', 'two_factor_secret', 'two_factor_confirmed_at'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret'])]
 class User extends Authenticatable
 {
@@ -49,6 +49,52 @@ class User extends Authenticatable
         return $this->hasMany(ParkedDomain::class);
     }
 
+    public function mailboxes(): HasMany
+    {
+        return $this->hasMany(Mailbox::class);
+    }
+
+    public function mailAliases(): HasMany
+    {
+        return $this->hasMany(MailAlias::class);
+    }
+
+    /**
+     * A reseller owns other accounts and has its own limits.
+     */
+    public function isReseller(): bool
+    {
+        return (bool) $this->is_reseller;
+    }
+
+    public function reseller(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reseller_id');
+    }
+
+    public function subAccounts(): HasMany
+    {
+        return $this->hasMany(self::class, 'reseller_id');
+    }
+
+    /**
+     * Disk space of the packages of the accounts this reseller made.
+     */
+    public function resellerDiskUsedMb(): int
+    {
+        return (int) $this->subAccounts()->with('package')->get()
+            ->sum(fn (self $account) => $account->package?->disk_mb ?? 0);
+    }
+
+    /**
+     * Bandwidth of the packages of the accounts this reseller made.
+     */
+    public function resellerBandwidthUsedMb(): int
+    {
+        return (int) $this->subAccounts()->with('package')->get()
+            ->sum(fn (self $account) => $account->package?->bandwidth_mb ?? 0);
+    }
+
     public function isSuspended(): bool
     {
         return $this->suspended_at !== null;
@@ -78,7 +124,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'must_change_password' => 'boolean',
+            'is_reseller' => 'boolean',
             'password_changed_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'suspended_at' => 'datetime',
         ];
     }

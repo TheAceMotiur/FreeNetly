@@ -31,7 +31,7 @@
 
     <div class="panel">
         <h2>Sites on this server</h2>
-        <table>
+        <table class="website-table">
             <thead>
             <tr>
                 <th>Domain</th>
@@ -43,7 +43,7 @@
             <tbody>
             @forelse ($websites as $website)
                 <tr>
-                    <td>
+                    <td data-label="Domain">
                         {{ $website->domain }}
                         @if ($website->https)
                             <span class="badge ok">HTTPS</span>
@@ -54,11 +54,27 @@
                         @if ($website->bandwidth_blocked_at)
                             <span class="badge off">bandwidth limit</span>
                         @endif
+                        @if ($website->waf_enabled)
+                            <span class="badge ok">web attack filter</span>
+                        @endif
+                        @if ($website->last_scan_ok === true)
+                            <span class="badge ok">scan clean</span>
+                        @elseif ($website->last_scan_ok === false)
+                            <span class="badge off">scan found files</span>
+                        @endif
+                        @if ($website->last_scan_at)
+                            <div class="muted" style="font-size:12px">
+                                Last scan {{ $website->last_scan_at->format('Y-m-d H:i') }}
+                                @if ($website->last_scan_result)
+                                    <div style="margin-top:4px;white-space:pre-line">{{ $website->last_scan_result }}</div>
+                                @endif
+                            </div>
+                        @endif
                         <div class="muted" style="font-size:12px">
                             {{ $website->document_root }} · {{ $website->system_user ?? 'shared user' }}
                         </div>
                     </td>
-                    <td>
+                    <td data-label="PHP">
                         <form method="POST" action="{{ route('websites.php', $website) }}" class="inline">
                             @csrf
                             <select name="php_version" style="width:auto;padding:5px 8px;font-size:13px" onchange="this.form.submit()">
@@ -68,19 +84,38 @@
                             </select>
                         </form>
                     </td>
-                    <td>
+                    <td data-label="Status">
                         @if ($website->enabled)
                             <span class="badge ok">enabled</span>
                         @else
                             <span class="badge off">disabled</span>
                         @endif
                     </td>
-                    <td>
+                    <td class="website-actions">
                         <div class="row-actions">
                             <a class="btn ghost small" href="{{ route('files.browse', $website) }}">Files</a>
                             <a class="btn ghost small" href="{{ route('websites.logs', $website) }}">Logs</a>
                             <a class="btn ghost small" href="{{ route('websites.php-settings', $website) }}">PHP settings</a>
                             <a class="btn ghost small" href="{{ route('websites.tools', $website) }}">Rules</a>
+
+                            <details class="more">
+                                <summary class="btn ghost small">Change domain</summary>
+                                <div class="more-box">
+                                    <form method="POST" action="{{ route('websites.domain', $website) }}"
+                                          onsubmit="return confirm('Move {{ $website->domain }} to the new name? A backup is made first.');">
+                                        @csrf
+                                        <label>
+                                            New domain
+                                            <input type="text" name="domain" placeholder="new.example.com" required maxlength="253">
+                                        </label>
+                                        <p class="muted" style="font-size:12px;margin:6px 0">
+                                            The files are copied to the new name. The old site is removed and
+                                            its files stay on disk. Turn HTTPS on again for the new name.
+                                        </p>
+                                        <button type="submit" class="btn small">Change domain</button>
+                                    </form>
+                                </div>
+                            </details>
 
                             <form method="POST" action="{{ route('websites.backup', $website) }}" class="inline">
                                 @csrf
@@ -154,6 +189,18 @@
                                 <button type="submit" class="btn ghost small">Copy</button>
                             </form>
 
+                            <form method="POST" action="{{ route('websites.scan', $website) }}" class="inline"
+                                  onsubmit="return confirm('Scan {{ $website->domain }} for malware? The scan reads the site files.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Scan for malware</button>
+                            </form>
+
+                            <form method="POST" action="{{ route('websites.waf', $website) }}" class="inline"
+                                  onsubmit="return confirm('{{ $website->waf_enabled ? 'Turn off' : 'Turn on' }} the web attack filter for {{ $website->domain }}?');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">{{ $website->waf_enabled ? 'Filter off' : 'Web attack filter' }}</button>
+                            </form>
+
                             <form method="POST" action="{{ route('websites.toggle', $website) }}" class="inline">
                                 @csrf
                                 <button type="submit" class="btn ghost small">{{ $website->enabled ? 'Disable' : 'Enable' }}</button>
@@ -170,7 +217,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="4" class="muted">No websites yet.</td>
+                    <td colspan="4" class="muted website-empty">No websites yet.</td>
                 </tr>
             @endforelse
             </tbody>

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Backup;
+use App\Models\BackupRemoteTarget;
 use App\Models\BackupSchedule;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
@@ -96,14 +97,22 @@ class BackupService
     }
 
     /**
-     * Copy one backup to the place in PANEL_OFFSITE_CMD and remember it.
+     * Copy one backup to the saved remote target, or to PANEL_OFFSITE_CMD.
      */
     public function copyOffsite(Backup $backup): void
     {
+        $target = BackupRemoteTarget::current();
+
+        if ($target !== null && $target->enabled) {
+            $this->copyToTarget($backup, $target);
+
+            return;
+        }
+
         $command = trim((string) config('panel.offsite_command'));
 
         if ($command === '') {
-            throw new RuntimeException('Set PANEL_OFFSITE_CMD in the panel .env file first.');
+            throw new RuntimeException('Save an off-site target on the Backups page, or set PANEL_OFFSITE_CMD in the panel .env file first.');
         }
 
         $line = str_replace('{file}', escapeshellarg($backup->path()), $command);
@@ -112,6 +121,55 @@ class BackupService
 
         if (! $process->isSuccessful()) {
             throw new RuntimeException(trim($process->getErrorOutput()) ?: 'The off-site copy failed.');
+        }
+
+        $backup->update(['offsite_at' => now()]);
+    }
+
+    /**
+     * Copy with rclone. The target values go in environment variables, so
+     * the secret key never shows in the process list.
+     */
+    private function copyToTarget(Backup $backup, BackupRemoteTarget $target): void
+    {
+        $prefix = 'RCLONE_CONFIG_FREENETLY_';
+        $env = [
+            $prefix.'TYPE' => $target->driver,
+        ];
+
+        if ($target->driver === 'b2') {
+            $env[$prefix.'ACCOUNT'] = $target->access_key;
+            $env[$prefix.'KEY'] = $target->secret_key;
+        } else {
+            $env[$prefix.'PROVIDER'] = filled($target->endpoint) ? 'Other' : 'AWS';
+            $env[$prefix.'ACCESS_KEY_ID'] = $target->access_key;
+            $env[$prefix.'SECRET_ACCESS_KEY'] = $target->secret_key;
+
+            if (filled($target->region)) {
+                $env[$prefix.'REGION'] = $target->region;
+            }
+        }
+
+        if (filled($target->endpoint)) {
+            $env[$prefix.'ENDPOINT'] = $target->endpoint;
+        }
+
+        $remote = 'freenetly:'.$target->bucket.'/'.trim((string) $target->path, '/').'/'.$backup->filename;
+        $process = new Process([
+            'rclone', 'copyto', $backup->path(), $remote,
+        ], base_path(), $env, null, 900);
+        $process->run();
+
+        $target->update([
+            'last_status' => $process->isSuccessful() ? 'ok' : 'failed',
+            'last_message' => $process->isSuccessful()
+                ? 'Copied '.$backup->filename
+                : (trim($process->getErrorOutput()) ?: 'The off-site copy failed.'),
+            'last_run_at' => now(),
+        ]);
+
+        if (! $process->isSuccessful()) {
+            throw new RuntimeException(trim($process->getErrorOutput()) ?: 'The off-site copy failed. Check that rclone is installed.');
         }
 
         $backup->update(['offsite_at' => now()]);

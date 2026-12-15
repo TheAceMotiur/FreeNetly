@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\FtpAccount;
+use App\Models\MailAlias;
+use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\ParkedDomain;
 use App\Models\User;
@@ -28,6 +30,8 @@ class AccountUsage
         $databaseUsed = ManagedDatabase::where('user_id', $user->id)->count();
         $ftpUsed = FtpAccount::where('user_id', $user->id)->count();
         $parkedUsed = ParkedDomain::where('user_id', $user->id)->count();
+        $mailboxUsed = Mailbox::where('user_id', $user->id)->count();
+        $aliasUsed = MailAlias::where('user_id', $user->id)->count();
         $diskUsed = $this->diskUsedBytes($user);
         $bandwidthUsed = $this->bandwidthUsedBytes($user);
 
@@ -38,6 +42,8 @@ class AccountUsage
             'mysql' => $this->row('MySQL databases', (string) $databaseUsed, (string) ($package?->mysql_databases ?? 0), $databaseUsed, (int) ($package?->mysql_databases ?? 0)),
             'addon' => $this->row('Addon domains', (string) $addonUsed, (string) ($package?->addon_domains ?? 0), $addonUsed, (int) ($package?->addon_domains ?? 0)),
             'parked' => $this->row('Parked domains', (string) $parkedUsed, (string) ($package?->parked_domains ?? 0), $parkedUsed, (int) ($package?->parked_domains ?? 0)),
+            'mailboxes' => $this->row('Mailboxes', (string) $mailboxUsed, (string) ($package?->mailboxes ?? 0), $mailboxUsed, (int) ($package?->mailboxes ?? 0)),
+            'aliases' => $this->row('Mail aliases', (string) $aliasUsed, (string) ($package?->mail_aliases ?? 0), $aliasUsed, (int) ($package?->mail_aliases ?? 0)),
         ];
     }
 

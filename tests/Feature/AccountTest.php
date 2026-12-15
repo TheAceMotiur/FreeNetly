@@ -7,6 +7,7 @@ use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\ApacheSites;
+use App\Services\PanelHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -49,6 +50,8 @@ class AccountTest extends TestCase
                 'mysql_databases' => 2,
                 'addon_domains' => 3,
                 'parked_domains' => 4,
+                'mailboxes' => 5,
+                'mail_aliases' => 5,
             ])
             ->assertRedirect('/hosting-packages');
 
@@ -65,6 +68,9 @@ class AccountTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $package = HostingPackage::default();
         $this->mockSites();
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runInput')->once()->andReturn('The zone is saved.');
+        });
 
         $this->actingAs($admin)
             ->post('/accounts', [
@@ -86,6 +92,7 @@ class AccountTest extends TestCase
             'domain' => 'example.com',
             'user_id' => $account->id,
         ]);
+        $this->assertDatabaseHas('dns_zones', ['domain' => 'example.com']);
     }
 
     public function test_an_operator_cannot_open_the_accounts_page(): void
@@ -111,6 +118,8 @@ class AccountTest extends TestCase
             ->assertSee('Bandwidth per month')
             ->assertSee('FTP accounts')
             ->assertSee('Addon domains')
+            ->assertSee('Mailboxes')
+            ->assertSee('Mail aliases')
             ->assertSee('Default');
     }
 

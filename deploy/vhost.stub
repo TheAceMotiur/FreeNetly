@@ -16,6 +16,9 @@
     # Redirects, blocked addresses and error pages of this site.
     IncludeOptional /etc/freenetly/site-extra/__DOMAIN__.conf
 
+    # Web attack filter of this site.
+    IncludeOptional /etc/freenetly/site-waf/__DOMAIN__.conf
+
     ErrorLog __LOG_DIR__/__DOMAIN__-error.log
     CustomLog __LOG_DIR__/__DOMAIN__-access.log combined
 </VirtualHost>

@@ -6,11 +6,14 @@ use App\Models\HostingPackage;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AccountLifecycle;
+use App\Services\AccountMail;
 use App\Services\AccountManager;
-use App\Services\ApacheSites;
 use App\Services\Audit;
 use App\Services\DiskQuota;
+use App\Services\DomainGuard;
+use App\Services\PackageFit;
 use App\Services\PanelPorts;
+use App\Services\ResellerLimits;
 use App\Support\Passwords;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +27,7 @@ use Throwable;
  */
 class AccountController extends Controller
 {
-    public function index(DiskQuota $quota): View
+    public function index(Request $request, DiskQuota $quota): View
     {
         $quotaStatus = ['fstype' => 'unknown', 'tools' => false, 'mounted' => false, 'active' => false];
 
@@ -34,20 +37,43 @@ class AccountController extends Controller
             // The helper is not available on every machine.
         }
 
+        $resellerFilter = (string) $request->query('reseller', '');
+        $search = trim((string) $request->query('q', ''));
+
+        $accounts = User::with(['package', 'reseller'])
+            ->whereNotNull('domain')
+            ->withCount(['websites', 'databases', 'ftpAccounts', 'parkedDomains', 'subAccounts']);
+
+        if ($resellerFilter === 'none') {
+            $accounts->whereNull('reseller_id');
+        } elseif (ctype_digit($resellerFilter)) {
+            $accounts->where('reseller_id', (int) $resellerFilter);
+        }
+
+        if ($search !== '') {
+            $needle = '%'.$search.'%';
+
+            $accounts->where(fn ($query) => $query
+                ->where('domain', 'like', $needle)
+                ->orWhere('email', 'like', $needle)
+                ->orWhere('name', 'like', $needle));
+        }
+
         return view('accounts.index', [
             'quota' => $quotaStatus,
-            'accounts' => User::with('package')
-                ->whereNotNull('domain')
-                ->withCount(['websites', 'databases', 'ftpAccounts', 'parkedDomains'])
-                ->orderBy('domain')
-                ->get(),
+            'accounts' => $accounts->orderBy('domain')->paginate(50)->withQueryString(),
             'packages' => HostingPackage::orderByDesc('is_default')->orderBy('name')->get(),
             'defaultPackage' => HostingPackage::default(),
+            'resellers' => User::where('is_reseller', true)->orderBy('domain')->get(),
+            'resellerFilter' => $resellerFilter,
+            'search' => $search,
         ]);
     }
 
-    public function store(Request $request, AccountManager $accounts, ApacheSites $sites): RedirectResponse
+    public function store(Request $request, AccountManager $accounts, DomainGuard $guard, AccountMail $mail): RedirectResponse
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+
         $data = Validator::make($request->all(), [
             'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
             'name' => ['required', 'string', 'max:100'],
@@ -57,10 +83,10 @@ class AccountController extends Controller
         ])->validate();
 
         $domain = strtolower(trim($data['domain']));
-        $email = strtolower(trim($data['email']));
+        $email = $data['email'];
 
-        if (Website::where('domain', $domain)->exists() || $sites->exists($domain)) {
-            return back()->withInput()->with('error', "The domain {$domain} already exists.");
+        if ($problem = $guard->conflict($domain)) {
+            return back()->withInput()->with('error', $problem);
         }
 
         $package = HostingPackage::findOrFail($data['package_id']);
@@ -70,8 +96,10 @@ class AccountController extends Controller
         } catch (Throwable $exception) {
             report($exception);
 
-            return back()->withInput()->with('error', 'The account could not be created: '.$exception->getMessage());
+            return back()->withInput()->with('error', 'The account could not be created. Check the panel log for details.');
         }
+
+        $mail->sendLogin($user, $data['password']);
 
         return redirect()->route('accounts.index')
             ->with('status', "The account {$domain} is ready.")
@@ -108,6 +136,8 @@ class AccountController extends Controller
 
         $account->update(['password' => $data['password'], 'must_change_password' => true]);
 
+        Audit::log('account.password', 'Set a new password for '.$account->email);
+
         return back()->with('status', 'The password of '.$account->email.' is changed.');
     }
 
@@ -124,7 +154,7 @@ class AccountController extends Controller
         return back()->with('status', 'Reset link for '.$account->email.': '.$url);
     }
 
-    public function package(Request $request, User $account): RedirectResponse
+    public function package(Request $request, User $account, ResellerLimits $limits, PackageFit $fit): RedirectResponse
     {
         $this->authorizeAccount($request, $account);
 
@@ -132,7 +162,19 @@ class AccountController extends Controller
             'package_id' => ['required', 'integer', 'exists:hosting_packages,id'],
         ]);
 
-        $account->update(['package_id' => $data['package_id']]);
+        $package = HostingPackage::findOrFail($data['package_id']);
+
+        if ($problem = $limits->packageChangeError($account, $package)) {
+            return back()->with('error', $problem);
+        }
+
+        if ($problem = $fit->problem($account, $package)) {
+            return back()->with('error', $problem);
+        }
+
+        $account->update(['package_id' => $package->id]);
+
+        Audit::log('account.package', 'Changed the package of '.$account->domain.' to '.$package->name);
 
         return back()->with('status', 'The package of '.$account->domain.' is changed.');
     }
@@ -140,11 +182,89 @@ class AccountController extends Controller
     public function terminate(Request $request, User $account, AccountLifecycle $lifecycle): RedirectResponse
     {
         $this->authorizeAccount($request, $account);
+
+        $withAccounts = $request->boolean('with_accounts');
+
+        if ($account->subAccounts()->exists() && ! $withAccounts) {
+            return back()->with('error', 'The account '.$account->domain.' owns accounts. Remove them first, or use "Remove account and its accounts".');
+        }
+
         $domain = $account->domain;
-        $problems = $lifecycle->terminate($account);
+        $problems = [];
+        $removed = 0;
+
+        if ($withAccounts) {
+            foreach ($account->subAccounts()->get() as $sub) {
+                $problems = array_merge($problems, $lifecycle->terminate($sub));
+                $removed++;
+            }
+        }
+
+        $problems = array_merge($problems, $lifecycle->terminate($account));
+
+        $text = 'The account '.$domain.' is removed. Its files stay on disk.';
+
+        if ($removed > 0) {
+            $text = 'The account '.$domain.' and '.$removed.' accounts it owned are removed. Their files stay on disk.';
+        }
 
         return redirect()->route('accounts.index')
-            ->with('status', 'The account '.$domain.' is removed. Its files stay on disk.')
+            ->with('status', $text)
+            ->with('problems', $problems);
+    }
+
+    /**
+     * Suspend, resume or remove several accounts in one action.
+     */
+    public function bulk(Request $request, AccountLifecycle $lifecycle): RedirectResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', 'in:suspend,resume,terminate'],
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $accounts = User::whereIn('id', $data['ids'])
+            ->whereNotNull('domain')
+            ->where('role', '!=', 'admin')
+            ->get();
+
+        $done = 0;
+        $problems = [];
+
+        foreach ($accounts as $account) {
+            if ($request->user()->is($account)) {
+                continue;
+            }
+
+            try {
+                if ($data['action'] === 'suspend') {
+                    $lifecycle->suspend($account);
+                } elseif ($data['action'] === 'resume') {
+                    $lifecycle->resume($account);
+                } else {
+                    if ($account->subAccounts()->exists()) {
+                        $problems[] = $account->domain.' owns other accounts. Remove them first.';
+
+                        continue;
+                    }
+
+                    $problems = array_merge($problems, $lifecycle->terminate($account));
+                }
+
+                $done++;
+            } catch (Throwable $exception) {
+                report($exception);
+                $problems[] = $account->domain.': '.$exception->getMessage();
+            }
+        }
+
+        Audit::log('account.bulk', 'Bulk action '.$data['action'].' on '.$done.' account(s)');
+
+        $label = ['suspend' => 'suspended', 'resume' => 'resumed', 'terminate' => 'removed'][$data['action']];
+
+        return redirect()->route('accounts.index')
+            ->with('status', $done.' account(s) are '.$label.'.')
             ->with('problems', $problems);
     }
 

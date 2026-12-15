@@ -419,6 +419,7 @@ class PanelHardeningTest extends TestCase
         $sites = Mockery::mock(ApacheSites::class);
         $sites->shouldReceive('exists')->with('staging.example.com')->andReturnFalse();
         $sites->shouldReceive('create')->once()->with('staging.example.com', '8.3');
+        $sites->shouldReceive('configurePhp')->once();
         $sites->shouldReceive('documentRoot')->with('staging.example.com')->andReturn('/var/www/staging.example.com/public_html');
         $this->app->instance(ApacheSites::class, $sites);
 

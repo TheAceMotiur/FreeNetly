@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\DnsZone;
+use App\Models\Mailbox;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\ApacheSites;
@@ -119,6 +121,63 @@ class WebsiteTest extends TestCase
             ->assertSessionHas('status');
 
         $this->assertDatabaseMissing('websites', ['id' => $website->id]);
+    }
+
+    public function test_deleting_an_addon_website_removes_its_unused_zone(): void
+    {
+        $user = User::factory()->create(['domain' => 'example.com']);
+        $website = Website::create([
+            'domain' => 'shop.example.com',
+            'document_root' => '/var/www/shop.example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+        DnsZone::create(['domain' => 'shop.example.com', 'ip' => '203.0.113.10']);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('delete')->once()->with('shop.example.com');
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/shop.example.com/public_html');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('run')->once()->with('dns:zone:delete', 'shop.example.com')->andReturn('');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($user)
+            ->delete(route('websites.destroy', $website))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseMissing('dns_zones', ['domain' => 'shop.example.com']);
+    }
+
+    public function test_an_addon_website_with_a_mailbox_cannot_be_deleted(): void
+    {
+        $user = User::factory()->create(['domain' => 'example.com']);
+        $website = Website::create([
+            'domain' => 'shop.example.com',
+            'document_root' => '/var/www/shop.example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+        Mailbox::create([
+            'website_id' => $website->id,
+            'user_id' => $user->id,
+            'email' => 'info@shop.example.com',
+            'password' => 'x',
+            'quota_mb' => 256,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldNotReceive('delete');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->actingAs($user)
+            ->from(route('websites.index'))
+            ->delete(route('websites.destroy', $website))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('websites', ['id' => $website->id]);
+        $this->assertDatabaseHas('mailboxes', ['email' => 'info@shop.example.com']);
     }
 
     public function test_a_website_can_be_enabled_and_disabled(): void

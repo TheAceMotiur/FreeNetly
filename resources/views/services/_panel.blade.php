@@ -22,7 +22,7 @@
                     @endif
                 </td>
                 <td style="text-align:right">
-                    @if (in_array($service['name'], $whitelist, true))
+                    @if (auth()->user()->isAdmin() && in_array($service['name'], $whitelist, true))
                         <form method="POST" action="{{ route($prefix.'.restart') }}" class="inline"
                               onsubmit="return confirm('Restart {{ $service['name'] }}? Sites are offline for a moment.');">
                             @csrf
@@ -63,9 +63,13 @@
 <div class="panel">
     <h2>Notes</h2>
     <p class="muted" style="font-size:14px;margin:0 0 14px">
-        Restarts run through the panel helper with a fixed service list.
+        @if (auth()->user()->isAdmin())
+            Restarts run through the panel helper with a fixed service list.
+            Package installs and updates are on the Packages page.
+        @else
+            Only a server admin can restart a service. Ask support if your site is offline.
+        @endif
         To see why a service stopped, check its log:
         <code>/var/log/apache2/error.log</code> or <code>/var/log/mysql/error.log</code>.
-        Package installs and updates are on the Packages page.
     </p>
 </div>

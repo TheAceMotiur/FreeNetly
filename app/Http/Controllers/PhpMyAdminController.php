@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\PanelPorts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -24,7 +25,7 @@ class PhpMyAdminController extends Controller
         $path = rtrim((string) (ini_get('session.save_path') ?: sys_get_temp_dir()), '/');
 
         if (! is_dir($path) || ! is_writable($path)) {
-            return redirect('/phpmyadmin/index.php')
+            return redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php'))
                 ->with('error', 'phpMyAdmin cannot store a session file.');
         }
 
@@ -38,13 +39,13 @@ class PhpMyAdminController extends Controller
         $file = $path.'/sess_'.$id;
 
         if (file_put_contents($file, $data) === false) {
-            return redirect('/phpmyadmin/index.php')
+            return redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php'))
                 ->with('error', 'phpMyAdmin cannot store a session file.');
         }
 
         @chmod($file, 0600);
 
-        $response = redirect('/phpmyadmin/index.php?server=2');
+        $response = redirect(PanelPorts::userUrl($request, '/phpmyadmin/index.php?server=2'));
         $response->headers->setCookie(cookie('SignonSession', $id, 5, '/', null, true, true, false, 'lax'));
 
         return $response;

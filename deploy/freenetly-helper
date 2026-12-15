@@ -13,7 +13,9 @@ TEMPLATE="/usr/local/share/freenetly/vhost.stub"
 SSL_TEMPLATE="/usr/local/share/freenetly/vhost-ssl.stub"
 BACKUP_DIR="/var/backups/freenetly"
 PHP_SETTINGS_DIR="/etc/freenetly/php-settings"
+CUSTOM_PHP_DIR="/etc/freenetly/php"
 SITE_EXTRA_DIR="/etc/freenetly/site-extra"
+SYSTEMD_DIR="/etc/systemd/system"
 BANDWIDTH_ROOT="/var/www/freenetly-bandwidth"
 PANEL_DIR="/var/www/freenetly-panel"
 HELPER="/usr/local/sbin/freenetly-helper"
@@ -80,6 +82,19 @@ restore_system() {
         cp -a "$src/etc-freenetly/." /etc/freenetly/ || fail "The site settings could not be restored."
     fi
 
+    if [ -d "$src/systemd" ]; then
+        cp -a "$src/systemd/." /etc/systemd/system/ || fail "The PHP services could not be restored."
+    fi
+
+    systemctl daemon-reload >/dev/null 2>&1 || true
+
+    for unit in /etc/systemd/system/freenetly-php-*.service; do
+        [ -f "$unit" ] || continue
+        name=$(basename "$unit")
+        systemctl enable "$name" >/dev/null 2>&1 || true
+        systemctl restart "$name" >/dev/null 2>&1 || true
+    done
+
     if [ -d "$src/cron" ]; then
         cp -a "$src/cron/." /etc/cron.d/ || fail "The cron files could not be restored."
         chown root:root /etc/cron.d/freenetly-* 2>/dev/null || true
@@ -134,7 +149,11 @@ site_user() {
 }
 
 site_socket() {
-    printf '/run/php/freenetly-%s.sock' "$1"
+    if [ "${2:-}" = "custom" ]; then
+        printf '/run/php/freenetly-%s-custom.sock' "$1"
+    else
+        printf '/run/php/freenetly-%s.sock' "$1"
+    fi
 }
 
 fix_owner() {
@@ -180,20 +199,48 @@ load_site_settings() {
     fi
 }
 
-write_pool() {
+# Write the four numbers of one site. The caller already checked them.
+write_site_settings() {
+    local domain="$1"
+    local memory="$2"
+    local execution="$3"
+    local upload="$4"
+    local children="$5"
+
+    install -d -o root -g root -m 0755 "$PHP_SETTINGS_DIR"
+
+    local tmp
+    tmp=$(mktemp "$PHP_SETTINGS_DIR/.incoming.XXXXXX")
+    {
+        printf 'PHP_MEMORY=%sM\n' "$memory"
+        printf 'PHP_EXECUTION=%s\n' "$execution"
+        printf 'PHP_UPLOAD=%sM\n' "$upload"
+        printf 'PHP_CHILDREN=%s\n' "$children"
+    } > "$tmp"
+    chown root:root "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$PHP_SETTINGS_DIR/$domain.conf"
+}
+
+write_pool_to() {
     local domain="$1"
     local version="$2"
     local user="$3"
-    local pool="/etc/php/$version/fpm/pool.d/freenetly-$domain.conf"
+    local pool="$4"
+    local socket="${5:-}"
+
+    if [ -z "$socket" ]; then
+        socket=$(site_socket "$domain")
+    fi
 
     load_site_settings "$domain"
-    mkdir -p "$(dirname "$pool")"
+    mkdir -p "$(dirname "$pool")" /run/php
 
     cat > "$pool" <<EOF
 [freenetly-$domain]
 user = $user
 group = $user
-listen = $(site_socket "$domain")
+listen = $socket
 listen.owner = www-data
 listen.group = www-data
 listen.mode = 0660
@@ -209,6 +256,478 @@ php_admin_value[upload_max_filesize] = $PHP_UPLOAD
 php_admin_value[post_max_size] = $PHP_UPLOAD
 EOF
     chmod 0644 "$pool"
+}
+
+write_pool() {
+    local domain="$1"
+    local version="$2"
+    local user="$3"
+
+    write_pool_to "$domain" "$version" "$user" "/etc/php/$version/fpm/pool.d/freenetly-$domain.conf"
+}
+
+# The PHP version of a site. A site with custom extensions has its own FPM
+# service and no pool in the system FPM service.
+site_php_version() {
+    local domain="$1"
+    local pool version=""
+
+    for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+        [ -f "$pool" ] || continue
+        version=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+    done
+
+    if [ -z "$version" ] && [ -f "$CUSTOM_PHP_DIR/$domain/version" ]; then
+        version=$(cat "$CUSTOM_PHP_DIR/$domain/version")
+    fi
+
+    printf '%s' "$version"
+}
+
+site_php_mode() {
+    if [ -f "$CUSTOM_PHP_DIR/$1/version" ] && [ -f "$CUSTOM_PHP_DIR/$1/fpm.conf" ]; then
+        printf 'custom'
+    else
+        printf 'default'
+    fi
+}
+
+site_php_extensions() {
+    if [ -f "$CUSTOM_PHP_DIR/$1/extensions" ]; then
+        cat "$CUSTOM_PHP_DIR/$1/extensions"
+    fi
+}
+
+validate_php_settings() {
+    local memory="${1:-}"
+    local execution="${2:-}"
+    local upload="${3:-}"
+    local children="${4:-}"
+    local value
+
+    for value in "$memory" "$execution" "$upload" "$children"; do
+        if [[ ! "$value" =~ ^[0-9]{1,5}$ ]]; then
+            fail "The PHP settings must be numbers."
+        fi
+    done
+
+    if [ "$memory" -lt 64 ] || [ "$memory" -gt 2048 ]; then
+        fail "The memory limit must be 64 to 2048 MB."
+    fi
+
+    if [ "$execution" -lt 30 ] || [ "$execution" -gt 900 ]; then
+        fail "The time limit must be 30 to 900 seconds."
+    fi
+
+    if [ "$upload" -lt 1 ] || [ "$upload" -gt 512 ]; then
+        fail "The upload limit must be 1 to 512 MB."
+    fi
+
+    if [ "$children" -lt 1 ] || [ "$children" -gt 32 ]; then
+        fail "The process count must be 1 to 32."
+    fi
+}
+
+validate_php_extensions() {
+    local version="$1"
+    local list="${2:-}"
+    local ext
+    local count=0
+    local requested=()
+
+    if [ -z "$list" ]; then
+        return 0
+    fi
+
+    IFS=',' read -r -a requested <<< "$list"
+
+    for ext in "${requested[@]}"; do
+        [ -n "$ext" ] || continue
+
+        if [[ ! "$ext" =~ ^[a-z0-9_]{1,40}$ ]]; then
+            fail "A PHP extension name is not valid."
+        fi
+
+        case "$ext" in
+            ffi|pcntl|xdebug)
+                fail "The PHP extension $ext is not allowed on shared hosting."
+                ;;
+        esac
+
+        if [ ! -f "/etc/php/$version/mods-available/$ext.ini" ]; then
+            fail "The PHP extension $ext is not installed for PHP $version."
+        fi
+
+        count=$((count + 1))
+        if [ "$count" -gt 60 ]; then
+            fail "Too many PHP extensions."
+        fi
+    done
+}
+
+# Build the private PHP-FPM service of a site with selected extensions.
+# Only the helper writes these files.
+write_custom_php() {
+    local domain="$1"
+    local version="$2"
+    local user="$3"
+    local list="${4:-}"
+    local dir="$CUSTOM_PHP_DIR/$domain"
+    local confd="$dir/conf.d"
+    local requested=()
+    local wanted=()
+    local ext source linkname existing seen=" "
+
+    if [ ! -x "/usr/sbin/php-fpm$version" ] || [ ! -f "/etc/php/$version/fpm/php.ini" ]; then
+        fail "The PHP $version FPM program is missing."
+    fi
+
+    install -d -o root -g root -m 0755 "$CUSTOM_PHP_DIR"
+    rm -rf "$dir"
+    install -d -o root -g root -m 0755 "$dir" "$confd"
+    install -d -o root -g root -m 0755 /var/log/freenetly
+    : > "$dir/extensions"
+
+    if [ -n "$list" ]; then
+        IFS=',' read -r -a requested <<< "$list"
+        for ext in "${requested[@]}"; do
+            if [ -n "$ext" ]; then
+                wanted+=("$ext")
+            fi
+        done
+
+        # A database driver needs its support modules. Add them when present.
+        for ext in "${requested[@]}"; do
+            case "$ext" in
+                pdo_mysql)
+                    if [ -f "/etc/php/$version/mods-available/pdo.ini" ]; then wanted+=(pdo); fi
+                    if [ -f "/etc/php/$version/mods-available/mysqlnd.ini" ]; then wanted+=(mysqlnd); fi
+                    ;;
+                mysqli)
+                    if [ -f "/etc/php/$version/mods-available/mysqlnd.ini" ]; then wanted+=(mysqlnd); fi
+                    ;;
+                pdo_sqlite)
+                    if [ -f "/etc/php/$version/mods-available/pdo.ini" ]; then wanted+=(pdo); fi
+                    if [ -f "/etc/php/$version/mods-available/sqlite3.ini" ]; then wanted+=(sqlite3); fi
+                    ;;
+                pdo_pgsql)
+                    if [ -f "/etc/php/$version/mods-available/pdo.ini" ]; then wanted+=(pdo); fi
+                    if [ -f "/etc/php/$version/mods-available/pgsql.ini" ]; then wanted+=(pgsql); fi
+                    ;;
+            esac
+        done
+    fi
+
+    for ext in "${wanted[@]}"; do
+        if [ -z "$ext" ]; then
+            continue
+        fi
+
+        case "$seen" in
+            *" $ext "*) continue ;;
+        esac
+        seen="$seen$ext "
+        source="/etc/php/$version/mods-available/$ext.ini"
+
+        if [ ! -f "$source" ]; then
+            fail "The PHP extension $ext is not installed for PHP $version."
+        fi
+
+        linkname="20-$ext.ini"
+        for existing in /etc/php/"$version"/fpm/conf.d/*-"$ext".ini; do
+            [ -e "$existing" ] || [ -L "$existing" ] || continue
+            linkname=$(basename "$existing")
+            break
+        done
+
+        ln -s "$source" "$confd/$linkname"
+        printf '%s\n' "$ext" >> "$dir/extensions"
+    done
+
+    printf '%s\n' "$version" > "$dir/version"
+    write_pool_to "$domain" "$version" "$user" "$dir/pool.conf" "$(site_socket "$domain" custom)"
+
+    cat > "$dir/fpm.conf" <<EOF
+[global]
+pid = /run/freenetly-php-$domain.pid
+error_log = /var/log/freenetly/php-$domain.log
+daemonize = no
+
+include = $dir/pool.conf
+EOF
+
+    cat > "$SYSTEMD_DIR/freenetly-php-$domain.service" <<EOF
+[Unit]
+Description=FreeNetly PHP-FPM for $domain
+After=network.target
+
+[Service]
+Type=simple
+Environment=PHP_INI_SCAN_DIR=$confd
+ExecStart=/usr/sbin/php-fpm$version -F -y $dir/fpm.conf -c /etc/php/$version/fpm/php.ini
+ExecReload=/bin/kill -USR2 \$MAINPID
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+    chown root:root "$dir/version" "$dir/fpm.conf" "$dir/extensions" "$dir/pool.conf" "$SYSTEMD_DIR/freenetly-php-$domain.service"
+    chmod 0644 "$dir/version" "$dir/fpm.conf" "$dir/extensions" "$dir/pool.conf" "$SYSTEMD_DIR/freenetly-php-$domain.service"
+}
+
+cleanup_custom_php() {
+    local domain="$1"
+    local unit="$SYSTEMD_DIR/freenetly-php-$domain.service"
+
+    if [ -f "$unit" ]; then
+        systemctl disable --now "freenetly-php-$domain.service" >/dev/null 2>&1 || true
+        rm -f "$unit"
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl reset-failed "freenetly-php-$domain.service" >/dev/null 2>&1 || true
+    fi
+
+    rm -rf "${CUSTOM_PHP_DIR:?}/$domain"
+    rm -f "/run/freenetly-php-$domain.pid" "/var/log/freenetly/php-$domain.log"
+}
+
+site_php_socket() {
+    if [ "$(site_php_mode "$1")" = "custom" ]; then
+        site_socket "$1" custom
+    else
+        site_socket "$1"
+    fi
+}
+
+wait_socket_gone() {
+    local domain="$1"
+    local socket="${2:-$(site_socket "$domain")}"
+    local step
+
+    for step in $(seq 1 30); do
+        [ ! -S "$socket" ] && return 0
+        sleep 0.5
+    done
+
+    return 1
+}
+
+# Point the Apache site and its HTTPS site at the right PHP socket.
+# The caller reloads Apache after this check passes.
+set_site_socket() {
+    local domain="$1"
+    local socket="$2"
+    local conf="$SITES_AVAILABLE/$domain.conf"
+    local ssl="$SITES_AVAILABLE/$domain-ssl.conf"
+    local http_backup ssl_backup
+
+    if [ ! -f "$conf" ]; then
+        printf 'The site %s does not exist.\n' "$domain" >&2
+        return 1
+    fi
+
+    http_backup=$(mktemp)
+    cp -a "$conf" "$http_backup"
+    ssl_backup=""
+
+    if [ -f "$ssl" ]; then
+        ssl_backup=$(mktemp)
+        cp -a "$ssl" "$ssl_backup"
+    fi
+
+    awk -v socket="$socket" '{
+        gsub(/proxy:unix:[^|]+[|]fcgi:\/\/localhost/, "proxy:unix:" socket "|fcgi://localhost")
+        print
+    }' "$http_backup" > "$conf"
+
+    if [ -n "$ssl_backup" ]; then
+        awk -v socket="$socket" '{
+            gsub(/proxy:unix:[^|]+[|]fcgi:\/\/localhost/, "proxy:unix:" socket "|fcgi://localhost")
+            print
+        }' "$ssl_backup" > "$ssl"
+    fi
+
+    if ! grep -qF "proxy:unix:$socket|fcgi://localhost" "$conf"; then
+        cp -a "$http_backup" "$conf"
+        [ ! -f "$ssl" ] || cp -a "$ssl_backup" "$ssl"
+        rm -f "$http_backup" "$ssl_backup"
+        printf 'The site %s has no PHP socket line to update.\n' "$domain" >&2
+        return 1
+    fi
+
+    if ! apache2ctl configtest >/dev/null 2>&1; then
+        cp -a "$http_backup" "$conf"
+        [ ! -f "$ssl" ] || cp -a "$ssl_backup" "$ssl"
+        rm -f "$http_backup" "$ssl_backup"
+        printf 'Apache rejected the PHP socket for %s.\n' "$domain" >&2
+        return 1
+    fi
+
+    rm -f "$http_backup" "$ssl_backup"
+}
+
+# Stop and remove a private PHP service after Apache has moved back to the
+# shared socket. The delay lets the waiting panel request finish first.
+finish_custom_php_removal() {
+    local domain="$1"
+
+    if command -v systemd-run >/dev/null 2>&1; then
+        if systemd-run --quiet --collect --on-active=4 \
+            --unit="freenetly-php-clean-$domain-$RANDOM" \
+            /bin/bash -c "systemctl disable --now 'freenetly-php-$domain.service' >/dev/null 2>&1 || true; rm -f '$SYSTEMD_DIR/freenetly-php-$domain.service'; systemctl daemon-reload >/dev/null 2>&1 || true; rm -rf '$CUSTOM_PHP_DIR/$domain'; rm -f '/run/freenetly-php-$domain.pid' '/var/log/freenetly/php-$domain.log'" \
+            >/dev/null 2>&1; then
+            return 0
+        fi
+    fi
+
+    cleanup_custom_php "$domain"
+}
+
+# One place for all PHP changes of a site. It checks first, then applies the
+# settings and chooses the shared pool or a private service for extensions.
+fallback_shared_php() {
+    local domain="$1"
+    local version="$2"
+    local user="$3"
+
+    write_pool "$domain" "$version" "$user"
+    set_site_socket "$domain" "$(site_socket "$domain")" || true
+    reload_fpm "$version" || true
+    reload_apache || true
+}
+
+apply_php_config() {
+    local domain="$1"
+    local version="$2"
+    local memory="$3"
+    local execution="$4"
+    local upload="$5"
+    local children="$6"
+    local mode="$7"
+    local extensions="${8:-}"
+    local user pool victim previous_mode step socket
+
+    if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+        fail "The site $domain does not exist."
+    fi
+
+    user=$(site_user "$domain")
+
+    if ! id -u "$user" >/dev/null 2>&1; then
+        fail "The user for the site is missing."
+    fi
+
+    if [ "$mode" != "custom" ]; then
+        mode="default"
+        extensions=""
+    else
+        validate_php_extensions "$version" "$extensions"
+
+        if [ ! -x "/usr/sbin/php-fpm$version" ] || [ ! -f "/etc/php/$version/fpm/php.ini" ]; then
+            fail "The PHP $version FPM program is missing."
+        fi
+    fi
+
+    previous_mode=$(site_php_mode "$domain")
+    write_site_settings "$domain" "$memory" "$execution" "$upload" "$children"
+
+    if [ "$mode" = "custom" ]; then
+        socket=$(site_socket "$domain" custom)
+
+        # The private service uses its own socket, so the shared pool keeps
+        # serving until the new service is up and Apache points to it.
+        write_custom_php "$domain" "$version" "$user" "$extensions"
+
+        if [ "$previous_mode" = "custom" ]; then
+            systemctl stop "freenetly-php-$domain.service" >/dev/null 2>&1 || true
+            wait_socket_gone "$domain" "$socket" || true
+        fi
+
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl enable "freenetly-php-$domain.service" >/dev/null 2>&1 || true
+
+        if ! systemctl restart "freenetly-php-$domain.service" >/dev/null 2>&1; then
+            cleanup_custom_php "$domain"
+            if [ "$previous_mode" = "custom" ]; then
+                fallback_shared_php "$domain" "$version" "$user"
+                fail "The custom PHP service for $domain did not start. The server default extensions are back."
+            fi
+            fail "The custom PHP service for $domain did not start."
+        fi
+
+        for step in $(seq 1 20); do
+            if systemctl is-active --quiet "freenetly-php-$domain.service" && [ -S "$socket" ]; then
+                break
+            fi
+            sleep 0.5
+        done
+
+        if ! systemctl is-active --quiet "freenetly-php-$domain.service"; then
+            cleanup_custom_php "$domain"
+            if [ "$previous_mode" = "custom" ]; then
+                fallback_shared_php "$domain" "$version" "$user"
+                fail "The custom PHP service for $domain stopped. Check /var/log/freenetly/php-$domain.log. The server default extensions are back."
+            fi
+            fail "The custom PHP service for $domain stopped. Check /var/log/freenetly/php-$domain.log."
+        fi
+
+        if ! set_site_socket "$domain" "$socket"; then
+            cleanup_custom_php "$domain"
+            if [ "$previous_mode" = "custom" ]; then
+                fallback_shared_php "$domain" "$version" "$user"
+            fi
+            fail "Apache rejected the PHP socket for $domain."
+        fi
+
+        reload_apache
+
+        # The shared pool is no longer used. Its reload can run after the
+        # panel response, like a normal PHP version change.
+        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+            [ -f "$pool" ] || continue
+            victim=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+            rm -f "$pool"
+            reload_fpm "$victim" || true
+        done
+
+        echo "The PHP settings and extensions of $domain are saved."
+        return 0
+    fi
+
+    if [ "$previous_mode" = "custom" ]; then
+        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+            [ -f "$pool" ] || continue
+            victim=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+            rm -f "$pool"
+            [ "$victim" = "$version" ] || reload_fpm "$victim" || true
+        done
+
+        write_pool "$domain" "$version" "$user"
+        reload_fpm "$version"
+
+        if ! set_site_socket "$domain" "$(site_socket "$domain")"; then
+            fail "Apache rejected the PHP socket for $domain. The custom PHP service is still on."
+        fi
+
+        reload_apache
+        finish_custom_php_removal "$domain"
+        echo "The PHP settings of $domain are saved with the server default extensions."
+        return 0
+    fi
+
+    cleanup_custom_php "$domain"
+
+    for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
+        [ -f "$pool" ] || continue
+        victim=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
+        rm -f "$pool"
+        [ "$victim" = "$version" ] || reload_fpm "$victim" || true
+    done
+
+    write_pool "$domain" "$version" "$user"
+    reload_fpm "$version"
+    echo "The PHP settings of $domain are saved."
 }
 
 reload_fpm() {
@@ -345,6 +864,10 @@ case "$action" in
             fail "The site $domain already exists."
         fi
 
+        # A domain that returns after an old removal must not keep an old
+        # private PHP service.
+        cleanup_custom_php "$domain"
+
         if [ ! -f "$TEMPLATE" ]; then
             fail "The vhost template is missing."
         fi
@@ -393,7 +916,18 @@ case "$action" in
 
     site:delete)
         domain=$(require_domain "${1:-}")
+        cleanup_custom_php "$domain"
         user=$(site_user "$domain")
+
+        # Remove the cron jobs that run as this site user.
+        for file in /etc/cron.d/freenetly-job-*; do
+            [ -f "$file" ] || continue
+            owner=$(awk 'NF >= 6 { print $6; exit }' "$file")
+
+            if [ "$owner" = "$user" ]; then
+                rm -f "$file"
+            fi
+        done
 
         for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
             [ -f "$pool" ] || continue
@@ -403,7 +937,9 @@ case "$action" in
         done
 
         a2dissite "$domain-bandwidth" >/dev/null 2>&1 || true
-        rm -f "$SITES_AVAILABLE/$domain-bandwidth.conf" "$PHP_SETTINGS_DIR/$domain.conf"
+        a2dissite "$domain-suspended" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$domain-bandwidth.conf" "$SITES_AVAILABLE/$domain-suspended.conf"
+        rm -f "$PHP_SETTINGS_DIR/$domain.conf"
         a2dissite "$domain" >/dev/null 2>&1 || true
         a2dissite "$domain-ssl" >/dev/null 2>&1 || true
         rm -f "$SITES_AVAILABLE/$domain.conf" "$SITES_AVAILABLE/$domain-ssl.conf"
@@ -485,6 +1021,19 @@ EOF
             usermod -L "$ftp" >/dev/null 2>&1 || true
         done
 
+        # Panel cron jobs live in /etc/cron.d and run as the site user.
+        # A name with .suspended is ignored by cron, so move them there.
+        site_user_name=$(site_user "$domain")
+        for file in /etc/cron.d/freenetly-job-*; do
+            [ -f "$file" ] || continue
+            case "$file" in *\.suspended) continue ;; esac
+            owner=$(awk 'NF >= 6 { print $6; exit }' "$file")
+
+            if [ "$owner" = "$site_user_name" ]; then
+                mv "$file" "$file.suspended"
+            fi
+        done
+
         cronfile=$(site_cron_file "$domain")
         if [ -f "$cronfile" ]; then
             mv "$cronfile" "$cronfile.suspended"
@@ -516,6 +1065,16 @@ EOF
 
         for ftp in $(site_ftp_users "$domain"); do
             usermod -U "$ftp" >/dev/null 2>&1 || true
+        done
+
+        site_user_name=$(site_user "$domain")
+        for file in /etc/cron.d/freenetly-job-*.suspended; do
+            [ -f "$file" ] || continue
+            owner=$(awk 'NF >= 6 { print $6; exit }' "$file")
+
+            if [ "$owner" = "$site_user_name" ]; then
+                mv "$file" "${file%.suspended}"
+            fi
         done
 
         cronfile=$(site_cron_file "$domain")
@@ -567,6 +1126,13 @@ EOF
             fail "The user for the site is missing."
         fi
 
+        if [ "$(site_php_mode "$domain")" = "custom" ]; then
+            extensions=$(site_php_extensions "$domain" | tr '\n' ',' | sed 's/,$//')
+            load_site_settings "$domain"
+            apply_php_config "$domain" "$version" "${PHP_MEMORY%M}" "$PHP_EXECUTION" "${PHP_UPLOAD%M}" "$PHP_CHILDREN" custom "$extensions"
+            exit 0
+        fi
+
         for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
             [ -f "$pool" ] || continue
             old=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
@@ -590,33 +1156,9 @@ EOF
             fail "The site $domain does not exist."
         fi
 
-        for value in "$memory" "$execution" "$upload" "$children"; do
-            if [[ ! "$value" =~ ^[0-9]{1,5}$ ]]; then
-                fail "The PHP settings must be numbers."
-            fi
-        done
+        validate_php_settings "$memory" "$execution" "$upload" "$children"
 
-        if [ "$memory" -lt 64 ] || [ "$memory" -gt 2048 ]; then
-            fail "The memory limit must be 64 to 2048 MB."
-        fi
-
-        if [ "$execution" -lt 30 ] || [ "$execution" -gt 900 ]; then
-            fail "The time limit must be 30 to 900 seconds."
-        fi
-
-        if [ "$upload" -lt 1 ] || [ "$upload" -gt 512 ]; then
-            fail "The upload limit must be 1 to 512 MB."
-        fi
-
-        if [ "$children" -lt 1 ] || [ "$children" -gt 32 ]; then
-            fail "The process count must be 1 to 32."
-        fi
-
-        version=""
-        for pool in /etc/php/*/fpm/pool.d/freenetly-"$domain".conf; do
-            [ -f "$pool" ] || continue
-            version=$(basename "$(dirname "$(dirname "$(dirname "$pool")")")")
-        done
+        version=$(site_php_version "$domain")
 
         if [ -z "$version" ]; then
             fail "The PHP pool for $domain is missing."
@@ -628,24 +1170,36 @@ EOF
             fail "The user for the site is missing."
         fi
 
-        mkdir -p "$PHP_SETTINGS_DIR"
-        chown root:root "$PHP_SETTINGS_DIR"
-        chmod 0755 "$PHP_SETTINGS_DIR"
+        if [ "$(site_php_mode "$domain")" = "custom" ]; then
+            extensions=$(site_php_extensions "$domain" | tr '\n' ',' | sed 's/,$//')
+            apply_php_config "$domain" "$version" "$memory" "$execution" "$upload" "$children" custom "$extensions"
+        else
+            apply_php_config "$domain" "$version" "$memory" "$execution" "$upload" "$children" default ""
+        fi
+        ;;
 
-        tmp=$(mktemp "$PHP_SETTINGS_DIR/.incoming.XXXXXX")
-        {
-            printf 'PHP_MEMORY=%sM\n' "$memory"
-            printf 'PHP_EXECUTION=%s\n' "$execution"
-            printf 'PHP_UPLOAD=%sM\n' "$upload"
-            printf 'PHP_CHILDREN=%s\n' "$children"
-        } > "$tmp"
-        chown root:root "$tmp"
-        chmod 0644 "$tmp"
-        mv -f "$tmp" "$PHP_SETTINGS_DIR/$domain.conf"
+    site:php-config)
+        domain=$(require_domain "${1:-}")
+        version=$(require_version "${2:-}")
+        memory="${3:-}"
+        execution="${4:-}"
+        upload="${5:-}"
+        children="${6:-}"
+        mode="${7:-}"
+        extensions="${8:-}"
 
-        write_pool "$domain" "$version" "$user"
-        reload_fpm "$version"
-        echo "The PHP settings of $domain are saved."
+        validate_php_settings "$memory" "$execution" "$upload" "$children"
+
+        case "$mode" in
+            default|custom) ;;
+            *) fail "The PHP extension mode is not valid." ;;
+        esac
+
+        if [ "$mode" = "custom" ]; then
+            validate_php_extensions "$version" "$extensions"
+        fi
+
+        apply_php_config "$domain" "$version" "$memory" "$execution" "$upload" "$children" "$mode" "$extensions"
         ;;
 
     site:secure)
@@ -682,7 +1236,7 @@ EOF
         sed -e "s|__DOMAIN__|$domain|g" \
             -e "s|__DOCROOT__|$docroot|g" \
             -e "s|__LOG_DIR__|$LOG_DIR|g" \
-            -e "s|__SOCKET__|$(site_socket "$domain")|g" \
+            -e "s|__SOCKET__|$(site_php_socket "$domain")|g" \
             -e "s|__CERT__|/etc/letsencrypt/live/$domain/fullchain.pem|g" \
             -e "s|__KEY__|/etc/letsencrypt/live/$domain/privkey.pem|g" \
             "$SSL_TEMPLATE" > "$SITES_AVAILABLE/$domain-ssl.conf"
@@ -1297,6 +1851,11 @@ EOF
             cp -a /etc/freenetly/. "$staging/_system/etc-freenetly/" || fail "Could not copy the site settings."
         fi
 
+        if compgen -G "/etc/systemd/system/freenetly-php-*.service" >/dev/null; then
+            mkdir -p "$staging/_system/systemd"
+            cp -a /etc/systemd/system/freenetly-php-*.service "$staging/_system/systemd/" || fail "Could not copy the PHP services."
+        fi
+
         if compgen -G "/etc/cron.d/freenetly-*" >/dev/null; then
             mkdir -p "$staging/_system/cron"
             cp -a /etc/cron.d/freenetly-* "$staging/_system/cron/" || fail "Could not copy the cron files."
@@ -1371,7 +1930,7 @@ EOF
             tar -czf "$save" -C / \
                 etc/bind/freenetly etc/bind/freenetly-zones.conf \
                 etc/apache2/sites-available etc/apache2/sites-enabled \
-                etc/cron.d etc/freenetly var/mail/vhosts 2>/dev/null || true
+                etc/systemd/system etc/cron.d etc/freenetly var/mail/vhosts 2>/dev/null || true
 
             # Two copies of the server state are enough to undo a restore.
             { ls -1t "$BACKUP_DIR"/system-before-restore-*.tar.gz 2>/dev/null || true; } \
@@ -3087,6 +3646,235 @@ EOF
         command -v postsuper >/dev/null 2>&1 || fail "Postfix is not installed."
         postsuper -d ALL >/dev/null 2>&1 || fail "The mail queue could not be cleared."
         echo "The mail queue is empty."
+        ;;
+
+    mail:protection)
+        domain=$(require_domain "${1:-}")
+        text=$(cat)
+
+        if [ "${#text}" -gt 20000 ]; then
+            fail "The mail protection text is too long."
+        fi
+
+        install -d -o root -g root -m 0755 /etc/freenetly/mail-protection
+        printf '%s\n' "$text" > "/etc/freenetly/mail-protection/$domain.conf"
+        chown root:root "/etc/freenetly/mail-protection/$domain.conf"
+        chmod 0644 "/etc/freenetly/mail-protection/$domain.conf"
+
+        # Rebuild one SpamAssassin file from every domain policy. Amavis reads
+        # it when SpamAssassin is part of the mail path.
+        if [ -d /etc/spamassassin ]; then
+            install -d -o root -g root -m 0755 /etc/spamassassin
+            sa_tmp=$(mktemp)
+            printf '# Written by the FreeNetly panel. Do not edit by hand.\n' > "$sa_tmp"
+            sa_score=""
+            for conf in /etc/freenetly/mail-protection/*.conf; do
+                [ -f "$conf" ] || continue
+                enabled=$(sed -n 's/^enabled=//p' "$conf" | head -1)
+                [ "$enabled" = "1" ] || continue
+                value=$(sed -n 's/^spam_score=//p' "$conf" | head -1)
+                if [[ "$value" =~ ^[0-9]+$ ]] && [ -z "$sa_score" ]; then
+                    sa_score="$value"
+                fi
+                while IFS= read -r addr; do
+                    [ -n "$addr" ] || continue
+                    if [ "${addr#@}" != "$addr" ]; then
+                        addr="*@${addr#@}"
+                    fi
+                    printf 'whitelist_from %s\n' "$addr" >> "$sa_tmp"
+                done < <(sed -n 's/^allow=//p' "$conf")
+                while IFS= read -r addr; do
+                    [ -n "$addr" ] || continue
+                    if [ "${addr#@}" != "$addr" ]; then
+                        addr="*@${addr#@}"
+                    fi
+                    printf 'blacklist_from %s\n' "$addr" >> "$sa_tmp"
+                done < <(sed -n 's/^block=//p' "$conf")
+            done
+            printf 'required_score %s\n' "${sa_score:-5}" >> "$sa_tmp"
+            install -m 0644 -o root -g root "$sa_tmp" /etc/spamassassin/freenetly-panel.cf
+            rm -f "$sa_tmp"
+        fi
+
+        for service in spamassassin amavis; do
+            if systemctl is-active --quiet "$service" 2>/dev/null; then
+                systemctl reload "$service" >/dev/null 2>&1 || true
+            fi
+        done
+
+        echo "The mail protection of $domain is saved."
+        ;;
+
+    mail:autoresponder)
+        email="${1:-}"
+        mode="${2:-}"
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "The mailbox address is not valid."
+        fi
+
+        case "$mode" in
+            on|off) ;;
+            *) fail "Use on or off." ;;
+        esac
+
+        install -d -o root -g root -m 0755 /etc/freenetly/autoresponders
+        file="/etc/freenetly/autoresponders/$email.conf"
+
+        if [ "$mode" = "off" ]; then
+            rm -f "$file"
+            echo "The autoresponder of $email is off."
+            exit 0
+        fi
+
+        text=$(cat)
+
+        if [ "${#text}" -gt 5000 ]; then
+            fail "The autoresponder text is too long."
+        fi
+
+        printf 'email=%s\n%s\n' "$email" "$text" > "$file"
+        chown root:root "$file"
+        chmod 0644 "$file"
+        echo "The autoresponder of $email is saved."
+        ;;
+
+    site:waf)
+        domain=$(require_domain "${1:-}")
+        mode="${2:-}"
+
+        case "$mode" in
+            on|off) ;;
+            *) fail "Use on or off for the web attack filter." ;;
+        esac
+
+        if [ ! -f "$SITES_AVAILABLE/$domain.conf" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        install -d -o root -g root -m 0755 /etc/freenetly/site-waf
+        file="/etc/freenetly/site-waf/$domain.conf"
+
+        if [ "$mode" = "off" ]; then
+            rm -f "$file"
+            if [ -f "$SITES_AVAILABLE/$domain.conf" ]; then
+                if ! apache2ctl configtest >/dev/null 2>&1; then
+                    fail "Apache rejects its configuration after the filter change."
+                fi
+                reload_apache
+            fi
+            echo "The web attack filter of $domain is off."
+            exit 0
+        fi
+
+        tmp=$(mktemp)
+        cat > "$tmp" <<'EOF'
+# Written by the FreeNetly panel. Do not edit by hand.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{QUERY_STRING} (union[[:space:]]+select|select[[:space:]]+.+[[:space:]]+from|insert[[:space:]]+into|drop[[:space:]]+table|load_file\(|into[[:space:]]+outfile) [NC]
+RewriteRule ^ - [F,L]
+RewriteCond %{QUERY_STRING} (<script|javascript:|onerror=|onload=) [NC]
+RewriteRule ^ - [F,L]
+RewriteCond %{REQUEST_URI} (\.\./|%2e%2e|/etc/passwd) [NC]
+RewriteRule ^ - [F,L]
+</IfModule>
+EOF
+        install -m 0644 -o root -g root "$tmp" "$file"
+        rm -f "$tmp"
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            rm -f "$file"
+            fail "Apache rejects the web attack filter file."
+        fi
+
+        reload_apache
+        echo "The web attack filter of $domain is on."
+        ;;
+
+    site:scan)
+        domain=$(require_domain "${1:-}")
+        root="$WEB_ROOT/$domain/public_html"
+
+        if [ ! -d "$root" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        scanned=$(find "$root" -type f 2>/dev/null | wc -l)
+        threats=$(
+            {
+                if command -v clamscan >/dev/null 2>&1; then
+                    clamscan -r -i --no-summary "$root" 2>/dev/null | sed -n 's/^\(.*\): .* FOUND$/\1/p' || true
+                fi
+                grep -rIlE 'eval[[:space:]]*\([[:space:]]*\$_(POST|GET|REQUEST|COOKIE)|base64_decode[[:space:]]*\([[:space:]]*\$_(POST|GET|REQUEST)|shell_exec[[:space:]]*\([[:space:]]*\$_(POST|GET|REQUEST)|passthru[[:space:]]*\([[:space:]]*\$_(POST|GET|REQUEST)|assert[[:space:]]*\([[:space:]]*\$_(POST|GET|REQUEST)' "$root" 2>/dev/null || true
+            } | sort -u
+        )
+
+        if [ -n "$threats" ]; then
+            count=$(printf '%s\n' "$threats" | wc -l)
+        else
+            count=0
+        fi
+
+        echo "scanned=$scanned"
+        echo "threats=$count"
+
+        if [ -n "$threats" ]; then
+            while IFS= read -r line; do
+                if [ -n "$line" ]; then
+                    printf 'threat=%s\n' "$line"
+                fi
+            done <<< "$threats"
+        fi
+        ;;
+
+    webmail:install)
+        host=$(require_domain "${1:-}")
+
+        if ! command -v apt-get >/dev/null 2>&1; then
+            fail "apt-get is not available on this server."
+        fi
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
+            if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
+                fail "The roundcube package could not be installed."
+            fi
+        fi
+
+        webroot=""
+        for candidate in /usr/share/roundcube /var/lib/roundcube; do
+            if [ -f "$candidate/index.php" ]; then
+                webroot="$candidate"
+                break
+            fi
+        done
+
+        if [ -z "$webroot" ]; then
+            fail "Roundcube is installed, but its web folder was not found."
+        fi
+
+        if [ -f /etc/apache2/conf-available/roundcube.conf ]; then
+            a2enconf roundcube >/dev/null 2>&1 || true
+        else
+            cat > /etc/apache2/conf-available/freenetly-webmail.conf <<EOF
+# Written by the FreeNetly panel.
+Alias /webmail $webroot
+<Directory $webroot>
+    Options +FollowSymLinks
+    AllowOverride All
+    Require all granted
+</Directory>
+EOF
+            a2enconf freenetly-webmail >/dev/null 2>&1 || true
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            fail "Apache rejects the webmail configuration."
+        fi
+
+        reload_apache
+        echo "http://$host/webmail"
+        echo "Roundcube is ready in $webroot."
         ;;
 
     service:restart)

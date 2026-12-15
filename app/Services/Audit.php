@@ -9,10 +9,11 @@ use App\Models\ActivityLog;
  */
 class Audit
 {
-    public static function log(string $action, string $description): void
+    public static function log(string $action, string $description, ?int $resellerId = null): void
     {
         ActivityLog::create([
             'user_id' => auth()->id(),
+            'reseller_id' => $resellerId,
             'action' => $action,
             'description' => $description,
             'ip' => app()->runningInConsole() ? null : request()->ip(),

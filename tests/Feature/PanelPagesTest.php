@@ -53,7 +53,7 @@ class PanelPagesTest extends TestCase
             ->get('/admin')
             ->assertOk()
             ->assertSee('Server information')
-            ->assertSee('Packages');
+            ->assertSee('Hosting packages');
     }
 
     public function test_an_operator_cannot_open_the_admin_panel(): void

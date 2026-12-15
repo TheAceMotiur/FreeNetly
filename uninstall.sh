@@ -13,6 +13,7 @@ set -euo pipefail
 PANEL_DIR="/var/www/freenetly-panel"
 PANEL_DB="freenetly_panel"
 PANEL_DB_USER="freenetly_panel"
+MAIL_DB_USER="freenetly_mail"
 CREDENTIALS_FILE="/root/freenetly-panel-credentials.txt"
 PURGE=0
 
@@ -39,6 +40,16 @@ for port in 2082 2083 2086 2087 8080 8443; do
     sed -i "/^Listen[[:space:]]\+$port$/d" /etc/apache2/ports.conf
 done
 
+# Also remove the custom ports that this panel used.
+if [ -f "$PANEL_DIR/.env" ]; then
+    for key in PANEL_PORT PANEL_ADMIN_PORT PANEL_HTTP_PORT PANEL_ADMIN_HTTP_PORT; do
+        port=$(sed -n "s/^$key=//p" "$PANEL_DIR/.env" | head -1 | tr -dc '0-9')
+        if [ -n "$port" ]; then
+            sed -i "/^Listen[[:space:]]\+$port$/d" /etc/apache2/ports.conf
+        fi
+    done
+fi
+
 log "Remove the panel PHP-FPM pool"
 for pool in /etc/php/*/fpm/pool.d/freenetly-panel.conf; do
     [ -f "$pool" ] || continue
@@ -47,11 +58,27 @@ for pool in /etc/php/*/fpm/pool.d/freenetly-panel.conf; do
     systemctl restart "php$version-fpm" >/dev/null 2>&1 || true
 done
 
-log "Remove the helper, the sudo rule and the cron job"
+log "Remove the helper, the sudo rule and the cron jobs"
 rm -f /usr/local/sbin/freenetly-helper
 rm -f /etc/sudoers.d/freenetly-panel
 rm -rf /usr/local/share/freenetly
 rm -f /etc/cron.d/freenetly-backup
+rm -f /etc/cron.d/freenetly-schedule
+
+log "Remove the queue worker, the log rule and the panel jail"
+systemctl disable --now freenetly-queue >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/freenetly-queue.service
+systemctl daemon-reload >/dev/null 2>&1 || true
+rm -f /etc/logrotate.d/freenetly-panel
+rm -f /etc/fail2ban/jail.d/freenetly.local /etc/fail2ban/filter.d/freenetly-panel.conf
+systemctl restart fail2ban >/dev/null 2>&1 || true
+
+# phpMyAdmin stays. Put its own Apache config back and drop the panel sign-on.
+rm -f /etc/phpmyadmin/conf.d/90-freenetly.php
+rm -f /etc/php/*/apache2/conf.d/99-freenetly.ini
+if command -v a2enconf >/dev/null 2>&1 && [ -f /etc/phpmyadmin/apache.conf ]; then
+    a2enconf phpmyadmin >/dev/null 2>&1 || true
+fi
 
 apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 || true
 
@@ -64,6 +91,7 @@ if [ "$PURGE" -eq 1 ]; then
         mariadb <<SQL
 DROP DATABASE IF EXISTS \`$PANEL_DB\`;
 DROP USER IF EXISTS '$PANEL_DB_USER'@'localhost';
+DROP USER IF EXISTS '$MAIL_DB_USER'@'localhost';
 FLUSH PRIVILEGES;
 SQL
     fi

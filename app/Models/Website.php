@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'domain', 'document_root', 'system_user', 'php_version', 'https', 'force_https', 'user_id',
     'staging_source_id', 'staging_database', 'source_database', 'last_push_backup',
     'last_push_db_dump', 'last_push_at', 'php_memory_mb', 'php_max_execution',
-    'php_upload_mb', 'php_max_children', 'bandwidth_blocked_at',
+    'php_upload_mb', 'php_max_children', 'php_extensions', 'bandwidth_blocked_at',
+    'waf_enabled', 'last_scan_at', 'last_scan_ok', 'last_scan_result',
 ])]
 class Website extends Model
 {
@@ -22,12 +23,16 @@ class Website extends Model
         return [
             'https' => 'boolean',
             'force_https' => 'boolean',
+            'waf_enabled' => 'boolean',
+            'last_scan_ok' => 'boolean',
+            'last_scan_at' => 'datetime',
             'bandwidth_blocked_at' => 'datetime',
             'last_push_at' => 'datetime',
             'php_memory_mb' => 'integer',
             'php_max_execution' => 'integer',
             'php_upload_mb' => 'integer',
             'php_max_children' => 'integer',
+            'php_extensions' => 'array',
         ];
     }
 

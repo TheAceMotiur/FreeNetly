@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Backup;
+use App\Models\BackupRemoteTarget;
 use App\Models\PanelTask;
 use App\Models\User;
 use App\Models\Website;
@@ -247,8 +248,11 @@ class PanelAlerts extends Command
      */
     private function offsite(): array
     {
-        if (trim((string) config('panel.offsite_command')) === '') {
-            return [['level' => 'warn', 'text' => 'No off-site backup copy is set. A disk failure loses every backup. Set PANEL_OFFSITE_CMD.']];
+        $target = BackupRemoteTarget::current();
+        $hasTarget = $target !== null && $target->enabled;
+
+        if (! $hasTarget && trim((string) config('panel.offsite_command')) === '') {
+            return [['level' => 'warn', 'text' => 'No off-site backup copy is set. A disk failure loses every backup. Save a target on the Backups page or set PANEL_OFFSITE_CMD.']];
         }
 
         $backup = Backup::where('kind', 'full')->latest()->first();

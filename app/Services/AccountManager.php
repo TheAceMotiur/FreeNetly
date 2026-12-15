@@ -6,6 +6,7 @@ use App\Models\HostingPackage;
 use App\Models\User;
 use App\Models\Website;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -13,7 +14,10 @@ use Throwable;
  */
 class AccountManager
 {
-    public function __construct(private readonly ApacheSites $sites) {}
+    public function __construct(
+        private readonly ApacheSites $sites,
+        private readonly DnsZones $dns,
+    ) {}
 
     public function create(
         HostingPackage $package,
@@ -21,13 +25,14 @@ class AccountManager
         string $name,
         string $email,
         string $password,
+        ?User $reseller = null,
     ): User {
         $php = $this->phpVersion();
 
         $this->sites->create($domain, $php);
 
         try {
-            $user = DB::transaction(function () use ($package, $domain, $name, $email, $password, $php) {
+            $user = DB::transaction(function () use ($package, $domain, $name, $email, $password, $php, $reseller) {
                 $user = User::create([
                     'name' => $name,
                     'email' => $email,
@@ -36,6 +41,7 @@ class AccountManager
                     'role' => 'operator',
                     'package_id' => $package->id,
                     'domain' => $domain,
+                    'reseller_id' => $reseller?->id,
                 ]);
 
                 Website::create([
@@ -59,7 +65,17 @@ class AccountManager
             throw $exception;
         }
 
-        Audit::log('account.create', 'Created account '.$domain.' with package '.$package->name);
+        try {
+            $this->dns->createIfMissing($domain);
+        } catch (RuntimeException $exception) {
+            report($exception);
+        }
+
+        Audit::log(
+            'account.create',
+            'Created account '.$domain.' with package '.$package->name
+                .($reseller ? ' for reseller '.$reseller->domain : '')
+        );
 
         return $user;
     }

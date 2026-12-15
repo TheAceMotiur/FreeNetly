@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['domain', 'ip', 'serial'])]
 class DnsZone extends Model
 {
-    public const DOMAIN_REGEX = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/';
+    public const DOMAIN_REGEX = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i';
 
     public function records(): HasMany
     {
@@ -24,5 +24,14 @@ class DnsZone extends Model
     public function nameservers(): array
     {
         return ['ns1.'.$this->domain, 'ns2.'.$this->domain];
+    }
+
+    /**
+     * The zone is linked to a website or parked domain of this user.
+     */
+    public function isOwnedBy(User $user): bool
+    {
+        return Website::where('user_id', $user->id)->where('domain', $this->domain)->exists()
+            || ParkedDomain::where('user_id', $user->id)->where('domain', $this->domain)->exists();
     }
 }

@@ -35,18 +35,25 @@
 <div class="whm-mobile-nav">
     <a href="{{ $adminBase }}/admin">Home</a>
     <a href="{{ $adminBase }}/accounts">Accounts</a>
-    <a href="{{ $adminBase }}/hosting-packages">Packages</a>
-    <a href="{{ $adminBase }}/panel-update">Update</a>
-    <a href="{{ $adminBase }}/users">Users</a>
-    <a href="{{ $adminBase }}/admin/services">Services</a>
-    <a href="{{ $adminBase }}/admin/backups">Backups</a>
+    <a href="{{ $adminBase }}/admin/resellers">Resellers</a>
+    <a href="{{ $adminBase }}/users">Panel users</a>
+    <a href="{{ $adminBase }}/hosting-packages">Hosting packages</a>
     <a href="{{ $adminBase }}/admin/dns">DNS zones</a>
     <a href="{{ $adminBase }}/admin/mail">E-mail</a>
-    <a href="{{ $adminBase }}/admin/mail-delivery">Delivery</a>
-    <a href="{{ $adminBase }}/admin/firewall">Firewall</a>
-                        <a href="{{ $adminBase }}/admin/certificate">Certificate</a>
+    <a href="{{ $adminBase }}/admin/mail-delivery">Mail delivery</a>
+    <a href="{{ $adminBase }}/admin/services">Services</a>
+    <a href="{{ $userBase }}/php">PHP selector</a>
+    <a href="{{ $adminBase }}/admin/backups">Backups</a>
+    <a href="{{ $adminBase }}/admin/cron">Cron jobs</a>
+    <a href="{{ $adminBase }}/packages">Software packages</a>
+    <a href="{{ $adminBase }}/admin/security">Administrator security</a>
+    <a href="{{ $adminBase }}/admin/firewall">Firewall and bans</a>
+    <a href="{{ $adminBase }}/admin/certificate">Panel certificate</a>
+    <a href="{{ $adminBase }}/admin/api">API tokens</a>
+    <a href="{{ $adminBase }}/panel-update">Panel update</a>
     <a href="{{ $adminBase }}/admin/tasks">Slow tasks</a>
-    <a href="{{ $adminBase }}/logs">Logs</a>
+    <a href="{{ $adminBase }}/logs">Panel log</a>
+    <a href="{{ $adminBase }}/activity">Activity log</a>
 </div>
 
 <div class="whm-shell">
@@ -61,6 +68,9 @@
             <a href="{{ $adminBase }}/accounts" class="{{ request()->routeIs('accounts.*') ? 'active' : '' }}">
                 <x-icon name="users" /> Accounts
             </a>
+            <a href="{{ $adminBase }}/admin/resellers" class="{{ request()->routeIs('resellers.*') ? 'active' : '' }}">
+                <x-icon name="users" /> Resellers
+            </a>
             <a href="{{ $adminBase }}/users" class="{{ request()->routeIs('users.*') ? 'active' : '' }}">
                 <x-icon name="users" /> Panel users
             </a>
@@ -68,16 +78,7 @@
                 <x-icon name="box" /> Hosting packages
             </a>
 
-            <div class="nav-label">Server</div>
-            <a href="{{ $adminBase }}/admin/services" class="{{ request()->routeIs('admin.services.*') ? 'active' : '' }}">
-                <x-icon name="server" /> Services
-            </a>
-            <a href="{{ $adminBase }}/admin/backups" class="{{ request()->routeIs('admin.backups.*') ? 'active' : '' }}">
-                <x-icon name="archive" /> Backups
-            </a>
-            <a href="{{ $adminBase }}/admin/cron" class="{{ request()->routeIs('admin.cron.*') ? 'active' : '' }}">
-                <x-icon name="clock" /> Cron jobs
-            </a>
+            <div class="nav-label">Domains and e-mail</div>
             <a href="{{ $adminBase }}/admin/dns" class="{{ request()->routeIs('admin.dns.*') ? 'active' : '' }}">
                 <x-icon name="server" /> DNS zones
             </a>
@@ -86,6 +87,20 @@
             </a>
             <a href="{{ $adminBase }}/admin/mail-delivery" class="{{ request()->routeIs('admin.mail-delivery.*') ? 'active' : '' }}">
                 <x-icon name="globe" /> Mail delivery
+            </a>
+
+            <div class="nav-label">Server</div>
+            <a href="{{ $userBase }}/php" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
+                <x-icon name="document" /> PHP selector
+            </a>
+            <a href="{{ $adminBase }}/admin/services" class="{{ request()->routeIs('admin.services.*') ? 'active' : '' }}">
+                <x-icon name="server" /> Services
+            </a>
+            <a href="{{ $adminBase }}/admin/backups" class="{{ request()->routeIs('admin.backups.*') ? 'active' : '' }}">
+                <x-icon name="archive" /> Backups
+            </a>
+            <a href="{{ $adminBase }}/admin/cron" class="{{ request()->routeIs('admin.cron.*') ? 'active' : '' }}">
+                <x-icon name="clock" /> Cron jobs
             </a>
 
             <div class="nav-label">System</div>

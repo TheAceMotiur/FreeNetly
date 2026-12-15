@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\RunPanelTask;
 use App\Models\Backup;
+use App\Models\BackupRemoteTarget;
 use App\Models\BackupSchedule;
 use App\Models\PanelTask;
 use App\Models\Website;
@@ -29,9 +30,14 @@ class BackupController extends Controller
                     fn ($sites) => $sites->where('user_id', $user->id),
                 ))
                 ->latest()
-                ->get(),
+                ->paginate(50)
+                ->withQueryString(),
+            'websites' => $admin
+                ? collect()
+                : Website::where('user_id', $user->id)->orderBy('domain')->get(),
             'backupDir' => (string) config('panel.backup_dir'),
             'schedule' => $admin ? BackupSchedule::current() : null,
+            'remoteTarget' => $admin ? BackupRemoteTarget::current() : null,
             'tasks' => $admin
                 ? PanelTask::where('type', 'restore-drill')->latest()->limit(3)->get()
                 : collect(),
@@ -74,6 +80,61 @@ class BackupController extends Controller
      * Queue a real restore test. It uses a temporary folder and a temporary
      * database, so the live sites do not change.
      */
+    /**
+     * Save the off-site target that rclone copies backups to.
+     */
+    public function remoteSave(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'driver' => ['required', 'in:s3,b2'],
+            'bucket' => ['required', 'string', 'max:190', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/'],
+            'region' => ['nullable', 'string', 'max:80'],
+            'endpoint' => ['nullable', 'url:http,https', 'max:190'],
+            'access_key' => ['required', 'string', 'max:190'],
+            'secret_key' => ['nullable', 'string', 'max:500'],
+            'path' => ['required', 'string', 'max:190', 'regex:#^[A-Za-z0-9._/-]*$#'],
+        ]);
+
+        $target = BackupRemoteTarget::current();
+        $secret = trim((string) ($data['secret_key'] ?? ''));
+
+        if ($target === null && $secret === '') {
+            return back()->withInput()->with('error', 'Enter the secret key of the storage account.');
+        }
+
+        $values = [
+            'driver' => $data['driver'],
+            'bucket' => $data['bucket'],
+            'region' => $data['region'] ?? null,
+            'endpoint' => $data['endpoint'] ?? null,
+            'access_key' => $data['access_key'],
+            'path' => trim($data['path'], '/') ?: 'freenetly/backups',
+            'enabled' => $request->boolean('enabled'),
+        ];
+
+        if ($secret !== '') {
+            $values['secret_key'] = $secret;
+        }
+
+        if ($target === null) {
+            BackupRemoteTarget::create($values);
+        } else {
+            $target->update($values);
+        }
+
+        Audit::log('backup.remote', 'Saved the off-site backup target '.$data['bucket']);
+
+        return back()->with('status', 'The off-site target is saved. The next off-site copy uses it.');
+    }
+
+    public function remoteDestroy(BackupRemoteTarget $target): RedirectResponse
+    {
+        $target->delete();
+        Audit::log('backup.remote.delete', 'Removed the off-site backup target');
+
+        return back()->with('status', 'The off-site target is removed.');
+    }
+
     public function drill(): RedirectResponse
     {
         $task = PanelTask::create([
@@ -97,7 +158,19 @@ class BackupController extends Controller
             if ($user->isAdmin()) {
                 $backup = $backups->createFull();
             } else {
-                $website = Website::where('user_id', $user->id)->orderBy('id')->first();
+                $data = $request->validate([
+                    'website_id' => ['nullable', 'integer'],
+                ]);
+
+                $chosen = (int) ($data['website_id'] ?? 0);
+
+                $website = $chosen > 0
+                    ? Website::where('user_id', $user->id)->find($chosen)
+                    : Website::where('user_id', $user->id)->orderBy('id')->first();
+
+                if ($chosen > 0 && $website === null) {
+                    return back()->with('error', 'That website does not belong to this account.');
+                }
 
                 if ($website === null) {
                     return back()->with('error', 'You have no website to back up yet.');
@@ -283,7 +356,9 @@ class BackupController extends Controller
 
     private function indexRoute(Request $request): string
     {
-        return $request->routeIs('admin.backups.*') ? 'admin.backups.index' : 'backups.index';
+        return $request->routeIs('admin.backups.*') || $request->user()?->isAdmin()
+            ? 'admin.backups.index'
+            : 'backups.index';
     }
 
     /**

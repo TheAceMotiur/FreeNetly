@@ -36,6 +36,10 @@ class CronJobController extends Controller
             'command' => ['required', 'string', 'max:1000', 'regex:/^[^\r\n]+$/'],
         ]);
 
+        if (! $request->user()->isAdmin() && empty($data['website_id'])) {
+            return back()->withInput()->with('error', 'Choose a website. The cron job runs as the user of that website.');
+        }
+
         if (isset($data['website_id'])) {
             $site = Website::find($data['website_id']);
             abort_unless($site !== null && ($request->user()->isAdmin() || $site->user_id === $request->user()->id), 403);
@@ -59,6 +63,47 @@ class CronJobController extends Controller
         }
 
         Audit::log('cron.create', 'Added cron job for '.$job->runAs().': '.$job->schedule.' '.$job->command);
+
+        return redirect()->route($this->indexRoute($request))->with('status', 'The cron job is saved.');
+    }
+
+    public function update(Request $request, CronJob $job, PanelHelper $helper): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin() || $job->user_id === $request->user()->id, 403);
+
+        $data = $request->validate([
+            'website_id' => ['nullable', 'integer', 'exists:websites,id'],
+            'schedule' => ['required', 'string', 'max:100', 'regex:/^[0-9*\/,.\-]+(\s+[0-9*\/,.\-]+){4}$/'],
+            'command' => ['required', 'string', 'max:1000', 'regex:/^[^\r\n]+$/'],
+        ]);
+
+        if (! $request->user()->isAdmin() && empty($data['website_id'])) {
+            return back()->withInput()->with('error', 'Choose a website. The cron job runs as the user of that website.');
+        }
+
+        if (isset($data['website_id'])) {
+            $site = Website::find($data['website_id']);
+            abort_unless($site !== null && ($request->user()->isAdmin() || $site->user_id === $request->user()->id), 403);
+        }
+
+        $before = $job->only(['website_id', 'schedule', 'command']);
+
+        $job->update([
+            'website_id' => $data['website_id'] ?? null,
+            'schedule' => $data['schedule'],
+            'command' => $data['command'],
+        ]);
+
+        try {
+            $this->sync($job, $helper);
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $job->update($before);
+
+            return back()->with('error', 'Could not save the cron job: '.$exception->getMessage());
+        }
+
+        Audit::log('cron.update', 'Changed cron job '.$job->id.': '.$job->schedule.' '.$job->command);
 
         return redirect()->route($this->indexRoute($request))->with('status', 'The cron job is saved.');
     }

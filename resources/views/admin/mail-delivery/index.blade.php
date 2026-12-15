@@ -55,7 +55,7 @@
                         <form method="POST" action="{{ route('admin.mail-delivery.dns') }}" class="inline">
                             @csrf
                             <input type="hidden" name="domain" value="{{ $domain['domain'] }}">
-                            <button type="submit" class="btn ghost small">Add MX, SPF and DMARC records</button>
+                            <button type="submit" class="btn ghost small">Add mail DNS records</button>
                         </form>
                     @else
                         <span class="muted" style="font-size:12px">
@@ -93,18 +93,88 @@
     </div>
 
     <div class="panel">
+        <h2>Mail test</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 12px">
+            Check the public DNS of a domain and the local mail ports. A test opens
+            the ports on this server and reads the first line of the answer.
+        </p>
+        <form method="POST" action="{{ route('admin.mail-delivery.test') }}" class="field">
+            @csrf
+            <label style="max-width:320px">
+                Domain
+                <input type="text" name="domain" value="{{ session('mail_test')['domain'] ?? old('domain') }}" placeholder="example.com" required>
+            </label>
+            <button type="submit" class="btn small">Test mail</button>
+        </form>
+
+        @if (session('mail_test'))
+            <table style="margin-top:12px">
+                <thead>
+                <tr>
+                    <th>Check</th>
+                    <th>State</th>
+                    <th>Found</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (session('mail_test')['results'] as $row)
+                    <tr>
+                        <td>{{ $row['name'] }}</td>
+                        <td>
+                            @if ($row['ok'])
+                                <span class="badge ok">ok</span>
+                            @else
+                                <span class="badge off">failed</span>
+                            @endif
+                        </td>
+                        <td class="muted" style="font-size:12px;word-break:break-all">
+                            {{ $row['found'] }}
+                            @if (! $row['ok'])
+                                <div style="margin-top:4px">{{ $row['hint'] }}</div>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        @endif
+    </div>
+
+    <div class="panel">
         <h2>Webmail</h2>
         @if ($webmail !== '')
-            <p style="margin:0">
+            <p style="margin:0 0 12px">
                 <a class="btn small" href="{{ $webmail }}" target="_blank" rel="noopener">Open webmail</a>
             </p>
-        @else
-            <p class="muted" style="font-size:14px;margin:0">
-                No webmail is set. Install a webmail app on a site, then set
-                <code>PANEL_WEBMAIL_URL</code> in the panel <code>.env</code> file.
-                Users can read their mail with any mail app too: use the server name and
-                port 993 for IMAP, and port 587 for SMTP.
-            </p>
         @endif
+
+        <p class="muted" style="font-size:13px;margin:0 0 12px">
+            Install Roundcube on this server, or point the panel to a webmail page
+            that you host. Users can also read their mail with any mail app.
+        </p>
+
+        <form method="POST" action="{{ route('admin.mail-delivery.webmail.install') }}" class="field"
+              onsubmit="return confirm('Install Roundcube on this server? The installer installs the package and adds /webmail.');">
+            @csrf
+            <label style="max-width:320px">
+                Server name for webmail
+                <input type="text" name="host" value="{{ old('host', request()->getHost()) }}" placeholder="mail.example.com" required>
+            </label>
+            <button type="submit" class="btn small">Install webmail</button>
+        </form>
+
+        <form method="POST" action="{{ route('admin.mail-delivery.webmail.url') }}" class="field" style="margin-top:10px">
+            @csrf
+            <label style="max-width:420px">
+                Webmail address
+                <input type="text" name="url" value="{{ old('url', $webmail) }}" placeholder="https://mail.example.com/webmail">
+            </label>
+            <button type="submit" class="btn ghost small">Save webmail address</button>
+        </form>
+
+        <p class="muted" style="font-size:12px;margin:10px 0 0">
+            Leave the address empty to hide the webmail link. Users can read their mail
+            with any mail app too: use the server name and port 993 for IMAP, and port 587 for SMTP.
+        </p>
     </div>
 @endsection

@@ -48,7 +48,8 @@
                 </label>
                 <label>
                     Password
-                    <input type="password" name="password" required minlength="8" autocomplete="new-password">
+                    <input type="password" name="password" required minlength="12" autocomplete="new-password"
+                           placeholder="12 characters, letters and numbers">
                 </label>
                 <label style="max-width:190px">
                     Package
@@ -113,12 +114,50 @@
 
     <div class="panel">
         <h2>Accounts</h2>
-        <table>
+
+        <form method="GET" action="{{ route('accounts.index') }}" class="field" style="margin-bottom:12px">
+            <label style="max-width:300px">
+                Search
+                <input type="search" name="q" value="{{ $search }}" placeholder="domain, name or email">
+            </label>
+            <label style="max-width:260px">
+                Show
+                <select name="reseller">
+                    <option value="">All accounts</option>
+                    <option value="none" @selected($resellerFilter === 'none')>No reseller</option>
+                    @foreach ($resellers as $reseller)
+                        <option value="{{ $reseller->id }}" @selected($resellerFilter === (string) $reseller->id)>
+                            Accounts of {{ $reseller->domain }}
+                        </option>
+                    @endforeach
+                </select>
+            </label>
+            <button type="submit" class="btn">Filter</button>
+            <a class="btn ghost small" href="{{ route('accounts.index') }}">Clear</a>
+        </form>
+
+        <form id="account-bulk" method="POST" action="{{ route('accounts.bulk') }}" class="field"
+              onsubmit="return confirm('Apply this action to the selected accounts?');">
+            @csrf
+            <label style="max-width:240px">
+                Bulk action
+                <select name="action">
+                    <option value="suspend">Suspend selected</option>
+                    <option value="resume">Resume selected</option>
+                    <option value="terminate">Remove selected</option>
+                </select>
+            </label>
+            <button type="submit" class="btn small">Apply to selected</button>
+        </form>
+
+        <table class="account-table">
             <thead>
             <tr>
+                <th></th>
                 <th>Domain</th>
                 <th>Login</th>
                 <th>Package</th>
+                <th>Reseller</th>
                 <th>Use</th>
                 <th></th>
             </tr>
@@ -126,21 +165,29 @@
             <tbody>
             @forelse ($accounts as $account)
                 <tr>
-                    <td>
+                    <td data-label="Select">
+                        <input type="checkbox" form="account-bulk" name="ids[]" value="{{ $account->id }}"
+                               aria-label="Select {{ $account->domain }}">
+                    </td>
+                    <td data-label="Domain">
                         {{ $account->domain }}
+                        @if ($account->is_reseller)
+                            <span class="badge ok">reseller</span>
+                        @endif
                         @if ($account->isSuspended())
                             <span class="badge off">suspended</span>
                         @endif
                     </td>
-                    <td class="muted">{{ $account->email }}</td>
-                    <td>{{ $account->package?->name ?? '—' }}</td>
-                    <td class="muted" style="font-size:12px;line-height:1.6">
+                    <td class="muted" data-label="Login">{{ $account->email }}</td>
+                    <td data-label="Package">{{ $account->package?->name ?? '—' }}</td>
+                    <td class="muted" data-label="Reseller">{{ $account->reseller?->domain ?? '—' }}</td>
+                    <td class="muted" style="font-size:12px;line-height:1.6" data-label="Use">
                         {{ max(0, $account->websites_count - 1) }}/{{ $account->package?->addon_domains ?? '—' }} addon<br>
                         {{ $account->databases_count }}/{{ $account->package?->mysql_databases ?? '—' }} MySQL<br>
                         {{ $account->ftp_accounts_count }}/{{ $account->package?->ftp_accounts ?? '—' }} FTP ·
                         {{ $account->parked_domains_count }}/{{ $account->package?->parked_domains ?? '—' }} parked
                     </td>
-                    <td>
+                    <td class="account-actions">
                         <details class="more">
                             <summary class="btn ghost small">Manage</summary>
                             <div class="more-box">
@@ -164,7 +211,7 @@
 
                         <form method="POST" action="{{ route('accounts.password', $account) }}" class="inline">
                                     @csrf
-                                    <input type="password" name="password" placeholder="new password" minlength="8" required
+                                    <input type="password" name="password" placeholder="new password (12+)" minlength="12" required
                                            aria-label="New password for {{ $account->email }}">
                                     <button type="submit" class="btn ghost small">Set password</button>
                                 </form>
@@ -186,16 +233,44 @@
                                     @csrf
                                     <button type="submit" class="btn danger small">Remove account</button>
                                 </form>
+
+                                @if ($account->is_reseller && $account->sub_accounts_count > 0)
+                                    <form method="POST" action="{{ route('accounts.terminate', $account) }}" class="inline"
+                                          onsubmit="return confirm('Remove the reseller {{ $account->domain }} and its {{ $account->sub_accounts_count }} accounts? Files stay on disk.');">
+                                        @csrf
+                                        <input type="hidden" name="with_accounts" value="1">
+                                        <button type="submit" class="btn danger small">Remove account and its accounts</button>
+                                    </form>
+                                @endif
                             </div>
                         </details>
                     </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="5" class="muted">No account exists yet.</td>
+                    <td colspan="7" class="muted account-empty">No account exists yet.</td>
                 </tr>
             @endforelse
             </tbody>
         </table>
+
+        @if ($accounts->hasPages())
+            <div class="pager">
+                <div>
+                    @if ($accounts->previousPageUrl())
+                        <a class="btn ghost small" href="{{ $accounts->previousPageUrl() }}">Previous</a>
+                    @endif
+                </div>
+                <div class="muted" style="font-size:13px">
+                    Page {{ $accounts->currentPage() }} of {{ $accounts->lastPage() }}
+                    · {{ $accounts->total() }} accounts
+                </div>
+                <div>
+                    @if ($accounts->nextPageUrl())
+                        <a class="btn ghost small" href="{{ $accounts->nextPageUrl() }}">Next</a>
+                    @endif
+                </div>
+            </div>
+        @endif
     </div>
 @endsection

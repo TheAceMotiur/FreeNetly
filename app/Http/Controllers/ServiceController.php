@@ -48,6 +48,9 @@ class ServiceController extends Controller
 
     public function restart(Request $request, PanelHelper $helper): RedirectResponse
     {
+        // A restart stops every site for a moment. Only the server admin may do it.
+        abort_unless($request->user()->isAdmin(), 403);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'in:'.implode(',', (array) config('panel.services'))],
         ]);

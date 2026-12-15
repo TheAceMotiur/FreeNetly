@@ -58,6 +58,10 @@ refused "unknown action" no:such:action
 refused "missing domain" site:create
 refused "bad domain" site:create "not a domain" 8.3
 refused "bad PHP version" site:create example.com "8.3; rm -rf /"
+refused "bad PHP extension mode" site:php-config example.com 8.3 256 120 64 8 take_all
+refused "bad PHP extension name" site:php-config example.com 8.3 256 120 64 8 custom "mysqli;id"
+refused "dangerous PHP extension" site:php-config example.com 8.3 256 120 64 8 custom "pcntl"
+refused "bad memory in PHP selector" site:php-config example.com 8.3 1 120 64 8 default
 
 echo "Backup names"
 refused "path in backup name" backup:verify ../../etc/passwd
@@ -98,6 +102,12 @@ refused "bad port" firewall:delete "80; id"
 
 echo "Mail"
 refused "bad DKIM domain" mail:dkim "bad domain"
+refused "bad mail protection domain" mail:protection "bad domain"
+refused "bad autoresponder address" mail:autoresponder "not-an-email" on
+refused "bad autoresponder mode" mail:autoresponder "info@example.com" maybe
+refused "bad web attack filter mode" site:waf example.com maybe
+refused "bad scan domain" site:scan "bad domain"
+refused "bad webmail host" webmail:install "bad host"
 refused "bad mailbox size name" mail:size other.com "../etc"
 refused "bad database size name" db:size "bad name"
 works "missing mailbox size is zero" '0' mail:size other.com nosuchbox

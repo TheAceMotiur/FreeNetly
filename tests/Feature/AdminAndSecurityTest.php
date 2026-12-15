@@ -25,7 +25,7 @@ class AdminAndSecurityTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
 
-        $this->actingAs($admin)->get('/users')->assertOk()->assertSee('Add a user');
+        $this->actingAs($admin)->get('/users')->assertOk()->assertSee('Add a panel user');
         $this->actingAs($admin)->get('/activity')->assertOk()->assertSee('Recent changes');
     }
 

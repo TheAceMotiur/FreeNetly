@@ -14,7 +14,7 @@ class GithubUpdateTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const TAG_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/tags/v1.20.0.tar.gz';
+    private const TAG_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/tags/v1.23.1.tar.gz';
 
     private const BRANCH_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/heads/main.tar.gz';
 
@@ -22,7 +22,7 @@ class GithubUpdateTest extends TestCase
     {
         Http::fake([
             'api.github.com/*' => Http::response([
-                'tag_name' => 'v1.20.0',
+                'tag_name' => 'v1.23.1',
                 'published_at' => '2026-12-01T10:00:00Z',
             ]),
         ]);
@@ -31,9 +31,9 @@ class GithubUpdateTest extends TestCase
             ->get(route('panel-update.index'))
             ->assertOk()
             ->assertSee('Update the panel')
-            ->assertSee('v1.20.0')
+            ->assertSee('v1.23.1')
             ->assertSee('TheAceMotiur/FreeNetly')
-            ->assertSee('v1.20.0.tar.gz')
+            ->assertSee('v1.23.1.tar.gz')
             ->assertSee('new version');
     }
 

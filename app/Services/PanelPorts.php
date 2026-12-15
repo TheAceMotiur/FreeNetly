@@ -49,6 +49,10 @@ class PanelPorts
 
     private static function build(Request $request, int $port, string $path): string
     {
+        if (! config('panel.enforce_ports')) {
+            return rtrim($request->getSchemeAndHttpHost(), '/').'/'.ltrim($path, '/');
+        }
+
         return 'https://'.$request->getHost().':'.$port.'/'.ltrim($path, '/');
     }
 }

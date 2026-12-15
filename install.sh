@@ -27,13 +27,29 @@
 #
 set -euo pipefail
 
+PORT_WAS_SET=0
+[ -z "${PANEL_PORT:-}" ] || PORT_WAS_SET=1
+ADMIN_PORT_WAS_SET=0
+[ -z "${PANEL_ADMIN_PORT:-}" ] || ADMIN_PORT_WAS_SET=1
+HTTP_PORT_WAS_SET=0
+[ -z "${PANEL_HTTP_PORT:-}" ] || HTTP_PORT_WAS_SET=1
+ADMIN_HTTP_PORT_WAS_SET=0
+[ -z "${PANEL_ADMIN_HTTP_PORT:-}" ] || ADMIN_HTTP_PORT_WAS_SET=1
 PANEL_PORT="${PANEL_PORT:-2083}"
 PANEL_ADMIN_PORT="${PANEL_ADMIN_PORT:-2087}"
 PANEL_HTTP_PORT="${PANEL_HTTP_PORT:-2082}"
 PANEL_ADMIN_HTTP_PORT="${PANEL_ADMIN_HTTP_PORT:-2086}"
+ADMIN_EMAIL_WAS_SET=0
+[ -z "${ADMIN_EMAIL:-}" ] || ADMIN_EMAIL_WAS_SET=1
+ADMIN_NAME_WAS_SET=0
+[ -z "${ADMIN_NAME:-}" ] || ADMIN_NAME_WAS_SET=1
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@freenetly.local}"
 ADMIN_NAME="${ADMIN_NAME:-Administrator}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
+GITHUB_REPO_WAS_SET=0
+[ -z "${PANEL_GITHUB_REPO:-}" ] || GITHUB_REPO_WAS_SET=1
+GITHUB_REF_WAS_SET=0
+[ -z "${PANEL_GITHUB_REF:-}" ] || GITHUB_REF_WAS_SET=1
 GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
 GITHUB_REF="${PANEL_GITHUB_REF:-main}"
 SERVER_IP_OPTION="${PANEL_SERVER_IP:-}"
@@ -49,6 +65,7 @@ CREDENTIALS_FILE="/root/freenetly-panel-credentials.txt"
 # The path is empty when the file is piped from GitHub, for example with
 # "curl ... | bash". The panel is then read from GitHub a few lines below.
 SOURCE_DIR=""
+SOURCE_FROM_GITHUB=0
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
     SOURCE_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
@@ -57,6 +74,13 @@ fi
 log() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 info() { printf '    %s\n' "$*"; }
 die() { printf '\n\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Read one value from the panel .env that an earlier install wrote.
+# The file is missing on a first install. Return nothing, do not fail.
+env_prev() {
+    [ -f "$PANEL_DIR/.env" ] || return 0
+    sed -n "s/^$1=//p" "$PANEL_DIR/.env" | tail -n1 | sed -e 's/^"*//' -e 's/"*$//'
+}
 
 # Never stop without a word. This says which line failed and why.
 on_error() {
@@ -74,15 +98,15 @@ trap 'on_error "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 for argument in "$@"; do
     case "$argument" in
-        --port=*) PANEL_PORT="${argument#*=}" ;;
-        --admin-port=*) PANEL_ADMIN_PORT="${argument#*=}" ;;
-        --http-port=*) PANEL_HTTP_PORT="${argument#*=}" ;;
-        --admin-http-port=*) PANEL_ADMIN_HTTP_PORT="${argument#*=}" ;;
-        --email=*) ADMIN_EMAIL="${argument#*=}" ;;
+        --port=*) PANEL_PORT="${argument#*=}"; PORT_WAS_SET=1 ;;
+        --admin-port=*) PANEL_ADMIN_PORT="${argument#*=}"; ADMIN_PORT_WAS_SET=1 ;;
+        --http-port=*) PANEL_HTTP_PORT="${argument#*=}"; HTTP_PORT_WAS_SET=1 ;;
+        --admin-http-port=*) PANEL_ADMIN_HTTP_PORT="${argument#*=}"; ADMIN_HTTP_PORT_WAS_SET=1 ;;
+        --email=*) ADMIN_EMAIL="${argument#*=}"; ADMIN_EMAIL_WAS_SET=1 ;;
         --password=*) ADMIN_PASSWORD="${argument#*=}" ;;
-        --name=*) ADMIN_NAME="${argument#*=}" ;;
-        --github=*) GITHUB_REPO="${argument#*=}" ;;
-        --ref=*) GITHUB_REF="${argument#*=}" ;;
+        --name=*) ADMIN_NAME="${argument#*=}"; ADMIN_NAME_WAS_SET=1 ;;
+        --github=*) GITHUB_REPO="${argument#*=}"; GITHUB_REPO_WAS_SET=1 ;;
+        --ref=*) GITHUB_REF="${argument#*=}"; GITHUB_REF_WAS_SET=1 ;;
         --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
@@ -96,6 +120,24 @@ for argument in "$@"; do
         *) die "Unknown option: $argument" ;;
     esac
 done
+
+# Keep custom ports of an earlier install unless the user gave new ones.
+if [ "$PORT_WAS_SET" = "0" ]; then
+    OLD_PORT="$(env_prev PANEL_PORT)"
+    [ -z "$OLD_PORT" ] || PANEL_PORT="$OLD_PORT"
+fi
+if [ "$ADMIN_PORT_WAS_SET" = "0" ]; then
+    OLD_PORT="$(env_prev PANEL_ADMIN_PORT)"
+    [ -z "$OLD_PORT" ] || PANEL_ADMIN_PORT="$OLD_PORT"
+fi
+if [ "$HTTP_PORT_WAS_SET" = "0" ]; then
+    OLD_PORT="$(env_prev PANEL_HTTP_PORT)"
+    [ -z "$OLD_PORT" ] || PANEL_HTTP_PORT="$OLD_PORT"
+fi
+if [ "$ADMIN_HTTP_PORT_WAS_SET" = "0" ]; then
+    OLD_PORT="$(env_prev PANEL_ADMIN_HTTP_PORT)"
+    [ -z "$OLD_PORT" ] || PANEL_ADMIN_HTTP_PORT="$OLD_PORT"
+fi
 
 PORTS="$PANEL_PORT $PANEL_ADMIN_PORT $PANEL_HTTP_PORT $PANEL_ADMIN_HTTP_PORT"
 for port in $PORTS; do
@@ -173,7 +215,13 @@ if [ ! -f "$SOURCE_DIR/deploy/freenetly-helper" ]; then
 
     SOURCE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 2 -name artisan -printf '%h\n' 2>/dev/null | head -n 1)" || true
     [ -n "$SOURCE_DIR" ] || die "The GitHub archive has no panel files."
+    SOURCE_FROM_GITHUB=1
 fi
+
+# The GitHub download lives in a temp folder that leaves at the end, so the
+# panel cannot copy an update from it later. The update page then uses GitHub.
+UPDATE_SOURCE_VALUE="$SOURCE_DIR"
+[ "$SOURCE_FROM_GITHUB" = "0" ] || UPDATE_SOURCE_VALUE=""
 
 [ -f "$SOURCE_DIR/deploy/freenetly-helper" ] || die "Missing deploy/freenetly-helper."
 [ -f "$SOURCE_DIR/deploy/vhost.stub" ] || die "Missing deploy/vhost.stub."
@@ -243,6 +291,16 @@ if [ -f "$PANEL_DIR/.env" ]; then
     APP_KEY_PREV="$(sed -n 's/^APP_KEY=//p' "$PANEL_DIR/.env" | head -1)"
 fi
 
+# On an update, keep the admin email and name unless the user gave new ones.
+if [ "$ADMIN_EMAIL_WAS_SET" = "0" ] && [ -f "$CREDENTIALS_FILE" ]; then
+    ADMIN_EMAIL_SAVED="$(sed -n 's/^Admin email:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
+    [ -z "$ADMIN_EMAIL_SAVED" ] || ADMIN_EMAIL="$ADMIN_EMAIL_SAVED"
+fi
+if [ "$ADMIN_NAME_WAS_SET" = "0" ] && [ -f "$CREDENTIALS_FILE" ]; then
+    ADMIN_NAME_SAVED="$(sed -n 's/^Admin name:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
+    [ -z "$ADMIN_NAME_SAVED" ] || ADMIN_NAME="$ADMIN_NAME_SAVED"
+fi
+
 if [ -z "$ADMIN_PASSWORD" ] && [ -f "$CREDENTIALS_FILE" ]; then
     ADMIN_PASSWORD="$(sed -n 's/^Admin password:[[:space:]]*//p' "$CREDENTIALS_FILE" | head -1)"
 fi
@@ -280,6 +338,9 @@ apt-get install -y -q \
     php-zip \
     php-gd \
     php-intl \
+    php-bcmath \
+    php-sqlite3 \
+    php-soap \
     php-fpm \
     libapache2-mod-fcgid \
     certbot \
@@ -302,6 +363,15 @@ apt-get install -y -q \
     opendkim \
     opendkim-tools \
     rsync
+
+# Mail protection, webmail and off-site copy tools. The panel still works
+# when one of these is missing; the page shows a clear message.
+for extra in spamassassin clamav-daemon amavisd-new roundcube rclone; do
+    if ! dpkg -s "$extra" >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$extra" >/dev/null 2>&1 \
+            || info "$extra is not installed. The panel shows a message when it is needed."
+    fi
+done
 
 PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
 
@@ -382,13 +452,8 @@ case "$SERVER_IP" in
 esac
 
 # Keep the admin allow list and the alert address over an update.
-# Read a value from the old .env and drop the quotes around it. The value is
-# written again with one pair of quotes, so a quoted value would break it.
-env_prev() {
-    # The file is missing on a first install. Return nothing, do not fail.
-    [ -f "$PANEL_DIR/.env" ] || return 0
-    sed -n "s/^$1=//p" "$PANEL_DIR/.env" | tail -n1 | sed -e 's/^"*//' -e 's/"*$//'
-}
+# The value is written again with one pair of quotes, so a quoted value
+# would break it.
 ALERTS_PREV="$(env_prev PANEL_ALERTS)"
 ALERT_EMAIL_PREV="$(env_prev PANEL_ALERT_EMAIL)"
 ADMIN_IPS_PREV="$(env_prev PANEL_ADMIN_IPS)"
@@ -397,12 +462,23 @@ WEBHOOK_PREV="$(env_prev PANEL_WEBHOOK_URL)"
 SESSION_MINUTES_PREV="$(env_prev PANEL_SESSION_MINUTES)"
 BACKUP_KEEP_PREV="$(env_prev PANEL_BACKUP_KEEP_DAYS)"
 WEBMAIL_PREV="$(env_prev PANEL_WEBMAIL_URL)"
+ACTIVITY_KEEP_PREV="$(env_prev PANEL_ACTIVITY_KEEP_DAYS)"
+TRUSTED_PROXIES_PREV="$(env_prev PANEL_TRUSTED_PROXIES)"
+PUBLIC_URL_PREV="$(env_prev PANEL_PUBLIC_URL)"
+FORCE_HTTPS_PREV="$(env_prev PANEL_FORCE_HTTPS)"
+[ -n "$ACTIVITY_KEEP_PREV" ] || ACTIVITY_KEEP_PREV=90
+[ -n "$FORCE_HTTPS_PREV" ] || FORCE_HTTPS_PREV=false
 PHP_DEFAULT_PREV="$(env_prev PANEL_DEFAULT_PHP)"
 GITHUB_REPO_PREV="$(env_prev PANEL_GITHUB_REPO)"
 GITHUB_REF_PREV="$(env_prev PANEL_GITHUB_REF)"
+ACME_EMAIL_PREV="$(env_prev PANEL_ACME_EMAIL)"
 [ -n "$BACKUP_KEEP_PREV" ] || BACKUP_KEEP_PREV=14
+# A new --github or --ref value wins over the value from the old .env.
+if [ "$GITHUB_REPO_WAS_SET" = "1" ]; then GITHUB_REPO_PREV="$GITHUB_REPO"; fi
+if [ "$GITHUB_REF_WAS_SET" = "1" ]; then GITHUB_REF_PREV="$GITHUB_REF"; fi
 [ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
 [ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
+[ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$ADMIN_EMAIL"
 [ -n "$ALERTS_PREV" ] || ALERTS_PREV=true
 [ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$ADMIN_EMAIL"
 [ -n "$SESSION_MINUTES_PREV" ] || SESSION_MINUTES_PREV=30
@@ -413,12 +489,15 @@ if [ -z "$PHP_DEFAULT_PREV" ] || [ ! -f "/etc/php/$PHP_DEFAULT_PREV/fpm/php-fpm.
     PHP_DEFAULT_PREV="$PHP_VER"
 fi
 
+PANEL_URL_BASE="${PUBLIC_URL_PREV%/}"
+[ -n "$PANEL_URL_BASE" ] || PANEL_URL_BASE="https://$SERVER_IP:$PANEL_PORT"
+
 cat > "$PANEL_DIR/.env" <<EOF
 APP_NAME="FreeNetly Panel"
 APP_ENV=production
 APP_KEY=$APP_KEY_PREV
 APP_DEBUG=false
-APP_URL=https://$SERVER_IP:$PANEL_PORT
+APP_URL=$PANEL_URL_BASE
 
 APP_LOCALE=en
 APP_FALLBACK_LOCALE=en
@@ -451,9 +530,9 @@ QUEUE_CONNECTION=database
 CACHE_STORE=file
 
 PANEL_HELPER=$HELPER
-PANEL_ACME_EMAIL=$ADMIN_EMAIL
+PANEL_ACME_EMAIL=$ACME_EMAIL_PREV
 PANEL_BACKUP_DIR=/var/backups/freenetly
-PANEL_UPDATE_SOURCE=$SOURCE_DIR
+PANEL_UPDATE_SOURCE=$UPDATE_SOURCE_VALUE
 PANEL_GITHUB_REPO=$GITHUB_REPO_PREV
 PANEL_GITHUB_REF=$GITHUB_REF_PREV
 PANEL_ALERTS=$ALERTS_PREV
@@ -465,7 +544,16 @@ PANEL_SESSION_MINUTES=$SESSION_MINUTES_PREV
 PANEL_BACKUP_KEEP_DAYS=$BACKUP_KEEP_PREV
 PANEL_WEBMAIL_URL="$WEBMAIL_PREV"
 PANEL_DEFAULT_PHP=$PHP_DEFAULT_PREV
-PANEL_OFFSITE_CMD="$OFFSITE_CMD_PREV"
+PANEL_ACTIVITY_KEEP_DAYS=$ACTIVITY_KEEP_PREV
+
+# A reverse proxy or tunnel that ends HTTPS. Empty trusts none. Use "*" for
+# a proxy that changes its address, then set PANEL_FORCE_HTTPS=true.
+PANEL_TRUSTED_PROXIES="$TRUSTED_PROXIES_PREV"
+PANEL_FORCE_HTTPS=$FORCE_HTTPS_PREV
+
+# The public address when a tunnel or a proxy rewrites the Host header, for
+# example https://panel.example.com. Empty uses the request address.
+PANEL_PUBLIC_URL="$PUBLIC_URL_PREV"
 PANEL_AUTH_LOG=/var/log/freenetly-auth.log
 PANEL_DNS_IP=$SERVER_IP
 
@@ -497,6 +585,7 @@ log "Step 7 of 8: install the privileged helper"
 install -d -m 0755 /usr/local/share/freenetly
 install -m 0644 "$SOURCE_DIR/deploy/vhost.stub" "$VHOST_TEMPLATE"
 install -m 0644 "$SOURCE_DIR/deploy/vhost-ssl.stub" /usr/local/share/freenetly/vhost-ssl.stub
+install -m 0755 "$SOURCE_DIR/deploy/server-smoke-test.sh" /usr/local/share/freenetly/server-smoke-test.sh
 install -m 0644 "$SOURCE_DIR/deploy/packages.conf" /usr/local/share/freenetly/packages.conf
 install -m 0750 -o root -g root "$SOURCE_DIR/deploy/freenetly-helper" "$HELPER"
 
@@ -574,38 +663,63 @@ if command -v postconf >/dev/null 2>&1 && command -v dovecot >/dev/null 2>&1; th
     fi
     install -d -o 5000 -g 5000 -m 0700 /var/mail/vhosts
 
+    # Postfix and Dovecot need only to read the mail tables. Keep the full
+    # panel database login out of their config files.
+    MAIL_DB_USER="freenetly_mail"
+    MAIL_DB_PASS="$(random_string 28)"
+    mariadb <<SQL
+CREATE USER IF NOT EXISTS '$MAIL_DB_USER'@'localhost' IDENTIFIED BY '$MAIL_DB_PASS';
+ALTER USER '$MAIL_DB_USER'@'localhost' IDENTIFIED BY '$MAIL_DB_PASS';
+GRANT SELECT ON \`$PANEL_DB\`.mailboxes TO '$MAIL_DB_USER'@'localhost';
+GRANT SELECT ON \`$PANEL_DB\`.mail_aliases TO '$MAIL_DB_USER'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+
     install -d -o root -g postfix -m 0750 /etc/postfix/freenetly
 
     cat > /etc/postfix/freenetly/domains.cf <<EOF
-user = $PANEL_DB_USER
-password = $PANEL_DB_PASS
+user = $MAIL_DB_USER
+password = $MAIL_DB_PASS
 hosts = 127.0.0.1
 dbname = $PANEL_DB
-query = SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = '%s' AND active = 1 LIMIT 1
+query = SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1
 EOF
 
     cat > /etc/postfix/freenetly/mailboxes.cf <<EOF
-user = $PANEL_DB_USER
-password = $PANEL_DB_PASS
+user = $MAIL_DB_USER
+password = $MAIL_DB_PASS
 hosts = 127.0.0.1
 dbname = $PANEL_DB
 query = SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 LIMIT 1
 EOF
 
     cat > /etc/postfix/freenetly/aliases.cf <<EOF
-user = $PANEL_DB_USER
-password = $PANEL_DB_PASS
+user = $MAIL_DB_USER
+password = $MAIL_DB_PASS
 hosts = 127.0.0.1
 dbname = $PANEL_DB
 query = SELECT destination FROM mail_aliases WHERE alias = '%s' LIMIT 1
 EOF
 
+    # Catch-all: an unknown address goes to the "@domain" row of its domain.
+    cat > /etc/postfix/freenetly/catchall.cf <<EOF
+user = $MAIL_DB_USER
+password = $MAIL_DB_PASS
+hosts = 127.0.0.1
+dbname = $PANEL_DB
+query = SELECT destination FROM mail_aliases WHERE alias = CONCAT('@', SUBSTRING_INDEX('%s', '@', -1)) LIMIT 1
+EOF
+
     chown root:postfix /etc/postfix/freenetly/*.cf
     chmod 0640 /etc/postfix/freenetly/*.cf
 
+    ALIAS_MAPS="mysql:/etc/postfix/freenetly/aliases.cf, mysql:/etc/postfix/freenetly/catchall.cf"
+    if [ -f /etc/aliases ]; then
+        ALIAS_MAPS="$ALIAS_MAPS, hash:/etc/aliases"
+    fi
     postconf -e "virtual_mailbox_domains = mysql:/etc/postfix/freenetly/domains.cf"
     postconf -e "virtual_mailbox_maps = mysql:/etc/postfix/freenetly/mailboxes.cf"
-    postconf -e "virtual_alias_maps = mysql:/etc/postfix/freenetly/aliases.cf"
+    postconf -e "virtual_alias_maps = $ALIAS_MAPS"
     postconf -e "virtual_mailbox_base = /var/mail/vhosts"
     postconf -e "virtual_uid_maps = static:5000"
     postconf -e "virtual_gid_maps = static:5000"
@@ -619,7 +733,7 @@ EOF
 
     cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
 driver = mysql
-connect = host=127.0.0.1 dbname=$PANEL_DB user=$PANEL_DB_USER password=$PANEL_DB_PASS
+connect = host=127.0.0.1 dbname=$PANEL_DB user=$MAIL_DB_USER password=$MAIL_DB_PASS
 default_pass_scheme = SHA512-CRYPT
 password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1
 user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1
@@ -730,8 +844,8 @@ cat > /etc/phpmyadmin/conf.d/90-freenetly.php <<EOF
 // Admin single sign-on with the panel database login.
 \$cfg['Servers'][2]['auth_type'] = 'signon';
 \$cfg['Servers'][2]['SignonSession'] = 'SignonSession';
-\$cfg['Servers'][2]['SignonURL'] = 'https://$SERVER_IP:$PANEL_PORT/phpmyadmin-signon';
-\$cfg['Servers'][2]['LogoutURL'] = 'https://$SERVER_IP:$PANEL_PORT/logout';
+\$cfg['Servers'][2]['SignonURL'] = '$PANEL_URL_BASE/phpmyadmin-signon';
+\$cfg['Servers'][2]['LogoutURL'] = '$PANEL_URL_BASE/logout';
 \$cfg['Servers'][2]['host'] = 'localhost';
 \$cfg['Servers'][2]['port'] = '3306';
 \$cfg['Servers'][2]['verbose'] = 'Panel databases';
@@ -983,9 +1097,10 @@ cat > /etc/cron.d/freenetly-schedule <<EOF
 EOF
 chmod 0644 /etc/cron.d/freenetly-schedule
 
-# Keep the panel and Apache logs small.
+# Keep the panel logs small. Apache rotates its own logs in its package
+# rule, so these files are not in this list a second time.
 cat > /etc/logrotate.d/freenetly-panel <<EOF
-$PANEL_DIR/storage/logs/*.log /var/log/apache2/freenetly-panel-error.log /var/log/freenetly-auth.log /var/log/freenetly-backup.log {
+$PANEL_DIR/storage/logs/*.log /var/log/freenetly-auth.log /var/log/freenetly-backup.log {
     daily
     rotate 14
     compress
@@ -1041,8 +1156,18 @@ fi
 # Per-site PHP settings. Only the helper writes these files.
 install -d -o root -g root -m 0755 /etc/freenetly/php-settings
 
+# Per-site PHP selector and custom extension settings. The helper writes
+# one private PHP-FPM service for a site that selects its own extensions.
+install -d -o root -g root -m 0755 /etc/freenetly/php
+install -d -o root -g root -m 0755 /var/log/freenetly
+
 # Per-site Apache rules: redirects, blocked addresses and error pages.
 install -d -o root -g root -m 0755 /etc/freenetly/site-extra
+
+# Per-site web attack filter, mail protection and autoresponder files.
+install -d -o root -g root -m 0755 /etc/freenetly/site-waf
+install -d -o root -g root -m 0755 /etc/freenetly/mail-protection
+install -d -o root -g root -m 0755 /etc/freenetly/autoresponders
 
 # A Let's Encrypt challenge is answered from this folder on port 80. The
 # helper adds the vhost when an admin asks for a panel certificate.
@@ -1076,12 +1201,9 @@ ignoreregex =
 EOF
     chmod 0644 /etc/fail2ban/filter.d/freenetly-panel.conf
 
-    cat > /etc/fail2ban/jail.local <<'EOF'
-[DEFAULT]
-bantime = 1h
-findtime = 10m
-maxretry = 5
-
+    # Add one jail file. An existing jail.local stays as the owner wrote it.
+    install -d -m 0755 /etc/fail2ban/jail.d
+    cat > /etc/fail2ban/jail.d/freenetly.local <<'EOF'
 [sshd]
 enabled = true
 
@@ -1093,7 +1215,7 @@ maxretry = 5
 findtime = 10m
 bantime = 1h
 EOF
-    chmod 0644 /etc/fail2ban/jail.local
+    chmod 0644 /etc/fail2ban/jail.d/freenetly.local
     systemctl enable fail2ban >/dev/null 2>&1 || true
     systemctl restart fail2ban >/dev/null 2>&1 || info "fail2ban did not start. Check: systemctl status fail2ban"
 fi
@@ -1119,6 +1241,7 @@ User panel:       https://$SERVER_IP:$PANEL_PORT
 Admin panel:      https://$SERVER_IP:$PANEL_ADMIN_PORT
 phpMyAdmin:       https://$SERVER_IP:$PANEL_PORT/phpmyadmin
 Admin email:      $ADMIN_EMAIL
+Admin name:       $ADMIN_NAME
 Admin password:   $ADMIN_PASSWORD
 
 Panel database:   $PANEL_DB

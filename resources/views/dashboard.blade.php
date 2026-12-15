@@ -24,6 +24,11 @@
             <div class="sub"><a href="{{ route('databases.index') }}">Manage databases</a></div>
         </div>
         <div class="card">
+            <div class="label">Mailboxes</div>
+            <div class="value">{{ $mailboxCount }}</div>
+            <div class="sub"><a href="{{ route('mail.index') }}">Manage e-mail</a></div>
+        </div>
+        <div class="card">
             <div class="label">Hostname</div>
             <div class="value">{{ $system['hostname'] }}</div>
             <div class="sub">{{ $system['os'] }}</div>

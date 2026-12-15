@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Backup;
 use App\Models\DnsZone;
 use App\Models\HostingPackage;
+use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\User;
 use App\Models\Website;
@@ -64,6 +65,7 @@ class ImprovementTwoTest extends TestCase
         DnsZone::create(['domain' => 'example.com', 'ip' => '10.0.0.1']);
 
         $mail = Mockery::mock(MailDelivery::class);
+        $mail->shouldReceive('hasDomain')->once()->with('example.com')->andReturnTrue();
         $mail->shouldReceive('makeDkim')->once()->with('example.com')
             ->andReturn(['name' => 'mail._domainkey.example.com', 'txt' => 'v=DKIM1; k=rsa; p=ABC']);
         $this->app->instance(MailDelivery::class, $mail);
@@ -83,11 +85,60 @@ class ImprovementTwoTest extends TestCase
         ]);
     }
 
+    public function test_the_mail_dns_records_include_the_mail_host_and_spf(): void
+    {
+        $user = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($user);
+        Mailbox::create([
+            'website_id' => $site->id,
+            'user_id' => $user->id,
+            'email' => 'info@example.com',
+            'password' => 'secret',
+            'quota_mb' => 512,
+        ]);
+        $zone = DnsZone::create(['domain' => 'example.com', 'ip' => '10.0.0.1']);
+        $zone->records()->create([
+            'name' => '@',
+            'type' => 'TXT',
+            'content' => 'google-site-verification=123',
+            'ttl' => 3600,
+        ]);
+
+        $dns = Mockery::mock(DnsZones::class);
+        $dns->shouldReceive('sync')->once();
+        $this->app->instance(DnsZones::class, $dns);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.mail-delivery.dns'), ['domain' => 'example.com'])
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseHas('dns_records', ['name' => 'mail', 'type' => 'A', 'content' => '10.0.0.1']);
+        $this->assertDatabaseHas('dns_records', ['name' => '@', 'type' => 'MX', 'content' => 'mail.example.com']);
+        $this->assertDatabaseHas('dns_records', ['name' => '@', 'type' => 'TXT', 'content' => 'v=spf1 a mx ~all']);
+        $this->assertDatabaseHas('dns_records', ['name' => '_dmarc', 'type' => 'TXT', 'content' => 'v=DMARC1; p=none']);
+    }
+
     public function test_a_domain_without_a_mailbox_is_refused(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->post(route('admin.mail-delivery.dkim'), ['domain' => 'other.com'])
             ->assertNotFound();
+    }
+
+    public function test_mail_delivery_accepts_a_domain_with_only_an_alias(): void
+    {
+        $user = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($user);
+
+        MailAlias::create([
+            'website_id' => $site->id,
+            'user_id' => $user->id,
+            'alias' => '@example.com',
+            'destination' => 'owner@example.net',
+        ]);
+
+        $this->assertTrue(app(MailDelivery::class)->hasDomain('example.com'));
+        $this->assertFalse(app(MailDelivery::class)->hasDomain('other.com'));
     }
 
     public function test_one_database_can_be_restored(): void

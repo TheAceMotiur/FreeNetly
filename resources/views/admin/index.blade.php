@@ -5,6 +5,29 @@
 @section('content')
     @include('partials.alerts', ['alerts' => $alerts])
 
+    <div class="cards">
+        <div class="card">
+            <div class="label">Accounts</div>
+            <div class="value">{{ $accountCount }}</div>
+            <div class="sub"><a href="{{ route('accounts.index') }}">Manage accounts</a></div>
+        </div>
+        <div class="card">
+            <div class="label">Resellers</div>
+            <div class="value">{{ $resellerCount }}</div>
+            <div class="sub">{{ $resellerAccounts }} managed account(s)</div>
+        </div>
+        <div class="card">
+            <div class="label">DNS zones</div>
+            <div class="value">{{ $dnsCount }}</div>
+            <div class="sub"><a href="{{ route('admin.dns.index') }}">Manage DNS</a></div>
+        </div>
+        <div class="card">
+            <div class="label">Mailboxes</div>
+            <div class="value">{{ $mailboxCount }}</div>
+            <div class="sub"><a href="{{ route('admin.mail.index') }}">Manage e-mail</a></div>
+        </div>
+    </div>
+
     <div class="panel">
         <h2>Server information</h2>
         <table>
@@ -35,6 +58,15 @@
             </tr>
             </tbody>
         </table>
+    </div>
+
+    <div class="panel">
+        <h2>Reselling</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 12px">
+            {{ $resellerCount }} {{ $resellerCount === 1 ? 'reseller manages' : 'resellers manage' }}
+            {{ $resellerAccounts }} {{ $resellerAccounts === 1 ? 'account' : 'accounts' }}.
+            <a href="{{ \App\Services\PanelPorts::adminBase(request()) }}/admin/resellers">Open the resellers page</a>
+        </p>
     </div>
 
     @include('partials.tool-grid', ['sections' => $sections])

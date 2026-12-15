@@ -4,22 +4,32 @@ namespace App\Http\Controllers;
 
 use App\Models\DnsRecord;
 use App\Models\DnsZone;
+use App\Models\ParkedDomain;
+use App\Models\User;
+use App\Models\Website;
 use App\Services\Audit;
 use App\Services\DnsZones;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use RuntimeException;
 
 class DnsZoneController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $search = trim((string) $request->query('q', ''));
+
+        $zones = DnsZone::with('records')
+            ->when($search !== '', fn ($query) => $query->where('domain', 'like', '%'.$search.'%'))
+            ->orderBy('domain')
+            ->get();
+
         return view('admin.dns.index', [
-            'zones' => DnsZone::with('records')->orderBy('domain')->get(),
+            'zones' => $zones,
             'types' => DnsZones::TYPES,
-            'serverIp' => $this->serverIp(request()),
+            'serverIp' => $this->serverIp($request),
+            'search' => $search,
         ]);
     }
 
@@ -39,7 +49,6 @@ class DnsZoneController extends Controller
             $zone = $dns->create($domain, $this->serverIp($request));
         } catch (RuntimeException $exception) {
             report($exception);
-            DnsZone::where('domain', $domain)->delete();
 
             return back()->withInput()->with('error', 'The zone could not be saved: '.$exception->getMessage());
         }
@@ -52,6 +61,13 @@ class DnsZoneController extends Controller
 
     public function destroy(DnsZone $zone, DnsZones $dns): RedirectResponse
     {
+        // A live site or parked name reads its name from this zone. Remove that first.
+        if (Website::where('domain', $zone->domain)->exists()
+            || User::where('domain', $zone->domain)->exists()
+            || ParkedDomain::where('domain', $zone->domain)->exists()) {
+            return back()->with('error', 'The zone '.$zone->domain.' belongs to a live website, parked domain or account. Remove that first.');
+        }
+
         try {
             $dns->destroy($zone);
         } catch (RuntimeException $exception) {
@@ -77,7 +93,7 @@ class DnsZoneController extends Controller
 
         $name = strtolower(trim($data['name']));
         $type = $data['type'];
-        $content = $this->checkedContent($type, trim($data['content']));
+        $content = DnsZones::content($type, trim($data['content']));
 
         if ($zone->records()->where('name', $name)->where('type', $type)->where('content', $content)->exists()) {
             return back()->with('error', 'That record already exists.');
@@ -88,7 +104,7 @@ class DnsZoneController extends Controller
             'type' => $type,
             'content' => $content,
             'ttl' => $data['ttl'] ?? 3600,
-            'priority' => $type === 'MX' ? ($data['priority'] ?? 10) : null,
+            'priority' => in_array($type, ['MX', 'SRV'], true) ? ($data['priority'] ?? 10) : null,
         ]);
 
         try {
@@ -120,7 +136,7 @@ class DnsZoneController extends Controller
 
         $name = strtolower(trim($data['name']));
         $type = $data['type'];
-        $content = $this->checkedContent($type, trim($data['content']));
+        $content = DnsZones::content($type, trim($data['content']));
 
         $duplicate = $zone->records()
             ->where('id', '!=', $record->id)
@@ -140,7 +156,7 @@ class DnsZoneController extends Controller
             'type' => $type,
             'content' => $content,
             'ttl' => $data['ttl'] ?? 3600,
-            'priority' => $type === 'MX' ? ($data['priority'] ?? 10) : null,
+            'priority' => in_array($type, ['MX', 'SRV'], true) ? ($data['priority'] ?? 10) : null,
         ]);
 
         try {
@@ -180,33 +196,77 @@ class DnsZoneController extends Controller
     }
 
     /**
-     * @throws ValidationException
+     * Download the zone as a text file.
      */
-    private function checkedContent(string $type, string $content): string
+    public function export(DnsZone $zone, DnsZones $dns)
     {
-        $valid = match ($type) {
-            'A' => filter_var($content, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false,
-            'AAAA' => filter_var($content, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false,
-            'CNAME', 'MX', 'NS' => preg_match(DnsZone::DOMAIN_REGEX, strtolower($content)) === 1,
-            'TXT' => preg_match('/[^\x20-\x7E]/', $content) === 0,
-            default => false,
-        };
+        return response($dns->render($zone), 200, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="'.$zone->domain.'.zone.txt"',
+        ]);
+    }
 
-        $expected = match ($type) {
-            'A' => 'an IPv4 address, for example 203.0.113.10',
-            'AAAA' => 'an IPv6 address',
-            'CNAME', 'MX', 'NS' => 'a host name, for example mail.example.com',
-            'TXT' => 'printable text of up to 255 characters',
-            default => 'a value',
-        };
+    /**
+     * Add records from pasted zone text or an uploaded zone file.
+     */
+    public function import(Request $request, DnsZone $zone, DnsZones $dns): RedirectResponse
+    {
+        $data = $request->validate([
+            'text' => ['nullable', 'string', 'max:200000'],
+            'file' => ['nullable', 'file', 'max:1024'],
+        ]);
 
-        if (! $valid || ($type === 'TXT' && $content === '')) {
-            throw ValidationException::withMessages([
-                'content' => 'The content of a '.$type.' record must be '.$expected.'.',
-            ]);
+        $text = (string) ($data['text'] ?? '');
+
+        if ($request->hasFile('file')) {
+            $text = (string) file_get_contents($request->file('file')->getRealPath());
         }
 
-        return $content;
+        if (trim($text) === '') {
+            return back()->with('error', 'Paste zone text or choose a file to import.');
+        }
+
+        $dns->zoneForImport = $zone->domain;
+        $parsed = $dns->parseImport($text);
+        $added = 0;
+        $created = [];
+
+        foreach ($parsed['records'] as $record) {
+            $exists = $zone->records()
+                ->where('name', $record['name'])
+                ->where('type', $record['type'])
+                ->where('content', $record['content'])
+                ->exists();
+
+            if ($exists) {
+                continue;
+            }
+
+            $row = $zone->records()->create($record);
+            $created[] = $row->id;
+            $added++;
+        }
+
+        if ($added > 0) {
+            try {
+                $dns->sync($zone);
+            } catch (RuntimeException $exception) {
+                report($exception);
+                DnsRecord::whereIn('id', $created)->delete();
+
+                return back()->with('error', 'The records were not saved. BIND refused the zone: '.$exception->getMessage());
+            }
+        }
+
+        Audit::log('dns.zone.import', 'Imported '.$added.' record(s) into the zone '.$zone->domain);
+
+        $note = $added.' record(s) are added.';
+
+        if ($parsed['errors'] !== []) {
+            $note .= ' Lines with a problem: '.implode(', ', array_slice($parsed['errors'], 0, 8)).'.';
+        }
+
+        return redirect()->route('admin.dns.index')->with('status', $note);
     }
 
     private function serverIp(Request $request): string

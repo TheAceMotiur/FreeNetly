@@ -26,7 +26,7 @@
             <div class="field">
                 <label>
                     Token name
-                    <input type="text" name="name" value="{{ old('name') }}" placeholder="billing script" required>
+                    <input type="text" name="name" value="{{ old('name') }}" placeholder="backup script" required>
                 </label>
                 <button type="submit" class="btn">Create token</button>
             </div>

@@ -14,6 +14,9 @@ use Illuminate\Database\Eloquent\Model;
     'addon_domains',
     'parked_domains',
     'is_default',
+    'reseller_allowed',
+    'mailboxes',
+    'mail_aliases',
 ])]
 class HostingPackage extends Model
 {
@@ -23,12 +26,15 @@ class HostingPackage extends Model
     {
         return [
             'is_default' => 'boolean',
+            'reseller_allowed' => 'boolean',
             'disk_mb' => 'integer',
             'bandwidth_mb' => 'integer',
             'ftp_accounts' => 'integer',
             'mysql_databases' => 'integer',
             'addon_domains' => 'integer',
             'parked_domains' => 'integer',
+            'mailboxes' => 'integer',
+            'mail_aliases' => 'integer',
         ];
     }
 

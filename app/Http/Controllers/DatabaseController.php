@@ -55,11 +55,11 @@ class DatabaseController extends Controller
         } catch (QueryException $exception) {
             report($exception);
 
-            return back()->withInput()->with('error', 'MariaDB could not create the database: '.$exception->getMessage());
+            return back()->withInput()->with('error', 'MariaDB could not create the database. Check that MariaDB runs, then try again.');
         } catch (Throwable $exception) {
             report($exception);
 
-            return back()->withInput()->with('error', 'The database could not be created: '.$exception->getMessage());
+            return back()->withInput()->with('error', 'The database could not be created. Check that MariaDB runs, then try again.');
         }
 
         $database = ManagedDatabase::create([
@@ -86,7 +86,7 @@ class DatabaseController extends Controller
         } catch (Throwable $exception) {
             report($exception);
 
-            return back()->with('error', 'MariaDB could not change the password: '.$exception->getMessage());
+            return back()->with('error', 'MariaDB could not change the password. Check that MariaDB runs, then try again.');
         }
 
         return redirect()->route('databases.index')->with('credentials', [
@@ -107,7 +107,7 @@ class DatabaseController extends Controller
         } catch (Throwable $exception) {
             report($exception);
 
-            return back()->with('error', 'MariaDB could not drop the database: '.$exception->getMessage());
+            return back()->with('error', 'MariaDB could not drop the database. Check that MariaDB runs, then try again.');
         }
 
         $database->delete();

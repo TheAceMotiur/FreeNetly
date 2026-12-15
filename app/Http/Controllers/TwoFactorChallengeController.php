@@ -37,18 +37,46 @@ class TwoFactorChallengeController extends Controller
 
         $user = User::find($id);
 
+        // The account can be suspended between the password and the code.
+        if ($user !== null && $user->isSuspended()) {
+            $request->session()->forget(['two_factor_id', 'two_factor_remember', 'two_factor_attempts']);
+            $log->failed($request->ip());
+
+            return redirect()->route('login')
+                ->withErrors(['email' => 'This account is suspended.']);
+        }
+
         if (! $user || ! $user->hasTwoFactor() || ! Totp::verify((string) $user->two_factor_secret, (string) $request->input('code'))) {
             $log->failed($request->ip());
 
-            return back()->withErrors(['code' => 'The code is not correct. Use the current code from your app.']);
+            // A wrong code five times ends this login, so a guessed code
+            // cannot be tried again and again.
+            $attempts = (int) $request->session()->get('two_factor_attempts', 0) + 1;
+
+            if ($attempts >= 5) {
+                $request->session()->forget(['two_factor_id', 'two_factor_remember', 'two_factor_attempts']);
+
+                return redirect()->route('login')
+                    ->withErrors(['email' => 'Too many wrong codes. Sign in again.']);
+            }
+
+            $request->session()->put('two_factor_attempts', $attempts);
+
+            return back()->withErrors(['code' => 'The code is not correct. Use the current code from your app. You have '
+                .(5 - $attempts).' tries left.']);
         }
 
         $remember = (bool) $request->session()->pull('two_factor_remember', false);
 
         Auth::login($user, $remember);
-        $request->session()->forget('two_factor_id');
+        $request->session()->forget(['two_factor_id', 'two_factor_attempts']);
         $request->session()->regenerate();
         $request->session()->put('panel_last_seen', now()->timestamp);
+
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_ip' => $request->ip(),
+        ])->save();
 
         Audit::log('auth.login', 'Signed in with a two factor code');
 
