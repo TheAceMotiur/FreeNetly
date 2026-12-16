@@ -283,6 +283,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/admin/terminal', [TerminalController::class, 'index'])->name('admin.terminal.index');
         Route::post('/admin/terminal', [TerminalController::class, 'run'])->name('admin.terminal.run');
+        Route::get('/admin/terminal/complete', [TerminalController::class, 'complete'])->name('admin.terminal.complete');
+        Route::get('/admin/terminal/download', [TerminalController::class, 'download'])->name('admin.terminal.download');
 
         Route::get('/admin/services', [ServiceController::class, 'index'])->name('admin.services.index');
         Route::post('/admin/services/restart', [ServiceController::class, 'restart'])->name('admin.services.restart');

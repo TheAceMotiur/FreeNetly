@@ -36,6 +36,8 @@ class TerminalTest extends TestCase
 
         $this->actingAs($user)->get(route('admin.terminal.index'))->assertForbidden();
         $this->actingAs($user)->post(route('admin.terminal.run'), ['command' => 'id'])->assertForbidden();
+        $this->actingAs($user)->getJson(route('admin.terminal.complete', ['token' => '/']))->assertForbidden();
+        $this->actingAs($user)->get(route('admin.terminal.download'))->assertForbidden();
     }
 
     public function test_admin_runs_a_command_and_sees_the_output(): void
@@ -205,5 +207,136 @@ class TerminalTest extends TestCase
             ->assertOk()
             ->assertSee('FreeNetly WHM terminal. Type a command and press Enter.')
             ->assertDontSee('echo ok');
+    }
+
+    public function test_the_terminal_keeps_more_than_five_commands(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runInput')->times(12)->andReturn("ok\n[exit code 0]");
+        });
+
+        for ($i = 1; $i <= 12; $i++) {
+            $this->actingAs($admin)
+                ->post(route('admin.terminal.run'), ['command' => 'echo '.$i, 'folder' => '/root'])
+                ->assertRedirect(route('admin.terminal.index'));
+        }
+
+        $response = $this->actingAs($admin)->get(route('admin.terminal.index'))->assertOk();
+        $history = $response->viewData('history');
+
+        $this->assertCount(12, $history);
+        $this->assertSame('echo 12', $history[0]['command']);
+        $response->assertSee('echo 1')->assertSee('echo 12');
+    }
+
+    public function test_old_output_is_dropped_when_the_history_is_too_large(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runInput')->andReturn(str_repeat('x', 50000));
+        });
+
+        for ($i = 1; $i <= 12; $i++) {
+            $this->actingAs($admin)
+                ->post(route('admin.terminal.run'), ['command' => 'echo '.$i, 'folder' => '/root']);
+        }
+
+        $response = $this->actingAs($admin)->get(route('admin.terminal.index'))->assertOk();
+        $history = $response->viewData('history');
+        $bytes = array_sum(array_map(fn (array $entry): int => strlen((string) $entry['output']), $history));
+
+        $this->assertLessThanOrEqual(400000, $bytes);
+        $this->assertGreaterThan(1, count($history));
+        $this->assertLessThan(12, count($history));
+        $this->assertSame('echo 12', $history[0]['command']);
+    }
+
+    public function test_tab_completion_lists_matching_folders(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('run')
+                ->once()
+                ->with('terminal:complete', '/var', 'ww')
+                ->andReturn("www\nwww2");
+        });
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.terminal.complete', ['token' => '/var/ww', 'folder' => '/root']))
+            ->assertOk()
+            ->assertExactJson(['matches' => ['/var/www', '/var/www2']]);
+    }
+
+    public function test_tab_completion_works_in_the_current_folder(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('run')
+                ->once()
+                ->with('terminal:complete', '/root', 'ww')
+                ->andReturn('www');
+        });
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.terminal.complete', ['token' => 'ww', 'folder' => '/root']))
+            ->assertOk()
+            ->assertExactJson(['matches' => ['www']]);
+    }
+
+    public function test_tab_completion_rejects_bad_names(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldNotReceive('run');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.terminal.complete', ['token' => '/var/ww;rm', 'folder' => '/root']))
+            ->assertOk()
+            ->assertExactJson(['matches' => []]);
+    }
+
+    public function test_admin_downloads_the_terminal_output(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runInput')
+                ->once()
+                ->with('echo hi', 'terminal:run', '/tmp')
+                ->andReturn("hi\n[exit code 0]");
+        });
+
+        $this->actingAs($admin)
+            ->post(route('admin.terminal.run'), ['command' => 'echo hi', 'folder' => '/tmp']);
+
+        $response = $this->actingAs($admin)->get(route('admin.terminal.download'))->assertOk();
+        $this->assertStringStartsWith('text/plain', (string) $response->headers->get('Content-Type'));
+        $this->assertStringContainsString('attachment; filename="terminal-', (string) $response->headers->get('Content-Disposition'));
+        $response->assertSee(':/tmp# echo hi');
+        $response->assertSee('hi');
+        $response->assertSee('[exit code 0]');
+    }
+
+    public function test_tab_completion_returns_no_matches_when_the_helper_fails(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('run')
+                ->once()
+                ->andThrow(new \RuntimeException('The folder /nope does not exist.'));
+        });
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.terminal.complete', ['token' => '/nope/ab', 'folder' => '/root']))
+            ->assertOk()
+            ->assertExactJson(['matches' => []]);
     }
 }

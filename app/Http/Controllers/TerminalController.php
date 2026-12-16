@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Services\Audit;
 use App\Services\PanelHelper;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use RuntimeException;
@@ -17,9 +19,13 @@ use RuntimeException;
  */
 class TerminalController extends Controller
 {
-    private const HISTORY = 5;
+    private const HISTORY = 50;
+
+    private const MAX_OUTPUT_BYTES = 400000;
 
     private const FOLDER_PATTERN = '#^/[A-Za-z0-9._~!$&()*+,;=:@%/-]*$#';
+
+    private const NAME_PATTERN = '#^[A-Za-z0-9._@+-]*$#';
 
     public function index(Request $request): View
     {
@@ -27,6 +33,87 @@ class TerminalController extends Controller
             'history' => (array) $request->session()->get('terminal.history', []),
             'folder' => (string) $request->session()->get('terminal.folder', '/root'),
             'host' => gethostname() ?: 'server',
+        ]);
+    }
+
+    /**
+     * List the folders that match the typed cd path, for Tab completion.
+     */
+    public function complete(Request $request, PanelHelper $helper): JsonResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $data = $request->validate([
+            'token' => ['nullable', 'string', 'max:255'],
+            'folder' => ['nullable', 'string', 'max:255', 'regex:'.self::FOLDER_PATTERN],
+        ]);
+
+        $folder = trim((string) ($data['folder'] ?? '')) ?: '/root';
+        $token = (string) ($data['token'] ?? '');
+        $slash = strrpos($token, '/');
+
+        if ($slash === false) {
+            $dirPart = '';
+            $prefix = $token;
+            $dir = $folder;
+        } else {
+            $dirPart = substr($token, 0, $slash + 1);
+            $prefix = substr($token, $slash + 1);
+            $dir = $this->resolveFolder($folder, $dirPart);
+        }
+
+        if ($dir === null || ! preg_match(self::NAME_PATTERN, $prefix)) {
+            return response()->json(['matches' => []]);
+        }
+
+        try {
+            $output = $helper->run('terminal:complete', $dir, $prefix);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return response()->json(['matches' => []]);
+        }
+
+        $matches = [];
+
+        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+            $name = trim($line);
+
+            if ($name === '' || str_contains($name, '/')) {
+                continue;
+            }
+
+            $matches[] = $dirPart.$name;
+        }
+
+        return response()->json(['matches' => array_values(array_unique($matches))]);
+    }
+
+    /**
+     * The text of the terminal screen, as a download.
+     */
+    public function download(Request $request): Response
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $history = array_reverse((array) $request->session()->get('terminal.history', []));
+        $host = gethostname() ?: 'server';
+        $lines = [];
+
+        foreach ($history as $entry) {
+            $lines[] = 'root@'.$host.':'.$entry['folder'].'# '.$entry['command'];
+
+            if (($entry['output'] ?? '') !== '') {
+                $lines[] = (string) $entry['output'];
+            }
+        }
+
+        $text = $lines === [] ? '' : implode("\n", $lines)."\n";
+        $name = 'terminal-'.now()->format('Y-m-d-His').'.txt';
+
+        return response($text, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$name.'"',
         ]);
     }
 
@@ -140,6 +227,20 @@ class TerminalController extends Controller
             'time' => now()->format('Y-m-d H:i:s'),
         ]);
 
-        $request->session()->put('terminal.history', array_slice($history, 0, self::HISTORY));
+        $history = array_slice($history, 0, self::HISTORY);
+
+        // Keep the session row small: drop the oldest output first.
+        $bytes = 0;
+
+        foreach ($history as $entry) {
+            $bytes += strlen((string) ($entry['output'] ?? ''));
+        }
+
+        while (count($history) > 1 && $bytes > self::MAX_OUTPUT_BYTES) {
+            $removed = array_pop($history);
+            $bytes -= strlen((string) ($removed['output'] ?? ''));
+        }
+
+        $request->session()->put('terminal.history', $history);
     }
 }

@@ -144,9 +144,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Services**: restart Apache and MariaDB, and set the server timezone.
 - **Terminal** (admin panel): a command line with a root prompt. Type a
   command and press Enter. `cd /path` changes the folder, `clear` empties the
-  screen, and Arrow Up shows the last command. A command stops after 60
-  seconds. Only a server admin can open the page. Each command is written to
-  the activity log.
+  screen, Arrow Up shows the last command and Tab completes a folder name.
+  The page keeps the last 50 commands. "Copy output" copies the screen and
+  "Download" saves it as a text file. A command stops after 60 seconds. Only
+  a server admin can open the page. Each command is written to the activity
+  log.
 - **Accounts** (admin panel): create a domain, pick a package, and give the
   owner a login for the user panel.
 - **Hosting packages** (admin panel): add, change or delete packages and pick

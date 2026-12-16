@@ -4617,6 +4617,35 @@ EOF
         echo "[exit code $code]"
         ;;
 
+    terminal:complete)
+        # Folder names for the Tab key of the WHM terminal. The panel sends
+        # the folder and the typed name part. No shell line is built here.
+        dir="${1:-/root}"
+        prefix="${2:-}"
+
+        if [ ! -d "$dir" ]; then
+            fail "The folder $dir does not exist."
+        fi
+
+        if [[ ! "$prefix" =~ ^[A-Za-z0-9._@+-]*$ ]]; then
+            fail "The folder name is not valid."
+        fi
+
+        cd -- "$dir" || fail "The folder $dir cannot be opened."
+
+        for entry in "$prefix"*/; do
+            [ -d "$entry" ] || continue
+            name="${entry%/}"
+
+            # A cd path cannot hold a space or a quote, so skip such names.
+            case "$name" in
+                *[!A-Za-z0-9._@+-]*) continue ;;
+            esac
+
+            printf '%s\n' "$name"
+        done
+        ;;
+
     *)
         fail "Unknown action."
         ;;
