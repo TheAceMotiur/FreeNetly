@@ -368,11 +368,33 @@ printf '%s\n' \
     'roundcube-core roundcube/database-type select sqlite3' \
     | debconf-set-selections
 if ! dpkg -s roundcube >/dev/null 2>&1; then
-    if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
-        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
-            info "Roundcube is not installed. Use the Webmail button on the Mail delivery page."
-        fi
+    ROUNDCUBE_LOG="$(mktemp /tmp/freenetly-roundcube-XXXXXX)"
+
+    if ! apt-cache show roundcube >/dev/null 2>&1 && ! apt-cache show roundcube-core >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -q >>"$ROUNDCUBE_LOG" 2>&1 || true
     fi
+
+    if ! apt-cache show roundcube >/dev/null 2>&1 && ! apt-cache show roundcube-core >/dev/null 2>&1 \
+        && command -v add-apt-repository >/dev/null 2>&1; then
+        add-apt-repository -y universe >>"$ROUNDCUBE_LOG" 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get update -q >>"$ROUNDCUBE_LOG" 2>&1 || true
+    fi
+
+    ROUNDCUBE_OK=0
+    for ROUNDCUBE_PKGS in "roundcube roundcube-sqlite3" "roundcube" "roundcube-core roundcube-sqlite3"; do
+        # shellcheck disable=SC2086
+        if DEBIAN_FRONTEND=noninteractive apt-get install -y -q $ROUNDCUBE_PKGS >>"$ROUNDCUBE_LOG" 2>&1; then
+            ROUNDCUBE_OK=1
+            break
+        fi
+    done
+
+    if [ "$ROUNDCUBE_OK" != "1" ]; then
+        ROUNDCUBE_REASON="$(grep -E '^(E:|Err:|.*Unable to locate|.*[Dd]ependency|dpkg: error)' "$ROUNDCUBE_LOG" | tail -n 2 | tr '\n' ' ' || true)"
+        info "Roundcube is not installed. Use the Webmail button on the Mail delivery page.${ROUNDCUBE_REASON:+ apt said: $ROUNDCUBE_REASON}"
+    fi
+
+    rm -f "$ROUNDCUBE_LOG"
 fi
 
 PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"

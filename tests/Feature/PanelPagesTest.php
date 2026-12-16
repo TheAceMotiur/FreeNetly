@@ -123,6 +123,8 @@ class PanelPagesTest extends TestCase
         $installer = (string) file_get_contents(base_path('install.sh'));
 
         $this->assertStringContainsString('roundcube-sqlite3', $helper);
+        $this->assertStringContainsString('roundcube-core roundcube-sqlite3', $helper);
+        $this->assertStringContainsString('apt said', $helper);
         $this->assertStringContainsString("default_host'] = 'ssl://localhost:993'", $helper);
         $this->assertStringContainsString("smtp_server'] = 'tls://localhost:587'", $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);

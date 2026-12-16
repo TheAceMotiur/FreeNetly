@@ -4408,16 +4408,48 @@ EOF
                 fail "apt-get is not available on this server."
             fi
 
+            apt_log=$(mktemp /tmp/freenetly-webmail-apt-XXXXXX)
+
             printf '%s\n' \
                 'roundcube-core roundcube/dbconfig-install boolean true' \
                 'roundcube-core roundcube/database-type select sqlite3' \
                 | debconf-set-selections
 
-            if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube roundcube-sqlite3 >/dev/null 2>&1; then
-                if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube >/dev/null 2>&1; then
-                    fail "The roundcube package could not be installed."
-                fi
+            # A new server can have empty or old package lists. Refresh them
+            # when apt does not know the package yet.
+            if ! apt-cache show roundcube >/dev/null 2>&1 && ! apt-cache show roundcube-core >/dev/null 2>&1; then
+                DEBIAN_FRONTEND=noninteractive apt-get update -q >>"$apt_log" 2>&1 || true
             fi
+
+            # Ubuntu keeps Roundcube in the universe part. Turn it on when
+            # the tool for it is present and the package is still unknown.
+            if ! apt-cache show roundcube >/dev/null 2>&1 && ! apt-cache show roundcube-core >/dev/null 2>&1 \
+                && command -v add-apt-repository >/dev/null 2>&1; then
+                add-apt-repository -y universe >>"$apt_log" 2>&1 || true
+                DEBIAN_FRONTEND=noninteractive apt-get update -q >>"$apt_log" 2>&1 || true
+            fi
+
+            installed=0
+            for packages in "roundcube roundcube-sqlite3" "roundcube" "roundcube-core roundcube-sqlite3"; do
+                # shellcheck disable=SC2086
+                if DEBIAN_FRONTEND=noninteractive apt-get install -y -q $packages >>"$apt_log" 2>&1; then
+                    installed=1
+                    break
+                fi
+            done
+
+            if [ "$installed" != "1" ]; then
+                reason=$(grep -E '^(E:|Err:|.*Unable to locate|.*[Dd]ependency|dpkg: error)' "$apt_log" | tail -n 3 | tr '\n' ' ' || true)
+
+                if [ -z "$reason" ]; then
+                    reason=$(tail -n 3 "$apt_log" | tr '\n' ' ' || true)
+                fi
+
+                rm -f "$apt_log"
+                fail "The roundcube package could not be installed.${reason:+ apt said: $reason}"
+            fi
+
+            rm -f "$apt_log"
         fi
 
         webroot=""

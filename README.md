@@ -168,7 +168,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Webmail (Roundcube)**: the installer installs Roundcube with SQLite and
   connects it to the local Dovecot IMAP and Postfix SMTP services. It serves
   Roundcube at `/webmail` and saves the address for the panel. The Mail delivery
-  page can install Roundcube again or set another web address by hand. The
+  page can install Roundcube again or set another web address by hand. When the
+  apt package cannot be installed, the page shows the reason that apt gives. The
   E-mail page, dashboard and WHM home show the Roundcube link.
 - **Webmail sign-on**: each mailbox on the E-mail page has a Webmail button.
   The button sends the browser to Roundcube with a signed token, so the mailbox
