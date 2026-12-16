@@ -276,14 +276,14 @@ class BackupService
      */
     public function prune(): int
     {
+        $removed = $this->pruneOrphanedSiteBackups();
         $days = (int) BackupSchedule::current()->keep_days;
 
         if ($days <= 0) {
-            return 0;
+            return $removed;
         }
 
         $limit = now()->subDays($days);
-        $removed = 0;
 
         foreach (Backup::where('created_at', '<', $limit)->get() as $backup) {
             $this->delete($backup);
@@ -291,6 +291,28 @@ class BackupService
         }
 
         return $removed;
+    }
+
+    /**
+     * Remove site backups whose website row is gone.
+     */
+    public function pruneOrphanedSiteBackups(): int
+    {
+        $removed = 0;
+
+        foreach (Backup::where('kind', 'site')->whereNull('website_id')->get() as $backup) {
+            $this->delete($backup);
+            $removed++;
+        }
+
+        return $removed;
+    }
+
+    public function deleteForWebsite(int $websiteId): void
+    {
+        foreach (Backup::where('website_id', $websiteId)->get() as $backup) {
+            $this->delete($backup);
+        }
     }
 
     public function delete(Backup $backup): void

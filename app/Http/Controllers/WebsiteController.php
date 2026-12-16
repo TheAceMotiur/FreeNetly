@@ -126,7 +126,7 @@ class WebsiteController extends Controller
         return redirect()->route('websites.index')->with('status', $message);
     }
 
-    public function destroy(Request $request, Website $website, ApacheSites $sites, DnsZones $dns): RedirectResponse
+    public function destroy(Request $request, Website $website, ApacheSites $sites, DnsZones $dns, BackupService $backups): RedirectResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -162,15 +162,19 @@ class WebsiteController extends Controller
                 .' first. They belong to this site.');
         }
 
+        $deleteFiles = $request->boolean('delete_files');
+        $domain = $website->domain;
+        $websiteId = $website->id;
+
         try {
-            $sites->delete($website->domain);
+            $sites->delete($domain, $deleteFiles);
         } catch (RuntimeException $exception) {
             report($exception);
 
             return back()->with('error', 'Apache could not remove the website: '.$exception->getMessage());
         }
 
-        $domain = $website->domain;
+        $backups->deleteForWebsite($websiteId);
         $website->delete();
 
         $zoneNote = '';
@@ -189,10 +193,12 @@ class WebsiteController extends Controller
             }
         }
 
-        Audit::log('site.delete', 'Removed website '.$domain);
+        Audit::log('site.delete', 'Removed website '.$domain.($deleteFiles ? ' and deleted its files' : ' and archived its files'));
+
+        $fileNote = $deleteFiles ? ' Its files are deleted.' : ' Its files are archived.';
 
         return redirect()->route('websites.index')
-            ->with('status', "The website {$domain} is removed. Its files stay in ".$sites->documentRoot($domain).'.'.$zoneNote);
+            ->with('status', "The website {$domain} is removed.{$fileNote}".$zoneNote);
     }
 
     public function secure(Request $request, Website $website, ApacheSites $sites): RedirectResponse
@@ -256,7 +262,7 @@ class WebsiteController extends Controller
 
     /**
      * Move a site to a new name. The files are copied to the new site, the old
-     * site is removed and the old files stay on disk. A backup comes first.
+     * site is removed and the old files are archived. A backup comes first.
      */
     public function changeDomain(
         Request $request,
@@ -351,7 +357,7 @@ class WebsiteController extends Controller
 
         return redirect()->route('websites.index')
             ->with('status', "The site {$old} now uses {$new}. A backup was saved first: {$backup->filename}."
-                .' The old files stay in '.rtrim((string) config('panel.web_root'), '/')."/{$old}. Turn HTTPS on for the new name when the DNS record is ready.".$note);
+                .' The old files are archived. Turn HTTPS on for the new name when the DNS record is ready.'.$note);
     }
 
     public function changePhp(Request $request, Website $website, ApacheSites $sites): RedirectResponse

@@ -60,6 +60,7 @@ refused "shell in server username" auth:verify "root;id"
 refused "missing domain" site:create
 refused "bad domain" site:create "not a domain" 8.3
 refused "bad PHP version" site:create example.com "8.3; rm -rf /"
+refused "bad site delete mode" site:delete example.com wipe
 refused "bad PHP extension mode" site:php-config example.com 8.3 256 120 64 8 take_all
 refused "bad PHP extension name" site:php-config example.com 8.3 256 120 64 8 custom "mysqli;id"
 refused "dangerous PHP extension" site:php-config example.com 8.3 256 120 64 8 custom "pcntl"

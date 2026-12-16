@@ -436,19 +436,38 @@ class AdminToolsTest extends TestCase
             'quota_mb' => 256,
         ]);
 
+        $dir = sys_get_temp_dir().'/freenetly-site-backup-'.uniqid();
+        mkdir($dir);
+        config(['panel.backup_dir' => $dir]);
+        $filename = 'site-gone.test-20261231-120000.tar.gz';
+        file_put_contents($dir.'/'.$filename, 'archive');
+        Backup::create([
+            'filename' => $filename,
+            'kind' => 'site',
+            'website_id' => $site->id,
+            'size' => 7,
+        ]);
+
         $helper = Mockery::mock(PanelHelper::class);
         $helper->shouldReceive('run')->once()->with('mail:delete', 'info@gone.test')->andReturn('');
-        $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test')->andReturn('');
+        $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test', 'delete')->andReturn('');
         $this->app->instance(PanelHelper::class, $helper);
 
-        $this->actingAs($admin)
-            ->post(route('accounts.terminate', $account))
-            ->assertRedirect(route('accounts.index'))
-            ->assertSessionHas('status');
+        try {
+            $this->actingAs($admin)
+                ->post(route('accounts.terminate', $account), ['delete_files' => '1'])
+                ->assertRedirect(route('accounts.index'))
+                ->assertSessionHas('status');
 
-        $this->assertDatabaseMissing('users', ['id' => $account->id]);
-        $this->assertDatabaseMissing('websites', ['id' => $site->id]);
-        $this->assertDatabaseMissing('mailboxes', ['email' => 'info@gone.test']);
+            $this->assertDatabaseMissing('users', ['id' => $account->id]);
+            $this->assertDatabaseMissing('websites', ['id' => $site->id]);
+            $this->assertDatabaseMissing('mailboxes', ['email' => 'info@gone.test']);
+            $this->assertDatabaseMissing('backups', ['filename' => $filename]);
+            $this->assertFileDoesNotExist($dir.'/'.$filename);
+        } finally {
+            @unlink($dir.'/'.$filename);
+            @rmdir($dir);
+        }
     }
 
     public function test_terminating_an_account_removes_its_dns_zone(): void
@@ -459,7 +478,7 @@ class AdminToolsTest extends TestCase
         DnsZone::create(['domain' => 'gone.test', 'ip' => '203.0.113.10']);
 
         $helper = Mockery::mock(PanelHelper::class);
-        $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test')->andReturn('');
+        $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test', 'archive')->andReturn('');
         $helper->shouldReceive('run')->once()->with('dns:zone:delete', 'gone.test')->andReturn('');
         $this->app->instance(PanelHelper::class, $helper);
 

@@ -169,7 +169,7 @@
         <h2>Your accounts</h2>
         @if ($subAccounts->isNotEmpty())
             <form id="reseller-bulk" method="POST" action="{{ route('reseller.accounts.bulk') }}" class="field"
-                  onsubmit="return confirm('Apply this action to the selected accounts?');">
+                  onsubmit="return confirm(this.elements.action.value === 'terminate' ? (this.elements.delete_files.checked ? 'Remove the selected accounts and delete their site files permanently?' : 'Remove the selected accounts? Their site files are archived.') : 'Apply this action to the selected accounts?');">
                 @csrf
                 <label style="max-width:240px">
                     Bulk action
@@ -178,6 +178,10 @@
                         <option value="resume">Resume selected</option>
                         <option value="terminate">Remove selected</option>
                     </select>
+                </label>
+                <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap">
+                    <input type="checkbox" name="delete_files" value="1" style="width:auto;margin:0">
+                    Delete site files
                 </label>
                 <button type="submit" class="btn small">Apply to selected</button>
             </form>
@@ -258,9 +262,13 @@
                                 </form>
 
                                 <form method="POST" action="{{ route('reseller.accounts.destroy', $account) }}" class="inline"
-                                      onsubmit="return confirm('Remove the account {{ $account->domain }} and its sites, databases, FTP logins and cron jobs? Files stay on disk.');">
+                                      onsubmit="return confirm(this.elements.delete_files.checked ? 'Remove the account {{ $account->domain }} and its sites, databases, FTP logins and cron jobs? Its site files are deleted permanently.' : 'Remove the account {{ $account->domain }} and its sites, databases, FTP logins and cron jobs? Its site files are archived.');">
                                     @csrf
                                     @method('DELETE')
+                                    <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap">
+                                        <input type="checkbox" name="delete_files" value="1" style="width:auto;margin:0">
+                                        Delete files permanently
+                                    </label>
                                     <button type="submit" class="btn danger small">Remove account</button>
                                 </form>
                             </div>

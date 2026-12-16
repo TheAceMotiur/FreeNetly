@@ -1207,8 +1207,12 @@ case "$action" in
         fi
 
         # A domain that returns after an old removal must not keep an old
-        # private PHP service.
+        # private PHP service or old site files.
         cleanup_custom_php "$domain"
+
+        if [ -d "$WEB_ROOT/$domain" ] && [ -n "$(find "$WEB_ROOT/$domain" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+            fail "The folder $WEB_ROOT/$domain has old files. Archive or delete them before you create the site."
+        fi
 
         if [ ! -f "$TEMPLATE" ]; then
             fail "The vhost template is missing."
@@ -1263,6 +1267,12 @@ case "$action" in
 
     site:delete)
         domain=$(require_domain "${1:-}")
+        mode="${2:-archive}"
+
+        if [ "$mode" != "archive" ] && [ "$mode" != "delete" ]; then
+            fail "The file action must be archive or delete."
+        fi
+
         cleanup_custom_php "$domain"
         user=$(site_user "$domain")
 
@@ -1292,7 +1302,26 @@ case "$action" in
         rm -f "$SITES_AVAILABLE/$domain.conf" "$SITES_AVAILABLE/$domain-ssl.conf"
 
         if [ -d "$WEB_ROOT/$domain" ]; then
-            chown -R www-data:www-data "$WEB_ROOT/$domain"
+            if [ "$mode" = "delete" ]; then
+                rm -rf -- "$WEB_ROOT/$domain" || fail "The site files could not be deleted."
+            else
+                mkdir -p "$BACKUP_DIR"
+                chown www-data:www-data "$BACKUP_DIR"
+                chmod 0750 "$BACKUP_DIR"
+                archive_dir="$BACKUP_DIR/removed-sites"
+                mkdir -p "$archive_dir"
+                chown root:root "$archive_dir"
+                chmod 0700 "$archive_dir"
+                archive="$archive_dir/$domain-$(date +%Y%m%d-%H%M%S)-$$"
+
+                if ! mv -- "$WEB_ROOT/$domain" "$archive"; then
+                    rm -rf -- "$archive"
+                    fail "The site files could not be archived."
+                fi
+
+                chown root:root "$archive"
+                chmod 0700 "$archive"
+            fi
         fi
 
         if id -u "$user" >/dev/null 2>&1; then
@@ -1300,7 +1329,12 @@ case "$action" in
         fi
 
         reload_apache || true
-        echo "The site $domain is removed. Files in $WEB_ROOT/$domain are kept."
+
+        if [ "$mode" = "delete" ]; then
+            echo "The site $domain is removed. Files are deleted."
+        else
+            echo "The site $domain is removed. Files are archived in $BACKUP_DIR/removed-sites."
+        fi
         ;;
 
     site:enable)

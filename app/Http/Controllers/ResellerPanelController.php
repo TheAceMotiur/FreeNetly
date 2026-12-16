@@ -186,11 +186,13 @@ class ResellerPanelController extends Controller
         }
 
         $domain = $account->domain;
-        $problems = $lifecycle->terminate($account);
+        $deleteFiles = $request->boolean('delete_files');
+        $problems = $lifecycle->terminate($account, $deleteFiles);
         Audit::log('reseller.account.remove', 'Removed account '.$domain, $reseller->id);
 
         return back()
-            ->with('status', 'The account '.$domain.' is removed. Its files stay on disk.')
+            ->with('status', 'The account '.$domain.' is removed. '
+                .($deleteFiles ? 'Its site files are deleted.' : 'Its site files are archived.'))
             ->with('problems', $problems);
     }
 
@@ -208,6 +210,7 @@ class ResellerPanelController extends Controller
         ]);
 
         $accounts = User::where('reseller_id', $reseller->id)->whereIn('id', $data['ids'])->get();
+        $deleteFiles = $request->boolean('delete_files');
         $done = 0;
         $problems = [];
 
@@ -224,7 +227,7 @@ class ResellerPanelController extends Controller
                         continue;
                     }
 
-                    $problems = array_merge($problems, $lifecycle->terminate($account));
+                    $problems = array_merge($problems, $lifecycle->terminate($account, $deleteFiles));
                 }
 
                 $done++;
@@ -237,9 +240,14 @@ class ResellerPanelController extends Controller
         Audit::log('reseller.account.bulk', 'Bulk action '.$data['action'].' on '.$done.' account(s)', $reseller->id);
 
         $label = ['suspend' => 'suspended', 'resume' => 'resumed', 'terminate' => 'removed'][$data['action']];
+        $text = $done.' account(s) are '.$label.'.';
+
+        if ($data['action'] === 'terminate') {
+            $text .= $deleteFiles ? ' Their site files are deleted.' : ' Their site files are archived.';
+        }
 
         return back()
-            ->with('status', $done.' account(s) are '.$label.'.')
+            ->with('status', $text)
             ->with('problems', $problems);
     }
 

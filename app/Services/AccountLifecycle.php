@@ -24,6 +24,7 @@ class AccountLifecycle
         private readonly SiteFiles $files,
         private readonly MailAccounts $mail,
         private readonly DnsZones $dns,
+        private readonly BackupService $backups,
     ) {}
 
     public function suspend(User $user): void
@@ -68,11 +69,12 @@ class AccountLifecycle
 
     /**
      * Remove the site, FTP logins, parked names, databases, cron jobs and the
-     * panel user. Files stay on disk, as with a website delete.
+     * panel user. Site files are deleted when asked; otherwise they are
+     * archived. Site backups of each removed website are removed too.
      *
      * @return list<string> Problems that did not stop the removal.
      */
-    public function terminate(User $user): array
+    public function terminate(User $user, bool $deleteFiles = false): array
     {
         $problems = [];
         $siteIds = Website::where('user_id', $user->id)->pluck('id')->all();
@@ -183,8 +185,11 @@ class AccountLifecycle
         }
 
         foreach (Website::where('user_id', $user->id)->get() as $website) {
+            $websiteId = $website->id;
+
             try {
-                $this->helper->run('site:delete', $website->domain);
+                $this->helper->run('site:delete', $website->domain, $deleteFiles ? 'delete' : 'archive');
+                $this->backups->deleteForWebsite($websiteId);
                 $website->delete();
             } catch (Throwable $exception) {
                 $problems[] = $exception->getMessage();

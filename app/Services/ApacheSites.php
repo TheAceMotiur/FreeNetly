@@ -108,9 +108,9 @@ class ApacheSites
         return $this->helper->run('site:disk', $domain);
     }
 
-    public function delete(string $domain): void
+    public function delete(string $domain, bool $deleteFiles = false): void
     {
-        $this->helper->run('site:delete', $domain);
+        $this->helper->run('site:delete', $domain, $deleteFiles ? 'delete' : 'archive');
     }
 
     public function enable(string $domain): void

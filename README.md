@@ -368,6 +368,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Account actions** (admin panel): suspend, resume, set a new password,
   change the package or remove an account. Each password and package change
   goes into the activity log.
+- **Remove a site or account**: the form asks whether to delete the site files.
+  If you do not tick it, the panel archives the files in
+  `/var/backups/freenetly/removed-sites`, which only root can read. The panel
+  also removes the site backups of each removed website. A new site with the
+  same domain cannot use old files.
 - **Sign-in history**: the Users page and the Account page show the last
   sign-in and the address it came from.
 - **Mail password rule**: a mailbox password needs 12 characters or more, with
@@ -378,8 +383,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Catch-all address**: one form on the E-mail page sends every unknown
   address of a domain to one inbox. Postfix reads the alias `@domain`.
 - **Change a site domain**: a site moves to a new name from the Websites page.
-  The panel makes a backup, copies the files, removes the old site and starts
-  the new site without HTTPS. Mail and parked domains must go first.
+  The panel makes a backup, copies the files, removes the old site, archives the
+  old files and starts the new site without HTTPS. Mail and parked domains must
+  go first.
 - **API writes**: a token makes a website, makes a mailbox and removes a
   mailbox, inside the limits of its owner.
 - **Site backup choice**: a user picks the website to back up on the Backups

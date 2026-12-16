@@ -110,7 +110,7 @@
                                         </label>
                                         <p class="muted" style="font-size:12px;margin:6px 0">
                                             The files are copied to the new name. The old site is removed and
-                                            its files stay on disk. Turn HTTPS on again for the new name.
+                                            its files are archived. Turn HTTPS on again for the new name.
                                         </p>
                                         <button type="submit" class="btn small">Change domain</button>
                                     </form>
@@ -207,9 +207,13 @@
                             </form>
 
                             <form method="POST" action="{{ route('websites.destroy', $website) }}" class="inline"
-                                  onsubmit="return confirm('Remove the Apache site for {{ $website->domain }}? Files are kept.');">
+                                  onsubmit="return confirm(this.elements.delete_files.checked ? 'Remove the Apache site for {{ $website->domain }} and delete its files permanently?' : 'Remove the Apache site for {{ $website->domain }}? Its files are archived.');">
                                 @csrf
                                 @method('DELETE')
+                                <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap">
+                                    <input type="checkbox" name="delete_files" value="1" style="width:auto;margin:0">
+                                    Delete files permanently
+                                </label>
                                 <button type="submit" class="btn danger small">Delete</button>
                             </form>
                         </div>

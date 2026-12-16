@@ -166,6 +166,18 @@ class ImprovementTest extends TestCase
         $this->assertDatabaseHas('backups', ['filename' => 'full-new.tar.gz']);
     }
 
+    public function test_orphaned_site_backups_are_removed(): void
+    {
+        $orphan = Backup::create(['filename' => 'site-gone.example.com-20261221-030000.tar.gz', 'kind' => 'site', 'website_id' => null, 'size' => 1]);
+        $full = Backup::create(['filename' => 'full-20261221-030000.tar.gz', 'kind' => 'full', 'website_id' => null, 'size' => 1]);
+
+        $removed = app(BackupService::class)->prune();
+
+        $this->assertSame(1, $removed);
+        $this->assertDatabaseMissing('backups', ['id' => $orphan->id]);
+        $this->assertDatabaseHas('backups', ['id' => $full->id]);
+    }
+
     public function test_the_backup_preview_shows_what_is_inside(): void
     {
         $backup = Backup::create(['filename' => 'full-20261221-030000.tar.gz', 'kind' => 'full', 'size' => 10]);

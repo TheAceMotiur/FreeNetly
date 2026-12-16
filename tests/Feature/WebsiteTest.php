@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Backup;
 use App\Models\DnsZone;
 use App\Models\Mailbox;
 use App\Models\User;
@@ -111,7 +112,7 @@ class WebsiteTest extends TestCase
         ]);
 
         $sites = Mockery::mock(ApacheSites::class);
-        $sites->shouldReceive('delete')->once()->with('shop.example.com');
+        $sites->shouldReceive('delete')->once()->with('shop.example.com', false);
         $sites->shouldReceive('documentRoot')->andReturn('/var/www/shop.example.com/public_html');
         $this->app->instance(ApacheSites::class, $sites);
 
@@ -121,6 +122,46 @@ class WebsiteTest extends TestCase
             ->assertSessionHas('status');
 
         $this->assertDatabaseMissing('websites', ['id' => $website->id]);
+    }
+
+    public function test_removing_a_website_can_delete_its_files_and_backups(): void
+    {
+        $user = User::factory()->create(['domain' => 'example.com']);
+        $website = Website::create([
+            'domain' => 'shop.example.com',
+            'document_root' => '/var/www/shop.example.com/public_html',
+            'user_id' => $user->id,
+        ]);
+        $dir = sys_get_temp_dir().'/freenetly-site-backup-'.uniqid();
+        mkdir($dir);
+        config(['panel.backup_dir' => $dir]);
+        $filename = 'site-shop.example.com-20261231-120000.tar.gz';
+        file_put_contents($dir.'/'.$filename, 'archive');
+        Backup::create([
+            'filename' => $filename,
+            'kind' => 'site',
+            'website_id' => $website->id,
+            'size' => 7,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('delete')->once()->with('shop.example.com', true);
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/shop.example.com/public_html');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        try {
+            $this->actingAs($user)
+                ->delete(route('websites.destroy', $website), ['delete_files' => '1'])
+                ->assertRedirect(route('websites.index'))
+                ->assertSessionHas('status');
+
+            $this->assertDatabaseMissing('websites', ['id' => $website->id]);
+            $this->assertDatabaseMissing('backups', ['filename' => $filename]);
+            $this->assertFileDoesNotExist($dir.'/'.$filename);
+        } finally {
+            @unlink($dir.'/'.$filename);
+            @rmdir($dir);
+        }
     }
 
     public function test_deleting_an_addon_website_removes_its_unused_zone(): void
@@ -134,7 +175,7 @@ class WebsiteTest extends TestCase
         DnsZone::create(['domain' => 'shop.example.com', 'ip' => '203.0.113.10']);
 
         $sites = Mockery::mock(ApacheSites::class);
-        $sites->shouldReceive('delete')->once()->with('shop.example.com');
+        $sites->shouldReceive('delete')->once()->with('shop.example.com', false);
         $sites->shouldReceive('documentRoot')->andReturn('/var/www/shop.example.com/public_html');
         $this->app->instance(ApacheSites::class, $sites);
 

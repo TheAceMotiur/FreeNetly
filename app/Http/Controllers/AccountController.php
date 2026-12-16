@@ -184,6 +184,7 @@ class AccountController extends Controller
         $this->authorizeAccount($request, $account);
 
         $withAccounts = $request->boolean('with_accounts');
+        $deleteFiles = $request->boolean('delete_files');
 
         if ($account->subAccounts()->exists() && ! $withAccounts) {
             return back()->with('error', 'The account '.$account->domain.' owns accounts. Remove them first, or use "Remove account and its accounts".');
@@ -195,17 +196,19 @@ class AccountController extends Controller
 
         if ($withAccounts) {
             foreach ($account->subAccounts()->get() as $sub) {
-                $problems = array_merge($problems, $lifecycle->terminate($sub));
+                $problems = array_merge($problems, $lifecycle->terminate($sub, $deleteFiles));
                 $removed++;
             }
         }
 
-        $problems = array_merge($problems, $lifecycle->terminate($account));
+        $problems = array_merge($problems, $lifecycle->terminate($account, $deleteFiles));
 
-        $text = 'The account '.$domain.' is removed. Its files stay on disk.';
+        $text = 'The account '.$domain.' is removed. '
+            .($deleteFiles ? 'Its site files are deleted.' : 'Its site files are archived.');
 
         if ($removed > 0) {
-            $text = 'The account '.$domain.' and '.$removed.' accounts it owned are removed. Their files stay on disk.';
+            $text = 'The account '.$domain.' and '.$removed.' accounts it owned are removed. '
+                .($deleteFiles ? 'Their site files are deleted.' : 'Their site files are archived.');
         }
 
         return redirect()->route('accounts.index')
@@ -229,6 +232,7 @@ class AccountController extends Controller
             ->where('role', '!=', 'admin')
             ->get();
 
+        $deleteFiles = $request->boolean('delete_files');
         $done = 0;
         $problems = [];
 
@@ -249,7 +253,7 @@ class AccountController extends Controller
                         continue;
                     }
 
-                    $problems = array_merge($problems, $lifecycle->terminate($account));
+                    $problems = array_merge($problems, $lifecycle->terminate($account, $deleteFiles));
                 }
 
                 $done++;
@@ -262,9 +266,14 @@ class AccountController extends Controller
         Audit::log('account.bulk', 'Bulk action '.$data['action'].' on '.$done.' account(s)');
 
         $label = ['suspend' => 'suspended', 'resume' => 'resumed', 'terminate' => 'removed'][$data['action']];
+        $text = $done.' account(s) are '.$label.'.';
+
+        if ($data['action'] === 'terminate') {
+            $text .= $deleteFiles ? ' Their site files are deleted.' : ' Their site files are archived.';
+        }
 
         return redirect()->route('accounts.index')
-            ->with('status', $done.' account(s) are '.$label.'.')
+            ->with('status', $text)
             ->with('problems', $problems);
     }
 
