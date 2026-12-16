@@ -257,17 +257,20 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Packages** (admin panel, system packages): install or remove software from a fixed
   catalog, and install system updates. The catalog is
   `/usr/local/share/freenetly/packages.conf`.
-- **File manager**: browse the site folder and upload up to 20 files at once
-  by the file button or by dropping files on the page. Create folders and
-  empty files, edit text files up to 1 MB in an editor with line numbers,
-  Tab indentation, Ctrl+S save and a warning for unsaved changes. Tick files
-  to remove, move, copy, change permissions or zip them into one archive at
-  once. Rename and delete one item, download a file, look at image previews
-  (JPG, PNG, GIF, WEBP, BMP, ICO up to 5 MB), make or unpack a zip archive,
-  set permissions, show or hide hidden files, sort the list by name, size or
-  changed time, search by name and search for text inside files. A text
-  match opens in the editor at that line. Every action goes through the root
-  helper, so paths stay inside the site.
+- **File manager**: a dark editor workspace like VS Code. The activity bar
+  opens Explorer or Search, upload, new file and new folder. The Explorer is
+  a lazy folder tree with show or hide hidden files, multi-select checkboxes,
+  right-click actions and a menu button on each row. Files open in tabs with
+  colored syntax highlighting, line numbers, a line and column status bar,
+  Tab and Shift+Tab indentation, Ctrl+S save and a warning for unsaved
+  changes. Drag files onto the page to upload up to 20 files at once, or use
+  the upload window with an optional replace switch. Create files and
+  folders, rename, delete, download, copy or move, set permissions, zip one
+  item or several ticked items into one archive, unpack a zip, and preview
+  images (JPG, PNG, GIF, WEBP, BMP, ICO up to 5 MB) in a tab. Search finds
+  names or text inside files and opens a match at its line. Every action
+  goes through the root helper, so paths stay inside the site, and the
+  workspace works on a phone with a slide-out file tree.
 - **FTP accounts**: add an FTP login for a site with a generated password.
   The login is a system user with no shell and sees only its site folder. The
   server accepts plain FTP and explicit FTPS (FTP over TLS).

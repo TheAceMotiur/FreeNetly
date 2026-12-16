@@ -167,6 +167,8 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/websites/{website}/files/extract', [FileManagerController::class, 'extract'])->name('files.extract');
         Route::post('/websites/{website}/files/chmod', [FileManagerController::class, 'chmod'])->name('files.chmod');
         Route::get('/websites/{website}/files', [FileManagerController::class, 'browse'])->name('files.browse');
+        Route::get('/websites/{website}/files/tree', [FileManagerController::class, 'tree'])->name('files.tree');
+        Route::get('/websites/{website}/files/open', [FileManagerController::class, 'open'])->name('files.open');
         Route::post('/websites/{website}/files/upload', [FileManagerController::class, 'upload'])->name('files.upload');
         Route::post('/websites/{website}/files/folder', [FileManagerController::class, 'folder'])->name('files.folder');
         Route::post('/websites/{website}/files/new', [FileManagerController::class, 'newFile'])->name('files.new');

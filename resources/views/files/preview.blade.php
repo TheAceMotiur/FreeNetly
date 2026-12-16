@@ -16,8 +16,7 @@
 
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
             <a class="btn" href="{{ route('files.download', ['website' => $website, 'path' => $path]) }}">Download</a>
-            <a class="btn ghost" href="{{ route('files.edit', ['website' => $website, 'path' => $path]) }}">Open in editor</a>
-            <a class="btn ghost" href="{{ route('files.browse', ['website' => $website, 'path' => $parent]) }}">Back to the folder</a>
+            <a class="btn ghost" href="{{ route('files.browse', ['website' => $website, 'path' => $parent]) }}">Back to the file manager</a>
         </div>
     </div>
 @endsection

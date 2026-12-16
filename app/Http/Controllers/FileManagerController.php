@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Website;
 use App\Services\AccountUsage;
 use App\Services\SiteFiles;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -90,10 +91,104 @@ class FileManagerController extends Controller
             'dir' => $direction,
             'showHidden' => $showHidden,
             'imageTypes' => array_keys(self::IMAGE_TYPES),
+            'openPath' => null,
+            'line' => 0,
+            'content' => null,
         ]);
     }
 
-    public function upload(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    /**
+     * One folder of the file tree, as JSON, for the workspace explorer.
+     */
+    public function tree(Request $request, Website $website, SiteFiles $files): JsonResponse
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+        $showHidden = $request->boolean('hidden');
+
+        try {
+            $items = $files->list($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
+        }
+
+        if (! $showHidden) {
+            $items = array_values(array_filter(
+                $items,
+                fn (array $item): bool => ! str_starts_with((string) $item['name'], '.'),
+            ));
+        }
+
+        $rows = [];
+
+        foreach ($items as $item) {
+            $extension = strtolower(pathinfo((string) $item['name'], PATHINFO_EXTENSION));
+            $rows[] = [
+                'name' => (string) $item['name'],
+                'path' => $this->join($path, (string) $item['name']),
+                'is_dir' => (bool) $item['is_dir'],
+                'is_link' => (bool) $item['is_link'],
+                'size' => (int) $item['size'],
+                'modified' => (int) $item['modified'],
+                'image' => ! $item['is_dir'] && isset(self::IMAGE_TYPES[$extension]),
+            ];
+        }
+
+        return response()->json(['ok' => true, 'path' => $path, 'items' => $rows]);
+    }
+
+    /**
+     * One file, as JSON, for a tab in the workspace editor.
+     */
+    public function open(Request $request, Website $website, SiteFiles $files): JsonResponse
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+
+        if ($path === '') {
+            return response()->json(['ok' => false, 'message' => 'Choose a file to open.'], 422);
+        }
+
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+        if (isset(self::IMAGE_TYPES[$extension])) {
+            try {
+                $bytes = $files->download($website->domain, $path);
+            } catch (RuntimeException $exception) {
+                return response()->json(['ok' => false, 'message' => $exception->getMessage()], 404);
+            }
+
+            if (strlen($bytes) > self::PREVIEW_BYTES) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'This image is larger than 5 MB. Download it to look at it.',
+                ], 422);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'path' => $path,
+                'type' => 'image',
+                'mime' => self::IMAGE_TYPES[$extension],
+                'data' => base64_encode($bytes),
+                'size' => strlen($bytes),
+            ]);
+        }
+
+        try {
+            $content = $files->read($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            return response()->json(['ok' => false, 'message' => $exception->getMessage()], 422);
+        }
+
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $content) === 1 || ! mb_check_encoding($content, 'UTF-8')) {
+            return response()->json(['ok' => false, 'message' => 'This file is not text. The editor cannot open it.'], 422);
+        }
+
+        return response()->json(['ok' => true, 'path' => $path, 'type' => 'text', 'content' => $content]);
+    }
+
+    public function upload(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -119,7 +214,7 @@ class FileManagerController extends Controller
         $total = array_sum(array_map(fn ($upload): int => (int) $upload->getSize(), $uploads));
 
         if ($problem = $this->diskProblem($request, $total)) {
-            return back()->with('error', $problem);
+            return $this->actionError($request, $problem);
         }
 
         $saved = [];
@@ -134,7 +229,7 @@ class FileManagerController extends Controller
             $content = $source !== false && is_readable($source) ? file_get_contents($source) : false;
 
             if ($content === false) {
-                return back()->with('error', 'The file '.$name.' could not be read from this computer. Try the upload again.');
+                return $this->actionError($request, 'The file '.$name.' could not be read from this computer. Try the upload again.');
             }
 
             try {
@@ -142,7 +237,7 @@ class FileManagerController extends Controller
             } catch (RuntimeException $exception) {
                 $done = $saved === [] ? '' : ' These files are uploaded: '.implode(', ', $saved).'.';
 
-                return back()->with('error', 'The upload of '.$name.' failed: '.$exception->getMessage().$done);
+                return $this->actionError($request, 'The upload of '.$name.' failed: '.$exception->getMessage().$done);
             }
 
             $saved[] = $name;
@@ -154,10 +249,13 @@ class FileManagerController extends Controller
             ? 'The file '.$saved[0].' is uploaded.'
             : count($saved).' files are uploaded.';
 
-        return $this->backToFolder($website, $path, $message);
+        return $this->actionDone($request, $website, $path, $message, [
+            'path' => $path,
+            'files' => $saved,
+        ]);
     }
 
-    public function newFile(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function newFile(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -173,16 +271,21 @@ class FileManagerController extends Controller
         try {
             $files->write($website->domain, $target, '', false);
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The file could not be created: '.$exception->getMessage());
+            return $this->actionError($request, 'The file could not be created: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
+        $message = 'The file '.$name.' is created.';
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message, 'path' => $target, 'parent' => $path]);
+        }
 
         return redirect()->route('files.edit', ['website' => $website, 'path' => $target])
-            ->with('status', 'The file '.$name.' is created.');
+            ->with('status', $message);
     }
 
-    public function folder(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function folder(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -197,10 +300,13 @@ class FileManagerController extends Controller
         try {
             $files->makeFolder($website->domain, $this->join($path, $name));
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The folder could not be created: '.$exception->getMessage());
+            return $this->actionError($request, 'The folder could not be created: '.$exception->getMessage());
         }
 
-        return $this->backToFolder($website, $path, 'The folder '.$name.' is created.');
+        return $this->actionDone($request, $website, $path, 'The folder '.$name.' is created.', [
+            'path' => $this->join($path, $name),
+            'parent' => $path,
+        ]);
     }
 
     public function edit(Request $request, Website $website, SiteFiles $files): View|RedirectResponse
@@ -224,12 +330,20 @@ class FileManagerController extends Controller
                 ->with('error', 'This file is not text. The editor cannot open it.');
         }
 
-        return view('files.edit', [
+        return view('files.index', [
             'website' => $website,
-            'path' => $path,
+            'path' => $this->parent($path),
             'parent' => $this->parent($path),
-            'content' => $content,
+            'items' => [],
+            'crumbs' => $this->crumbs($this->parent($path)),
+            'error' => null,
+            'sort' => 'name',
+            'dir' => 'asc',
+            'showHidden' => $request->boolean('hidden'),
+            'imageTypes' => array_keys(self::IMAGE_TYPES),
+            'openPath' => $path,
             'line' => max(0, (int) $request->query('line')),
+            'content' => $content,
         ]);
     }
 
@@ -267,7 +381,7 @@ class FileManagerController extends Controller
         ]);
     }
 
-    public function save(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function save(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -283,22 +397,24 @@ class FileManagerController extends Controller
         }
 
         if ($problem = $this->diskProblem($request, strlen((string) $request->input('content', '')))) {
-            return back()->with('error', $problem);
+            return $this->actionError($request, $problem);
         }
 
         try {
             $files->write($website->domain, $path, (string) $request->input('content', ''));
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The file could not be saved: '.$exception->getMessage());
+            return $this->actionError($request, 'The file could not be saved: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
 
-        return redirect()->route('files.browse', ['website' => $website, 'path' => $this->parent($path)])
-            ->with('status', 'The file '.$path.' is saved.');
+        return $this->actionDone($request, $website, $this->parent($path), 'The file '.$path.' is saved.', [
+            'path' => $path,
+            'parent' => $this->parent($path),
+        ]);
     }
 
-    public function delete(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function delete(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -315,15 +431,18 @@ class FileManagerController extends Controller
         try {
             $files->delete($website->domain, $path);
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The file could not be removed: '.$exception->getMessage());
+            return $this->actionError($request, 'The file could not be removed: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
 
-        return $this->backToFolder($website, $this->parent($path), 'The file or folder is removed.');
+        return $this->actionDone($request, $website, $this->parent($path), 'The file or folder is removed.', [
+            'path' => $path,
+            'parent' => $this->parent($path),
+        ]);
     }
 
-    public function rename(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function rename(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -342,16 +461,24 @@ class FileManagerController extends Controller
         $parent = $this->parent($path);
 
         if ($name === basename($path)) {
-            return $this->backToFolder($website, $parent, 'The name is unchanged.');
+            return $this->actionDone($request, $website, $parent, 'The name is unchanged.', [
+                'path' => $path,
+                'old' => $path,
+                'parent' => $parent,
+            ]);
         }
 
         try {
             $files->rename($website->domain, $path, $this->join($parent, $name));
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The name could not be changed: '.$exception->getMessage());
+            return $this->actionError($request, 'The name could not be changed: '.$exception->getMessage());
         }
 
-        return $this->backToFolder($website, $parent, 'The name is changed to '.$name.'.');
+        return $this->actionDone($request, $website, $parent, 'The name is changed to '.$name.'.', [
+            'path' => $this->join($parent, $name),
+            'old' => $path,
+            'parent' => $parent,
+        ]);
     }
 
     public function download(Request $request, Website $website, SiteFiles $files): Response
@@ -372,17 +499,17 @@ class FileManagerController extends Controller
         ]);
     }
 
-    public function copy(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function copy(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         return $this->transfer($request, $website, $files, false);
     }
 
-    public function move(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function move(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         return $this->transfer($request, $website, $files, true);
     }
 
-    public function archive(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function archive(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -407,15 +534,19 @@ class FileManagerController extends Controller
         try {
             $files->archive($website->domain, $path, $name);
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The archive failed: '.$exception->getMessage());
+            return $this->actionError($request, 'The archive failed: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
 
-        return $this->backToFolder($website, $this->parent($path), 'The archive '.$name.' is ready.');
+        return $this->actionDone($request, $website, $this->parent($path), 'The archive '.$name.' is ready.', [
+            'path' => $path,
+            'parent' => $this->parent($path),
+            'name' => $name,
+        ]);
     }
 
-    public function extract(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function extract(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -429,15 +560,19 @@ class FileManagerController extends Controller
         try {
             $files->extract($website->domain, $path, $folder);
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The archive could not be extracted: '.$exception->getMessage());
+            return $this->actionError($request, 'The archive could not be extracted: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
 
-        return $this->backToFolder($website, $this->parent($path), 'The archive is extracted into '.$folder.'.');
+        return $this->actionDone($request, $website, $this->parent($path), 'The archive is extracted into '.$folder.'.', [
+            'path' => $path,
+            'folder' => $folder,
+            'parent' => $this->parent($path),
+        ]);
     }
 
-    public function chmod(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function chmod(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -452,13 +587,16 @@ class FileManagerController extends Controller
         try {
             $files->chmod($website->domain, $path, (string) $request->input('mode'));
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The permissions were not changed: '.$exception->getMessage());
+            return $this->actionError($request, 'The permissions were not changed: '.$exception->getMessage());
         }
 
-        return $this->backToFolder($website, $this->parent($path), 'The permissions are changed.');
+        return $this->actionDone($request, $website, $this->parent($path), 'The permissions are changed.', [
+            'path' => $path,
+            'parent' => $this->parent($path),
+        ]);
     }
 
-    public function bulk(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    public function bulk(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -512,12 +650,16 @@ class FileManagerController extends Controller
             try {
                 $files->archiveMany($website->domain, $folder, $paths, $name);
             } catch (RuntimeException $exception) {
-                return back()->with('error', 'The archive failed: '.$exception->getMessage());
+                return $this->actionError($request, 'The archive failed: '.$exception->getMessage());
             }
 
             AccountUsage::forget($request->user());
 
-            return $this->backToFolder($website, $folder, 'The archive '.$name.' is ready.');
+            return $this->actionDone($request, $website, $folder, 'The archive '.$name.' is ready.', [
+                'folder' => $folder,
+                'name' => $name,
+                'action' => $action,
+            ]);
         }
 
         $mode = (string) $request->input('mode', '');
@@ -565,7 +707,7 @@ class FileManagerController extends Controller
         }
 
         if ($failed !== []) {
-            return back()->with('error', $done.($done === 1 ? ' item is' : ' items are').' done. The rest failed. '.implode(' ', array_slice($failed, 0, 3)));
+            return $this->actionError($request, $done.($done === 1 ? ' item is' : ' items are').' done. The rest failed. '.implode(' ', array_slice($failed, 0, 3)));
         }
 
         $where = $targetFolder === null ? '' : ' to '.($targetFolder === '' ? 'the site root' : $targetFolder);
@@ -577,7 +719,10 @@ class FileManagerController extends Controller
             default => 'The action is done.',
         };
 
-        return $this->backToFolder($website, $folder, $message);
+        return $this->actionDone($request, $website, $folder, $message, [
+            'folder' => $folder,
+            'action' => $action,
+        ]);
     }
 
     public function search(Request $request): View|RedirectResponse
@@ -633,7 +778,7 @@ class FileManagerController extends Controller
         ]);
     }
 
-    private function transfer(Request $request, Website $website, SiteFiles $files, bool $move): RedirectResponse
+    private function transfer(Request $request, Website $website, SiteFiles $files, bool $move): RedirectResponse|JsonResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -649,7 +794,7 @@ class FileManagerController extends Controller
         $target = $this->join($folder, basename($path));
 
         if ($target === $path) {
-            return back()->with('error', 'Choose another folder.');
+            return $this->actionError($request, 'Choose another folder.');
         }
 
         try {
@@ -659,15 +804,23 @@ class FileManagerController extends Controller
                 $files->copy($website->domain, $path, $target);
             }
         } catch (RuntimeException $exception) {
-            return back()->with('error', 'The action failed: '.$exception->getMessage());
+            return $this->actionError($request, 'The action failed: '.$exception->getMessage());
         }
 
         AccountUsage::forget($request->user());
 
-        return $this->backToFolder(
+        return $this->actionDone(
+            $request,
             $website,
             $this->parent($path),
             ($move ? 'Moved ' : 'Copied ').basename($path).' to '.($folder === '' ? 'the site root' : $folder).'.',
+            [
+                'from' => $path,
+                'to' => $target,
+                'parent' => $this->parent($path),
+                'folder' => $folder,
+                'move' => $move,
+            ],
         );
     }
 
@@ -788,6 +941,27 @@ class FileManagerController extends Controller
         }
 
         return $crumbs;
+    }
+
+    private function actionError(Request $request, string $message): RedirectResponse|JsonResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => false, 'message' => $message], 422);
+        }
+
+        return back()->with('error', $message);
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function actionDone(Request $request, Website $website, string $folder, string $message, array $extra = []): RedirectResponse|JsonResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message] + $extra);
+        }
+
+        return $this->backToFolder($website, $folder, $message);
     }
 
     private function backToFolder(Website $website, string $path, string $message): RedirectResponse

@@ -400,6 +400,118 @@ class FileManagerTest extends TestCase
             ->assertSee('Line');
     }
 
+    public function test_the_tree_endpoint_hides_hidden_files_by_default(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('list')->once()->with('example.com', 'public_html')->andReturn([
+                ['name' => '.htaccess', 'is_dir' => false, 'is_link' => false, 'size' => 40, 'modified' => 1700000000],
+                ['name' => 'index.php', 'is_dir' => false, 'is_link' => false, 'size' => 20, 'modified' => 1700000000],
+            ]);
+        });
+
+        $this->actingAs($owner)
+            ->getJson(route('files.tree', ['website' => $site, 'path' => 'public_html']))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.path', 'public_html/index.php')
+            ->assertJsonMissing(['name' => '.htaccess']);
+    }
+
+    public function test_the_tree_endpoint_shows_hidden_files_when_asked(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('list')->once()->with('example.com', 'public_html')->andReturn([
+                ['name' => '.htaccess', 'is_dir' => false, 'is_link' => false, 'size' => 40, 'modified' => 1700000000],
+                ['name' => 'index.php', 'is_dir' => false, 'is_link' => false, 'size' => 20, 'modified' => 1700000000],
+            ]);
+        });
+
+        $this->actingAs($owner)
+            ->getJson(route('files.tree', ['website' => $site, 'path' => 'public_html', 'hidden' => 1]))
+            ->assertOk()
+            ->assertJsonCount(2, 'items')
+            ->assertJsonFragment(['name' => '.htaccess', 'path' => 'public_html/.htaccess']);
+    }
+
+    public function test_the_open_endpoint_returns_text_content(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('read')->once()
+                ->with('example.com', 'public_html/index.php')
+                ->andReturn("line one\nline two");
+        });
+
+        $this->actingAs($owner)
+            ->getJson(route('files.open', ['website' => $site, 'path' => 'public_html/index.php']))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('type', 'text')
+            ->assertJsonPath('content', "line one\nline two");
+    }
+
+    public function test_the_open_endpoint_refuses_binary_content(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('read')->once()
+                ->with('example.com', 'public_html/data.bin')
+                ->andReturn("abc\0def");
+        });
+
+        $this->actingAs($owner)
+            ->getJson(route('files.open', ['website' => $site, 'path' => 'public_html/data.bin']))
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+    }
+
+    public function test_the_open_endpoint_returns_an_image(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        $this->mockFiles(function (Mockery\MockInterface $files) use ($png) {
+            $files->shouldReceive('download')->once()
+                ->with('example.com', 'public_html/logo.png')
+                ->andReturn($png);
+        });
+
+        $this->actingAs($owner)
+            ->getJson(route('files.open', ['website' => $site, 'path' => 'public_html/logo.png']))
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('type', 'image')
+            ->assertJsonPath('mime', 'image/png');
+    }
+
+    public function test_saving_with_json_returns_the_saved_path(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('write')->once()
+                ->with('example.com', 'public_html/index.php', 'new text')
+                ->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->postJson(route('files.save', $site), [
+                'path' => 'public_html/index.php',
+                'content' => 'new text',
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('path', 'public_html/index.php')
+            ->assertJsonPath('parent', 'public_html');
+    }
+
     private function site(User $owner, string $domain): Website
     {
         return Website::create([
