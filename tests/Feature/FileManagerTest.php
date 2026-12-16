@@ -290,6 +290,116 @@ class FileManagerTest extends TestCase
             ->assertSessionHas('status');
     }
 
+    public function test_hidden_files_are_hidden_until_they_are_asked_for(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('list')->andReturn([
+                ['name' => '.htaccess', 'is_dir' => false, 'is_link' => false, 'size' => 40, 'modified' => 1700000000],
+                ['name' => 'index.php', 'is_dir' => false, 'is_link' => false, 'size' => 20, 'modified' => 1700000000],
+            ]);
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertOk()
+            ->assertSee('index.php')
+            ->assertDontSee('.htaccess')
+            ->assertSee('Show hidden files');
+
+        $this->actingAs($owner)
+            ->get(route('files.browse', ['website' => $site, 'path' => 'public_html', 'hidden' => 1]))
+            ->assertOk()
+            ->assertSee('.htaccess')
+            ->assertSee('Hide hidden files');
+    }
+
+    public function test_several_files_are_removed_at_once(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('delete')->once()
+                ->with('example.com', 'public_html/a.txt')->andReturnNull();
+            $files->shouldReceive('delete')->once()
+                ->with('example.com', 'public_html/b.txt')->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->post(route('files.bulk', $site), [
+                'action' => 'delete',
+                'path' => 'public_html',
+                'paths' => ['public_html/a.txt', 'public_html/b.txt'],
+            ])
+            ->assertRedirect(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertSessionHas('status', '2 items are removed.');
+    }
+
+    public function test_selected_files_are_zipped_into_one_archive(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('archiveMany')->once()
+                ->with('example.com', 'public_html', ['public_html/a.txt', 'public_html/b.txt'], 'bundle.zip')
+                ->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->post(route('files.bulk', $site), [
+                'action' => 'zip',
+                'path' => 'public_html',
+                'name' => 'bundle.zip',
+                'paths' => ['public_html/a.txt', 'public_html/b.txt'],
+            ])
+            ->assertRedirect(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertSessionHas('status', 'The archive bundle.zip is ready.');
+    }
+
+    public function test_a_bulk_zip_refuses_items_from_another_folder(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldNotReceive('archiveMany');
+        });
+
+        $this->actingAs($owner)
+            ->from(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->post(route('files.bulk', $site), [
+                'action' => 'zip',
+                'path' => 'public_html',
+                'name' => 'bundle.zip',
+                'paths' => ['other/a.txt'],
+            ])
+            ->assertSessionHasErrors('paths');
+    }
+
+    public function test_text_inside_files_can_be_searched(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('searchContent')->once()
+                ->with('example.com', 'hello')
+                ->andReturn([
+                    ['name' => 'public_html/index.php', 'path' => 'public_html/index.php', 'line' => 12, 'snippet' => 'echo "hello world";'],
+                ]);
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.search', ['website' => $site, 'q' => 'hello', 'mode' => 'content']))
+            ->assertOk()
+            ->assertSee('public_html/index.php')
+            ->assertSee('hello world')
+            ->assertSee('Line');
+    }
+
     private function site(User $owner, string $domain): Website
     {
         return Website::create([

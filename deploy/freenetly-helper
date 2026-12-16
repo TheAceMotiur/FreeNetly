@@ -1620,6 +1620,56 @@ EOF
         echo "The archive is ready."
         ;;
 
+    file:zipmany)
+        domain=$(require_domain "${1:-}")
+        folder_rel="${2:-}"
+        name="${3:-}"
+        shift 3 || true
+
+        if [ "$#" -lt 1 ] || [ "$#" -gt 100 ]; then
+            fail "Choose 1 to 100 items."
+        fi
+
+        if [[ ! "$name" =~ ^[A-Za-z0-9._\ -]{1,76}\.zip$ ]]; then
+            fail "Use a name that ends with .zip, with letters, numbers, dots, spaces, - and _."
+        fi
+
+        folder=$(require_site_file "$domain" "$folder_rel")
+
+        if [ ! -d "$folder" ]; then
+            fail "The folder does not exist."
+        fi
+
+        archive="$folder/$name"
+
+        if [ -e "$archive" ]; then
+            fail "The archive already exists."
+        fi
+
+        bases=()
+        for item in "$@"; do
+            target=$(require_site_file "$domain" "$item")
+
+            if [ ! -e "$target" ]; then
+                fail "An item does not exist."
+            fi
+
+            if [ "$(dirname -- "$target")" != "$folder" ]; then
+                fail "All items must be in the open folder."
+            fi
+
+            bases+=("$(basename -- "$target")")
+        done
+
+        ( cd "$folder" && zip -r -q "$name" -- "${bases[@]}" ) || fail "The archive could not be created."
+        user=$(site_user "$domain")
+        if id -u "$user" >/dev/null 2>&1; then
+            chown "$user:$user" "$archive"
+            chmod 0644 "$archive"
+        fi
+        echo "The archive is ready."
+        ;;
+
     file:unzip)
         domain=$(require_domain "${1:-}")
         archive=$(require_site_file "$domain" "${2:-}")
@@ -1680,6 +1730,36 @@ EOF
         fi
 
         find "$root" -iname "*$query*" -printf '%y\t%s\t%T@\t%P\n' 2>/dev/null | head -200
+        ;;
+
+    file:grep)
+        domain=$(require_domain "${1:-}")
+        query="${2:-}"
+
+        if [ "${#query}" -lt 2 ] || [ "${#query}" -gt 80 ]; then
+            fail "Use a search text of 2 to 80 characters."
+        fi
+
+        case "$query" in
+            *$'\n'* | *$'\r'* | *$'\t'*)
+                fail "The search text is not valid."
+                ;;
+        esac
+
+        root="$WEB_ROOT/$domain"
+
+        if [ ! -d "$root" ]; then
+            fail "The site directory does not exist."
+        fi
+
+        # -F: the text is not a pattern. -I: skip binary files.
+        while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            rel="${path#"$root"/}"
+            line=$(grep -nIFm1 -e "$query" -- "$path" 2>/dev/null | cut -d: -f1 || true)
+            text=$(grep -IFm1 -e "$query" -- "$path" 2>/dev/null | head -n 1 | cut -c1-240 || true)
+            printf '%s\t%s\t%s\n' "$rel" "${line:-1}" "$text"
+        done < <(grep -rIlIF -m 1 --exclude-dir=.git -e "$query" -- "$root" 2>/dev/null | head -n 100 || true)
         ;;
 
     ftp:create)

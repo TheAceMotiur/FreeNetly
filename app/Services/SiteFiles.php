@@ -83,6 +83,16 @@ class SiteFiles
         $this->helper->run('file:zip', $domain, $path, $name);
     }
 
+    /**
+     * Put several items of one folder into one zip archive.
+     *
+     * @param  list<string>  $paths
+     */
+    public function archiveMany(string $domain, string $folder, array $paths, string $name): void
+    {
+        $this->helper->run('file:zipmany', $domain, $folder, $name, ...array_values($paths));
+    }
+
     public function extract(string $domain, string $archive, string $folder): void
     {
         $this->helper->run('file:unzip', $domain, $archive, $folder);
@@ -101,6 +111,38 @@ class SiteFiles
         $output = $this->helper->run('file:search', $domain, $query);
 
         return $this->parse($output, true);
+    }
+
+    /**
+     * Find files that hold a text. The helper returns path, line and snippet.
+     *
+     * @return list<array{name: string, path: string, line: int, snippet: string}>
+     */
+    public function searchContent(string $domain, string $query): array
+    {
+        $output = $this->helper->run('file:grep', $domain, $query);
+        $items = [];
+
+        foreach (preg_split('/\r?\n/', trim($output)) ?: [] as $line) {
+            if ($line === '') {
+                continue;
+            }
+
+            $parts = explode("\t", $line, 3);
+
+            if (count($parts) < 3 || $parts[0] === '') {
+                continue;
+            }
+
+            $items[] = [
+                'name' => $parts[0],
+                'path' => $parts[0],
+                'line' => max(1, (int) $parts[1]),
+                'snippet' => rtrim($parts[2], "\r"),
+            ];
+        }
+
+        return $items;
     }
 
     /**

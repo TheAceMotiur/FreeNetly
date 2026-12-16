@@ -160,6 +160,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/files/search', [FileManagerController::class, 'search'])->name('files.search');
         Route::get('/files', [FileManagerController::class, 'pick'])->name('files.index');
         Route::get('/websites/{website}/files/download', [FileManagerController::class, 'download'])->name('files.download');
+        Route::post('/websites/{website}/files/bulk', [FileManagerController::class, 'bulk'])->name('files.bulk');
         Route::post('/websites/{website}/files/copy', [FileManagerController::class, 'copy'])->name('files.copy');
         Route::post('/websites/{website}/files/move', [FileManagerController::class, 'move'])->name('files.move');
         Route::post('/websites/{website}/files/archive', [FileManagerController::class, 'archive'])->name('files.archive');

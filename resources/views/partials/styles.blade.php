@@ -138,6 +138,27 @@ code{font-size:13px}
 .more-box input[type=password],
 .more-box select{padding:5px 8px;font-size:12px;width:140px}
 
+/* File manager */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.fm-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.fm-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start}
+.fm-tool{min-width:0}
+.fm-tool-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.fm-drop{border:2px dashed #c8cfdf;border-radius:10px;padding:14px;text-align:center;background:#fafbff;transition:border-color .15s,background .15s}
+.fm-drop.over{border-color:var(--accent);background:#eef2ff}
+.fm-drop-label{display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer;font-size:14px}
+.fm-drop-label input[type=file]{margin-top:8px;width:100%;max-width:280px;font-size:13px}
+.fm-file-list{font-size:12px;margin-top:6px;word-break:break-word}
+.fm-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#374151;white-space:nowrap}
+.fm-check input[type=checkbox]{width:auto;margin:0}
+.fm-bulk{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#f8f9fd;margin-bottom:12px}
+.fm-bulk-field{margin:0;min-width:0}
+.fm-bulk-field input[type=text],.fm-bulk-field select{padding:6px 9px;font-size:13px;width:auto;min-width:150px}
+.fm-bulk .btn:disabled{opacity:.5;cursor:not-allowed}
+.fm-editor{display:flex;border:1px solid #d3d7e3;border-radius:8px;overflow:hidden;background:#fff;margin-top:12px}
+.fm-gutter{flex:0 0 46px;padding:12px 8px;background:#f4f5fa;border-right:1px solid var(--line);color:#8a93a6;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-align:right;white-space:pre;overflow:hidden;user-select:none}
+.fm-editor textarea{flex:1;min-width:0;border:0;border-radius:0;padding:12px;outline:0;resize:vertical;min-height:480px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;white-space:pre;background:#fff;color:var(--ink)}
+
 /* WHM style admin */
 .whm-body{background:#eef1f6}
 .whm-top{position:sticky;top:0;z-index:60;background:#1d2b45;color:#dfe6f2;display:flex;align-items:center;gap:18px;padding:10px 18px}

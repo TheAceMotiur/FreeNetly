@@ -59,11 +59,19 @@ class FileManagerController extends Controller
             ? (string) $request->query('sort')
             : 'name';
         $direction = $request->query('dir') === 'desc' ? 'desc' : 'asc';
+        $showHidden = $request->boolean('hidden');
 
         $error = null;
 
         try {
             $items = $files->list($website->domain, $path);
+
+            if (! $showHidden) {
+                $items = array_values(array_filter(
+                    $items,
+                    fn (array $item): bool => ! str_starts_with((string) $item['name'], '.'),
+                ));
+            }
         } catch (RuntimeException $exception) {
             // Show the error on the page. A redirect would loop, because the
             // page would ask the helper again.
@@ -80,6 +88,7 @@ class FileManagerController extends Controller
             'error' => $error,
             'sort' => $sort,
             'dir' => $direction,
+            'showHidden' => $showHidden,
             'imageTypes' => array_keys(self::IMAGE_TYPES),
         ]);
     }
@@ -220,6 +229,7 @@ class FileManagerController extends Controller
             'path' => $path,
             'parent' => $this->parent($path),
             'content' => $content,
+            'line' => max(0, (int) $request->query('line')),
         ]);
     }
 
@@ -448,6 +458,128 @@ class FileManagerController extends Controller
         return $this->backToFolder($website, $this->parent($path), 'The permissions are changed.');
     }
 
+    public function bulk(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'action' => ['required', 'string', 'in:delete,move,copy,chmod,zip'],
+            'paths' => ['required', 'array', 'min:1', 'max:100'],
+            'paths.*' => ['required', 'string', 'max:1000'],
+            'path' => ['nullable', 'string', 'max:1000'],
+            'folder' => ['nullable', 'string', 'max:1000'],
+            'mode' => ['nullable', 'string', 'regex:/^[0-7]{3,4}$/'],
+            'name' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $action = (string) $request->input('action');
+        $folder = $this->path($request->input('path'), false);
+        $paths = [];
+
+        foreach ((array) $request->input('paths', []) as $value) {
+            $item = $this->path($value);
+
+            if ($item === '') {
+                throw ValidationException::withMessages(['paths' => 'Choose at least one file or folder.']);
+            }
+
+            $paths[$item] = true;
+        }
+
+        $paths = array_keys($paths);
+
+        if ($paths === []) {
+            throw ValidationException::withMessages(['paths' => 'Choose at least one file or folder.']);
+        }
+
+        if ($action === 'zip') {
+            $name = trim((string) $request->input('name')) ?: 'archive-'.date('Ymd-His').'.zip';
+
+            if (! str_ends_with(strtolower($name), '.zip')) {
+                $name .= '.zip';
+            }
+
+            if (preg_match('/^[A-Za-z0-9._ -]{1,76}\.zip$/', $name) !== 1) {
+                throw ValidationException::withMessages(['name' => 'Use a short name that ends with .zip.']);
+            }
+
+            foreach ($paths as $item) {
+                if ($this->parent($item) !== $folder) {
+                    throw ValidationException::withMessages(['paths' => 'Zip works on items in the open folder.']);
+                }
+            }
+
+            try {
+                $files->archiveMany($website->domain, $folder, $paths, $name);
+            } catch (RuntimeException $exception) {
+                return back()->with('error', 'The archive failed: '.$exception->getMessage());
+            }
+
+            AccountUsage::forget($request->user());
+
+            return $this->backToFolder($website, $folder, 'The archive '.$name.' is ready.');
+        }
+
+        $mode = (string) $request->input('mode', '');
+
+        if ($action === 'chmod' && preg_match('/^[0-7]{3,4}$/', $mode) !== 1) {
+            throw ValidationException::withMessages(['mode' => 'Choose the permissions, for example 644.']);
+        }
+
+        $targetFolder = null;
+
+        if ($action === 'move' || $action === 'copy') {
+            $targetFolder = $this->path($request->input('folder'), false);
+        }
+
+        $done = 0;
+        $failed = [];
+
+        foreach ($paths as $item) {
+            try {
+                if ($action === 'delete') {
+                    $files->delete($website->domain, $item);
+                } elseif ($action === 'chmod') {
+                    $files->chmod($website->domain, $item, $mode);
+                } else {
+                    $target = $this->join((string) $targetFolder, basename($item));
+
+                    if ($target === $item) {
+                        throw new RuntimeException('The item is already in that folder.');
+                    }
+
+                    if ($action === 'move') {
+                        $files->rename($website->domain, $item, $target);
+                    } else {
+                        $files->copy($website->domain, $item, $target);
+                    }
+                }
+                $done++;
+            } catch (RuntimeException $exception) {
+                $failed[] = basename($item).': '.$exception->getMessage();
+            }
+        }
+
+        if ($action !== 'chmod' && $done > 0) {
+            AccountUsage::forget($request->user());
+        }
+
+        if ($failed !== []) {
+            return back()->with('error', $done.($done === 1 ? ' item is' : ' items are').' done. The rest failed. '.implode(' ', array_slice($failed, 0, 3)));
+        }
+
+        $where = $targetFolder === null ? '' : ' to '.($targetFolder === '' ? 'the site root' : $targetFolder);
+        $message = match ($action) {
+            'delete' => $done === 1 ? '1 item is removed.' : $done.' items are removed.',
+            'move' => $done === 1 ? 'The item is moved'.$where.'.' : $done.' items are moved'.$where.'.',
+            'copy' => $done === 1 ? 'The item is copied'.$where.'.' : $done.' items are copied'.$where.'.',
+            'chmod' => 'The permissions are changed for '.($done === 1 ? '1 item.' : $done.' items.'),
+            default => 'The action is done.',
+        };
+
+        return $this->backToFolder($website, $folder, $message);
+    }
+
     public function search(Request $request): View|RedirectResponse
     {
         if (! $request->filled('website')) {
@@ -456,11 +588,31 @@ class FileManagerController extends Controller
         }
 
         $query = trim((string) $request->query('q'));
+        $mode = $request->query('mode') === 'content' ? 'content' : 'name';
         $website = Website::findOrFail((int) $request->query('website'));
         $this->authorizeSite($request, $website);
 
         if ($query === '') {
             return redirect()->route('files.browse', $website);
+        }
+
+        if ($mode === 'content') {
+            if (mb_strlen($query) < 2 || mb_strlen($query) > 80 || preg_match('/[\x00-\x1F\x7F]/', $query) === 1) {
+                return redirect()->route('files.browse', $website)->with('error', 'Use a search text of 2 to 80 characters.');
+            }
+
+            try {
+                $items = app(SiteFiles::class)->searchContent($website->domain, $query);
+            } catch (RuntimeException $exception) {
+                return redirect()->route('files.browse', $website)->with('error', $exception->getMessage());
+            }
+
+            return view('files.search', [
+                'website' => $website,
+                'query' => $query,
+                'mode' => $mode,
+                'items' => $items,
+            ]);
         }
 
         if (strlen($query) > 80 || preg_match('#[/\\\\*?\[\]]#', $query) === 1) {
@@ -476,6 +628,7 @@ class FileManagerController extends Controller
         return view('files.search', [
             'website' => $website,
             'query' => $query,
+            'mode' => $mode,
             'items' => $items,
         ]);
     }
