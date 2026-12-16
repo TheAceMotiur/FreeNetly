@@ -148,7 +148,11 @@ class AccountLifecycle
 
         foreach (ManagedDatabase::where('user_id', $user->id)->get() as $database) {
             try {
+                foreach ($database->remoteHosts()->pluck('host')->all() as $host) {
+                    $this->databases->dropRemoteHost($database->name, $host);
+                }
                 $this->databases->drop($database->name, $database->username);
+                $database->remoteHosts()->delete();
                 $database->delete();
             } catch (Throwable $exception) {
                 $problems[] = $exception->getMessage();

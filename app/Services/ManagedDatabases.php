@@ -79,15 +79,74 @@ class ManagedDatabases
         return $password;
     }
 
+    /**
+     * Let the database user connect from a remote address. The panel makes a
+     * separate password for that host. Returns the password.
+     */
+    public function addRemoteHost(string $name, string $host): string
+    {
+        $this->assertIdentifier($name);
+        $this->assertRemoteHost($host);
+
+        $user = $this->username($name);
+        $password = Str::password(24, symbols: false);
+        $connection = $this->connection();
+        $pdo = $connection->getPdo();
+        $quotedUser = $pdo->quote($user);
+        $quotedHost = $pdo->quote($host);
+        $quotedPassword = $pdo->quote($password);
+
+        $connection->statement(
+            "CREATE USER IF NOT EXISTS {$quotedUser}@{$quotedHost} IDENTIFIED BY {$quotedPassword}"
+        );
+        $connection->statement(
+            "ALTER USER {$quotedUser}@{$quotedHost} IDENTIFIED BY {$quotedPassword}"
+        );
+        $connection->statement(
+            "GRANT ALL PRIVILEGES ON `{$name}`.* TO {$quotedUser}@{$quotedHost}"
+        );
+        $connection->statement('FLUSH PRIVILEGES');
+
+        return $password;
+    }
+
+    public function dropRemoteHost(string $name, string $host): void
+    {
+        $this->assertIdentifier($name);
+        $this->assertRemoteHost($host);
+
+        $user = $this->username($name);
+        $connection = $this->connection();
+        $pdo = $connection->getPdo();
+        $quotedUser = $pdo->quote($user);
+        $quotedHost = $pdo->quote($host);
+
+        $connection->statement("DROP USER IF EXISTS {$quotedUser}@{$quotedHost}");
+        $connection->statement('FLUSH PRIVILEGES');
+    }
+
     public function username(string $name): string
     {
         return $name.'_u';
+    }
+
+    public function isValidRemoteHost(string $host): bool
+    {
+        return preg_match('/^[A-Za-z0-9._:%-]{1,255}$/', $host) === 1
+            && ! in_array($host, ['localhost', '127.0.0.1', '::1'], true);
     }
 
     private function assertIdentifier(string $value): void
     {
         if (preg_match('/^[a-z][a-z0-9_]{1,24}$/', $value) !== 1) {
             throw new InvalidArgumentException('Invalid database name.');
+        }
+    }
+
+    private function assertRemoteHost(string $host): void
+    {
+        if (! $this->isValidRemoteHost($host)) {
+            throw new InvalidArgumentException('Invalid remote host.');
         }
     }
 }

@@ -138,6 +138,11 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->name('websites.destroy');
 
         Route::get('/databases', [DatabaseController::class, 'index'])->name('databases.index');
+        Route::get('/databases/wizard', [DatabaseController::class, 'wizard'])->name('databases.wizard');
+        Route::post('/databases/wizard', [DatabaseController::class, 'wizardStore'])->name('databases.wizard.store');
+        Route::get('/databases/remote', [DatabaseController::class, 'remote'])->name('databases.remote');
+        Route::post('/databases/remote', [DatabaseController::class, 'remoteStore'])->name('databases.remote.store');
+        Route::delete('/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('databases.remote.destroy');
         Route::post('/databases', [DatabaseController::class, 'store'])->name('databases.store');
         Route::post('/databases/{database}/password', [DatabaseController::class, 'password'])->name('databases.password');
         Route::delete('/databases/{database}', [DatabaseController::class, 'destroy'])->name('databases.destroy');
@@ -244,6 +249,16 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
     Route::middleware(['admin', 'admin.port', 'admin.ip'])->group(function () use ($emailToolRoutes) {
         Route::get('/admin', [AdminController::class, 'index'])->name('admin.index');
         Route::get('/logs', [AdminLogsController::class, 'index'])->name('admin.logs');
+
+        Route::get('/admin/databases', [DatabaseController::class, 'index'])->name('admin.databases.index');
+        Route::get('/admin/databases/wizard', [DatabaseController::class, 'wizard'])->name('admin.databases.wizard');
+        Route::post('/admin/databases/wizard', [DatabaseController::class, 'wizardStore'])->name('admin.databases.wizard.store');
+        Route::get('/admin/databases/remote', [DatabaseController::class, 'remote'])->name('admin.databases.remote');
+        Route::post('/admin/databases/remote', [DatabaseController::class, 'remoteStore'])->name('admin.databases.remote.store');
+        Route::delete('/admin/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('admin.databases.remote.destroy');
+        Route::post('/admin/databases', [DatabaseController::class, 'store'])->name('admin.databases.store');
+        Route::post('/admin/databases/{database}/password', [DatabaseController::class, 'password'])->name('admin.databases.password');
+        Route::delete('/admin/databases/{database}', [DatabaseController::class, 'destroy'])->name('admin.databases.destroy');
 
         Route::get('/accounts', [AccountController::class, 'index'])->name('accounts.index');
         Route::post('/accounts', [AccountController::class, 'store'])->name('accounts.store');

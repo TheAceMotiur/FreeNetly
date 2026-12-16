@@ -406,7 +406,12 @@ class ApiController extends Controller
             return response()->json(['message' => 'Not found.'], 404);
         }
 
+        $remoteHosts = $database->remoteHosts()->pluck('host')->all();
+
         try {
+            foreach ($remoteHosts as $host) {
+                $manager->dropRemoteHost($database->name, $host);
+            }
             $manager->drop($database->name, $database->username);
         } catch (Throwable $exception) {
             report($exception);
@@ -415,6 +420,7 @@ class ApiController extends Controller
         }
 
         $name = $database->name;
+        $database->remoteHosts()->delete();
         $database->delete();
         Audit::log('api.database.delete', 'Dropped database '.$name);
 

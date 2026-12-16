@@ -139,10 +139,12 @@ class DashboardController extends Controller
                 ],
             ],
             'databases' => [
-                'title' => 'Databases',
+                'title' => 'Database',
                 'icon' => 'database',
                 'tools' => [
-                    ['label' => 'Manage databases', 'url' => route('databases.index'), 'icon' => 'database'],
+                    ['label' => 'Databases', 'url' => route('databases.index'), 'icon' => 'database'],
+                    ['label' => 'Database Wizard', 'url' => route('databases.wizard'), 'icon' => 'database'],
+                    ['label' => 'Remote Database', 'url' => route('databases.remote'), 'icon' => 'server'],
                 ],
             ],
             'domains' => [

@@ -70,18 +70,24 @@
 
             <details class="nav-group{{ request()->routeIs('databases.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
-                    <span class="nav-title"><x-icon name="database" /> Databases</span>
+                    <span class="nav-title"><x-icon name="database" /> Database</span>
                     <x-icon name="chevron" class="nav-chevron" />
                 </summary>
                 <div class="nav-sub">
-                    <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.*') ? 'active' : '' }}">
-                        <x-icon name="database" /> Databases
-                    </a>
                     @if ($phpmyadminInstalled)
                         <a href="{{ \App\Services\PanelPorts::userBase(request()) }}/phpmyadmin-signon" target="_blank" rel="noopener" title="Open phpMyAdmin in a new tab">
                             <x-icon name="database" /> phpMyAdmin &#8599;
                         </a>
                     @endif
+                    <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.index') ? 'active' : '' }}">
+                        <x-icon name="database" /> Databases
+                    </a>
+                    <a href="{{ route('databases.wizard') }}" class="{{ request()->routeIs('databases.wizard*') ? 'active' : '' }}">
+                        <x-icon name="database" /> Database Wizard
+                    </a>
+                    <a href="{{ route('databases.remote') }}" class="{{ request()->routeIs('databases.remote*') ? 'active' : '' }}">
+                        <x-icon name="server" /> Remote Database
+                    </a>
                 </div>
             </details>
 

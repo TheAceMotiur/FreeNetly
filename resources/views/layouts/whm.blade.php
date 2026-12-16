@@ -106,9 +106,32 @@
                 </div>
             </details>
 
+            <details class="nav-group{{ request()->routeIs('admin.databases.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="database" /> Database</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    @if (is_file((string) config('panel.phpmyadmin_index')))
+                        <a href="{{ $adminBase }}/phpmyadmin-signon" target="_blank" rel="noopener">
+                            <x-icon name="database" /> phpMyAdmin &#8599;
+                        </a>
+                    @endif
+                    <a href="{{ $adminBase }}/admin/databases" class="{{ request()->routeIs('admin.databases.index') ? 'active' : '' }}">
+                        <x-icon name="database" /> Databases
+                    </a>
+                    <a href="{{ $adminBase }}/admin/databases/wizard" class="{{ request()->routeIs('admin.databases.wizard*') ? 'active' : '' }}">
+                        <x-icon name="database" /> Database Wizard
+                    </a>
+                    <a href="{{ $adminBase }}/admin/databases/remote" class="{{ request()->routeIs('admin.databases.remote*') ? 'active' : '' }}">
+                        <x-icon name="server" /> Remote Database
+                    </a>
+                </div>
+            </details>
+
             <details class="nav-group{{ request()->routeIs('admin.services.*', 'admin.terminal.*', 'admin.php-selector.*', 'admin.backups.*', 'admin.cron.*', 'packages.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
-                    <span class="nav-title"><x-icon name="server" /> Server and databases</span>
+                    <span class="nav-title"><x-icon name="server" /> Server</span>
                     <x-icon name="chevron" class="nav-chevron" />
                 </summary>
                 <div class="nav-sub">
@@ -130,11 +153,6 @@
                     <a href="{{ $adminBase }}/packages" class="{{ request()->routeIs('packages.*') ? 'active' : '' }}">
                         <x-icon name="box" /> Software packages
                     </a>
-                    @if (is_file((string) config('panel.phpmyadmin_index')))
-                        <a href="{{ $adminBase }}/phpmyadmin-signon" target="_blank" rel="noopener">
-                            <x-icon name="database" /> phpMyAdmin &#8599;
-                        </a>
-                    @endif
                 </div>
             </details>
 

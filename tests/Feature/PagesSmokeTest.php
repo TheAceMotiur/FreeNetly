@@ -76,6 +76,8 @@ class PagesSmokeTest extends TestCase
             '/files',
             '/mail',
             '/databases',
+            '/databases/wizard',
+            '/databases/remote',
             '/backups',
             '/cron',
             '/services',
@@ -108,6 +110,9 @@ class PagesSmokeTest extends TestCase
             '/admin/firewall',
             '/admin/certificate',
             '/admin/api',
+            '/admin/databases',
+            '/admin/databases/wizard',
+            '/admin/databases/remote',
         ];
 
         foreach ($pages as $path) {
@@ -141,6 +146,8 @@ class PagesSmokeTest extends TestCase
             '/files',
             '/mail',
             '/databases',
+            '/databases/wizard',
+            '/databases/remote',
             '/backups',
             '/cron',
             '/services',

@@ -65,7 +65,16 @@ class AdminController extends Controller
                 ],
             ],
             [
-                'title' => 'Server and databases',
+                'title' => 'Database',
+                'icon' => 'database',
+                'tools' => [
+                    ['label' => 'Databases', 'url' => route('admin.databases.index'), 'icon' => 'database'],
+                    ['label' => 'Database Wizard', 'url' => route('admin.databases.wizard'), 'icon' => 'database'],
+                    ['label' => 'Remote Database', 'url' => route('admin.databases.remote'), 'icon' => 'server'],
+                ],
+            ],
+            [
+                'title' => 'Server',
                 'icon' => 'server',
                 'tools' => [
                     ['label' => 'Services', 'url' => route('admin.services.index'), 'icon' => 'server'],
@@ -99,7 +108,7 @@ class AdminController extends Controller
         ];
 
         if (is_file((string) config('panel.phpmyadmin_index'))) {
-            $sections[2]['tools'][] = [
+            $sections[3]['tools'][] = [
                 'label' => 'phpMyAdmin',
                 'url' => PanelPorts::adminBase(request()).'/phpmyadmin-signon',
                 'icon' => 'database',

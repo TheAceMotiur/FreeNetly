@@ -21,7 +21,7 @@ class PanelPagesTest extends TestCase
             ->get('/')
             ->assertOk()
             ->assertSee('Tools')
-            ->assertSeeInOrder(['E-mail', 'Files', 'Databases', 'Domains', 'Metrics'])
+            ->assertSeeInOrder(['E-mail', 'Files', 'Database', 'Domains', 'Metrics'])
             ->assertSee('Statistics')
             ->assertSee('Services');
     }
@@ -93,7 +93,7 @@ class PanelPagesTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get('/admin')
             ->assertOk()
-            ->assertSeeInOrder(['Accounts', 'Domains and e-mail', 'Server and databases', 'Security', 'Maintenance'])
+            ->assertSeeInOrder(['Accounts', 'Domains and e-mail', 'Database', 'Server', 'Security', 'Maintenance'])
             ->assertSee('Server statistics')
             ->assertSee('Server information')
             ->assertSee('Service status')

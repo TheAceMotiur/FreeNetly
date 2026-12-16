@@ -1,8 +1,10 @@
-@extends('layouts.app')
+@extends($admin ? 'layouts.whm' : 'layouts.app')
 
 @section('title', 'Databases')
 
 @section('content')
+    @include('databases._tabs', ['routePrefix' => $routePrefix])
+
     @if (session('credentials'))
         @php($credentials = session('credentials'))
         <div class="flash ok">
@@ -18,7 +20,7 @@
 
     <div class="panel">
         <h2>Add a database</h2>
-        <form method="POST" action="{{ route('databases.store') }}">
+        <form method="POST" action="{{ route($routePrefix.'.store') }}">
             @csrf
             <div class="field">
                 <label>
@@ -41,6 +43,9 @@
             <tr>
                 <th>Database</th>
                 <th>User</th>
+                @if ($admin)
+                    <th>Owner</th>
+                @endif
                 <th>Size</th>
                 <th>Created</th>
                 <th></th>
@@ -49,27 +54,32 @@
             <tbody>
             @forelse ($databases as $database)
                 <tr>
-                    <td>{{ $database->name }}</td>
-                    <td class="muted">{{ $database->username }}</td>
-                    <td class="muted">{{ \App\Services\SystemInfo::formatBytes((int) ($sizes[$database->id] ?? 0)) }}</td>
-                    <td class="muted">{{ $database->created_at?->format('Y-m-d H:i') }}</td>
-                    <td style="text-align:right">
-                        <form method="POST" action="{{ route('databases.password', $database) }}" class="inline"
-                              onsubmit="return confirm('Set a new password for {{ $database->username }}? Your site needs the new password in its config file.');">
-                            @csrf
-                            <button type="submit" class="btn ghost small">New password</button>
-                        </form>
-                        <form method="POST" action="{{ route('databases.destroy', $database) }}" class="inline"
-                              onsubmit="return confirm('Drop database {{ $database->name }} and its user? All data in it is lost.');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn danger small">Drop</button>
-                        </form>
+                    <td data-label="Database">{{ $database->name }}</td>
+                    <td class="muted" data-label="User">{{ $database->username }}</td>
+                    @if ($admin)
+                        <td class="muted" data-label="Owner">{{ $database->user?->loginName() ?? '—' }}</td>
+                    @endif
+                    <td class="muted" data-label="Size">{{ \App\Services\SystemInfo::formatBytes((int) ($sizes[$database->id] ?? 0)) }}</td>
+                    <td class="muted" data-label="Created">{{ $database->created_at?->format('Y-m-d H:i') }}</td>
+                    <td style="text-align:right" data-label="">
+                        <div class="row-actions">
+                            <form method="POST" action="{{ route($routePrefix.'.password', $database) }}" class="inline"
+                                  onsubmit="return confirm('Set a new password for {{ $database->username }}? Your site needs the new password in its config file.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">New password</button>
+                            </form>
+                            <form method="POST" action="{{ route($routePrefix.'.destroy', $database) }}" class="inline"
+                                  onsubmit="return confirm('Drop database {{ $database->name }} and its user? All data in it is lost.');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn danger small">Drop</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
-                            @empty
+            @empty
                 <tr>
-                    <td colspan="5" class="muted">No databases yet.</td>
+                    <td colspan="{{ $admin ? 6 : 5 }}" class="muted">No databases yet.</td>
                 </tr>
             @endforelse
             </tbody>

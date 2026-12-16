@@ -136,6 +136,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Site tools**: read the access and error log, and see the disk usage.
 - **Databases**: create a MariaDB database with its own user and a generated
   password, or drop both.
+- **Database group**: the user panel and WHM sidebar have a Database group
+  with phpMyAdmin, Databases, Database Wizard and Remote Database. The wizard
+  makes a database and its user in one step. Remote Database lets a database
+  user connect from a remote IP address or host name with its own password.
 - **Backups**: make a full backup (all sites and databases) or one site, then
   download, restore or delete it. An account restores its own site backups in
   the user panel. A daily job runs at 02:30.
