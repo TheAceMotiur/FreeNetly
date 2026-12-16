@@ -10,10 +10,37 @@ use App\Services\Audit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class WordPressController extends Controller
 {
+    /**
+     * The languages that WordPress can be installed in.
+     *
+     * @var array<string, string>
+     */
+    public const LOCALES = [
+        'en_US' => 'English (United States)',
+        'en_GB' => 'English (United Kingdom)',
+        'de_DE' => 'Deutsch',
+        'fr_FR' => 'Français',
+        'es_ES' => 'Español',
+        'it_IT' => 'Italiano',
+        'pt_BR' => 'Português do Brasil',
+        'nl_NL' => 'Nederlands',
+        'pl_PL' => 'Polski',
+        'ru_RU' => 'Русский',
+        'tr_TR' => 'Türkçe',
+        'id_ID' => 'Bahasa Indonesia',
+        'hi_IN' => 'हिन्दी',
+        'bn_BD' => 'বাংলা',
+        'zh_CN' => '简体中文',
+        'ja' => '日本語',
+        'ar' => 'العربية',
+        'ur_PK' => 'اردو',
+    ];
+
     public function index(Request $request): View
     {
         $user = $request->user();
@@ -27,6 +54,7 @@ class WordPressController extends Controller
                 ->latest()
                 ->limit(5)
                 ->get(),
+            'locales' => self::LOCALES,
         ]);
     }
 
@@ -38,6 +66,17 @@ class WordPressController extends Controller
             'website_id' => ['required', 'integer', 'exists:websites,id'],
             'title' => ['required', 'string', 'max:200'],
             'email' => ['required', 'string', 'email', 'max:190'],
+            'admin_user' => ['nullable', 'string', 'max:30', 'regex:/^[a-z0-9._-]{3,30}$/'],
+            'admin_password' => ['nullable', 'string', 'min:12', 'max:64', 'regex:/[A-Za-z]/', 'regex:/[0-9]/'],
+            'locale' => ['nullable', 'string', Rule::in(array_keys(self::LOCALES))],
+            'table_prefix' => ['nullable', 'string', 'max:12', 'regex:/^[A-Za-z0-9_]+$/'],
+            'noindex' => ['nullable', 'boolean'],
+        ], [
+            'admin_user.regex' => 'Use 3 to 30 lowercase letters, numbers, dots, dashes or underscores for the admin user.',
+            'admin_password.min' => 'The admin password needs 12 characters or more.',
+            'admin_password.regex' => 'The admin password needs letters and numbers.',
+            'table_prefix.regex' => 'Use 1 to 12 letters, numbers or underscores for the table prefix.',
+            'locale.in' => 'Choose one of the listed languages.',
         ]);
 
         $website = Website::findOrFail($data['website_id']);
@@ -54,6 +93,14 @@ class WordPressController extends Controller
         $name = 'wp_'.trim(substr($slug, 0, 14), '_').'_'.Str::lower(Str::random(4));
         $name = preg_match('/^[a-z][a-z0-9_]{1,24}$/', $name) === 1 ? $name : 'wp_site_'.Str::lower(Str::random(4));
 
+        $adminUser = filled($data['admin_user'] ?? null) ? (string) $data['admin_user'] : 'admin';
+        $locale = filled($data['locale'] ?? null) ? (string) $data['locale'] : 'en_US';
+        $prefix = filled($data['table_prefix'] ?? null) ? (string) $data['table_prefix'] : 'wp_';
+        $password = filled($data['admin_password'] ?? null)
+            ? (string) $data['admin_password']
+            : Str::password(16, symbols: false);
+        $blogPublic = $request->boolean('noindex') ? 0 : 1;
+
         $task = PanelTask::create([
             'user_id' => $owner->id,
             'type' => 'wordpress',
@@ -63,7 +110,11 @@ class WordPressController extends Controller
                 'title' => $data['title'],
                 'email' => $data['email'],
                 'name' => $name,
-                'admin_password' => Str::password(16, symbols: false),
+                'admin_user' => $adminUser,
+                'admin_password' => $password,
+                'locale' => $locale,
+                'table_prefix' => $prefix,
+                'blog_public' => $blogPublic,
             ],
         ]);
 

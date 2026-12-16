@@ -2529,6 +2529,10 @@ EOF
         title="${5:-}"
         email="${6:-}"
         adminpass="${7:-}"
+        adminuser="${8:-admin}"
+        locale="${9:-en_US}"
+        dbprefix="${10:-wp_}"
+        blogpublic="${11:-1}"
         docroot="$WEB_ROOT/$domain/public_html"
         user=$(site_user "$domain")
 
@@ -2542,6 +2546,22 @@ EOF
 
         if [ "${#adminpass}" -lt 8 ] || [ "${#adminpass}" -gt 64 ] || [[ "$adminpass" == *$'\n'* ]]; then
             fail "The WordPress admin password is not valid."
+        fi
+
+        if [[ ! "$adminuser" =~ ^[a-z0-9._-]{3,30}$ ]]; then
+            fail "The WordPress admin user is not valid."
+        fi
+
+        if [[ ! "$locale" =~ ^[a-z]{2,3}(_[A-Z]{2})?$ ]]; then
+            fail "The WordPress language is not valid."
+        fi
+
+        if [[ ! "$dbprefix" =~ ^[A-Za-z0-9_]{1,12}$ ]]; then
+            fail "The WordPress table prefix is not valid."
+        fi
+
+        if [[ "$blogpublic" != "0" && "$blogpublic" != "1" ]]; then
+            fail "The WordPress search engine setting is not valid."
         fi
 
         if [ "${#title}" -gt 200 ] || [[ "$title" == *$'\n'* ]]; then
@@ -2569,20 +2589,26 @@ EOF
         chown "$user:$user" "$cache"
 
         if ! runuser -u "$user" -- env WP_CLI_CACHE_DIR="$cache" wp core download \
-            --path="$docroot" --locale=en_US --quiet; then
+            --path="$docroot" --locale="$locale" --quiet; then
             fail "WordPress could not be downloaded."
         fi
 
         if ! runuser -u "$user" -- wp config create --path="$docroot" \
             --dbname="$db" --dbuser="$dbuser" --dbpass="$dbpass" --dbhost=localhost \
-            --skip-check --quiet; then
+            --dbprefix="$dbprefix" --skip-check --quiet; then
             fail "The WordPress config could not be written."
         fi
 
         if ! runuser -u "$user" -- wp core install --path="$docroot" \
-            --url="http://$domain" --title="$title" --admin_user=admin \
+            --url="http://$domain" --title="$title" --admin_user="$adminuser" \
             --admin_email="$email" --admin_password="$adminpass" --skip-email --quiet; then
             fail "WordPress could not be installed."
+        fi
+
+        if [ "$blogpublic" = "0" ]; then
+            if ! runuser -u "$user" -- wp option update blog_public 0 --path="$docroot" --quiet; then
+                fail "The WordPress search engine setting could not be saved."
+            fi
         fi
 
         chown -R "$user:$user" "$docroot"

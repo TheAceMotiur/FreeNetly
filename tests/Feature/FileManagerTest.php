@@ -144,6 +144,152 @@ class FileManagerTest extends TestCase
             ->assertRedirect(route('files.browse', $site));
     }
 
+    public function test_several_files_are_uploaded_at_once(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('write')->once()
+                ->with('example.com', 'public_html/a.txt', 'one', false)->andReturnNull();
+            $files->shouldReceive('write')->once()
+                ->with('example.com', 'public_html/b.txt', 'two', false)->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->post(route('files.upload', $site), [
+                'path' => 'public_html',
+                'files' => [
+                    UploadedFile::fake()->createWithContent('a.txt', 'one'),
+                    UploadedFile::fake()->createWithContent('b.txt', 'two'),
+                ],
+            ])
+            ->assertRedirect(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertSessionHas('status', '2 files are uploaded.');
+    }
+
+    public function test_an_upload_without_a_file_is_refused(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldNotReceive('write');
+        });
+
+        $this->actingAs($owner)
+            ->from(route('files.browse', $site))
+            ->post(route('files.upload', $site), ['path' => 'public_html'])
+            ->assertSessionHasErrors('files');
+    }
+
+    public function test_a_new_empty_file_opens_in_the_editor(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('write')->once()
+                ->with('example.com', 'public_html/notes.txt', '', false)->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->post(route('files.new', $site), ['path' => 'public_html', 'name' => 'notes.txt'])
+            ->assertRedirect(route('files.edit', ['website' => $site, 'path' => 'public_html/notes.txt']))
+            ->assertSessionHas('status', 'The file notes.txt is created.');
+    }
+
+    public function test_an_image_preview_shows_the_image(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) use ($png) {
+            $files->shouldReceive('download')->once()
+                ->with('example.com', 'public_html/logo.png')
+                ->andReturn($png);
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.preview', ['website' => $site, 'path' => 'public_html/logo.png']))
+            ->assertOk()
+            ->assertSee('data:image/png;base64,'.base64_encode($png), false)
+            ->assertSee('Download');
+    }
+
+    public function test_a_non_image_file_is_not_previewed(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldNotReceive('download');
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.preview', ['website' => $site, 'path' => 'public_html/index.php']))
+            ->assertRedirect(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertSessionHas('error');
+    }
+
+    public function test_a_large_image_is_not_previewed(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('download')->once()->andReturn(str_repeat('x', 5242881));
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.preview', ['website' => $site, 'path' => 'public_html/big.png']))
+            ->assertRedirect(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertSessionHas('error', 'This image is larger than 5 MB. Download it to look at it.');
+    }
+
+    public function test_the_list_can_be_sorted_by_size(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('list')->once()->andReturn([
+                ['name' => 'small.txt', 'is_dir' => false, 'is_link' => false, 'size' => 10, 'modified' => 1700000000],
+                ['name' => 'big.txt', 'is_dir' => false, 'is_link' => false, 'size' => 900, 'modified' => 1700000000],
+            ]);
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.browse', ['website' => $site, 'sort' => 'size', 'dir' => 'desc']))
+            ->assertOk()
+            ->assertSeeInOrder(['big.txt', 'small.txt']);
+    }
+
+    public function test_a_file_can_be_zipped_and_an_image_shows_a_preview_button(): void
+    {
+        $owner = User::factory()->create(['role' => 'operator']);
+        $site = $this->site($owner, 'example.com');
+
+        $this->mockFiles(function (Mockery\MockInterface $files) {
+            $files->shouldReceive('list')->once()->andReturn([
+                ['name' => 'photo.jpg', 'is_dir' => false, 'is_link' => false, 'size' => 10, 'modified' => 1700000000],
+            ]);
+            $files->shouldReceive('archive')->once()
+                ->with('example.com', 'public_html/photo.jpg', 'photo.jpg.zip')->andReturnNull();
+        });
+
+        $this->actingAs($owner)
+            ->get(route('files.browse', ['website' => $site, 'path' => 'public_html']))
+            ->assertOk()
+            ->assertSee('Preview')
+            ->assertSee('photo.jpg.zip');
+
+        $this->actingAs($owner)
+            ->post(route('files.archive', $site), ['path' => 'public_html/photo.jpg', 'name' => 'photo.jpg.zip'])
+            ->assertSessionHas('status');
+    }
+
     private function site(User $owner, string $domain): Website
     {
         return Website::create([

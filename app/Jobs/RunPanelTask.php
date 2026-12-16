@@ -115,9 +115,25 @@ class RunPanelTask implements ShouldQueue
         $adminPassword = (string) ($payload['admin_password'] ?? '');
         $title = (string) ($payload['title'] ?? '');
         $email = (string) ($payload['email'] ?? '');
+        $adminUser = filled($payload['admin_user'] ?? null) ? (string) $payload['admin_user'] : 'admin';
+        $locale = filled($payload['locale'] ?? null) ? (string) $payload['locale'] : 'en_US';
+        $prefix = filled($payload['table_prefix'] ?? null) ? (string) $payload['table_prefix'] : 'wp_';
+        $blogPublic = (int) ($payload['blog_public'] ?? 1) === 0 ? '0' : '1';
 
         if (preg_match('/^[a-z][a-z0-9_]{1,24}$/', $name) !== 1) {
             throw new RuntimeException('The database name is not valid.');
+        }
+
+        if (preg_match('/^[a-z0-9._-]{3,30}$/', $adminUser) !== 1) {
+            throw new RuntimeException('The WordPress admin user is not valid.');
+        }
+
+        if (preg_match('/^[a-z]{2,3}(_[A-Z]{2})?$/', $locale) !== 1) {
+            throw new RuntimeException('The WordPress language is not valid.');
+        }
+
+        if (preg_match('/^[A-Za-z0-9_]{1,12}$/', $prefix) !== 1) {
+            throw new RuntimeException('The WordPress table prefix is not valid.');
         }
 
         $dbPassword = $databases->create($name);
@@ -138,6 +154,10 @@ class RunPanelTask implements ShouldQueue
                 $title,
                 $email,
                 $adminPassword,
+                $adminUser,
+                $locale,
+                $prefix,
+                $blogPublic,
             );
         } catch (Throwable $exception) {
             try {
@@ -154,9 +174,10 @@ class RunPanelTask implements ShouldQueue
         return [
             'message' => 'WordPress is installed on '.$website->domain.'.',
             'url' => 'http://'.$website->domain.'/wp-admin',
-            'user' => 'admin',
+            'user' => $adminUser,
             'password' => $adminPassword,
             'database' => $database->name,
+            'locale' => $locale,
         ];
     }
 

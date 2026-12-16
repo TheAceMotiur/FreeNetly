@@ -168,7 +168,9 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/websites/{website}/files', [FileManagerController::class, 'browse'])->name('files.browse');
         Route::post('/websites/{website}/files/upload', [FileManagerController::class, 'upload'])->name('files.upload');
         Route::post('/websites/{website}/files/folder', [FileManagerController::class, 'folder'])->name('files.folder');
+        Route::post('/websites/{website}/files/new', [FileManagerController::class, 'newFile'])->name('files.new');
         Route::get('/websites/{website}/files/edit', [FileManagerController::class, 'edit'])->name('files.edit');
+        Route::get('/websites/{website}/files/preview', [FileManagerController::class, 'preview'])->name('files.preview');
         Route::post('/websites/{website}/files/save', [FileManagerController::class, 'save'])->name('files.save');
         Route::post('/websites/{website}/files/delete', [FileManagerController::class, 'delete'])->name('files.delete');
         Route::post('/websites/{website}/files/rename', [FileManagerController::class, 'rename'])->name('files.rename');

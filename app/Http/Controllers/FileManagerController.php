@@ -24,6 +24,18 @@ class FileManagerController extends Controller
 
     private const NAME_PATTERN = '/^[A-Za-z0-9._ -]{1,100}$/';
 
+    private const PREVIEW_BYTES = 5242880;
+
+    private const IMAGE_TYPES = [
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        'bmp' => 'image/bmp',
+        'ico' => 'image/x-icon',
+    ];
+
     public function pick(Request $request): View|RedirectResponse
     {
         $user = $request->user();
@@ -43,6 +55,11 @@ class FileManagerController extends Controller
         $this->authorizeSite($request, $website);
         $path = $this->path($request->query('path'), false);
 
+        $sort = in_array($request->query('sort'), ['name', 'size', 'modified'], true)
+            ? (string) $request->query('sort')
+            : 'name';
+        $direction = $request->query('dir') === 'desc' ? 'desc' : 'asc';
+
         $error = null;
 
         try {
@@ -58,9 +75,12 @@ class FileManagerController extends Controller
             'website' => $website,
             'path' => $path,
             'parent' => $this->parent($path),
-            'items' => $items,
+            'items' => $this->sortItems($items, $sort, $direction),
             'crumbs' => $this->crumbs($path),
             'error' => $error,
+            'sort' => $sort,
+            'dir' => $direction,
+            'imageTypes' => array_keys(self::IMAGE_TYPES),
         ]);
     }
 
@@ -70,36 +90,87 @@ class FileManagerController extends Controller
 
         $request->validate([
             'path' => ['nullable', 'string', 'max:1000'],
-            'file' => ['required', 'file', 'max:32768'],
             'overwrite' => ['nullable', 'boolean'],
+            'files' => ['nullable', 'array', 'max:20'],
+            'files.*' => ['file', 'max:32768'],
+            'file' => ['nullable', 'file', 'max:32768'],
         ]);
 
-        $path = $this->path($request->input('path'));
-        $name = $this->name((string) $request->file('file')->getClientOriginalName());
-        $target = $this->join($path, $name);
+        $uploads = $request->file('files') ?? [];
 
-        if ($problem = $this->diskProblem($request, (int) $request->file('file')->getSize())) {
+        if ($request->hasFile('file')) {
+            $uploads[] = $request->file('file');
+        }
+
+        if ($uploads === []) {
+            throw ValidationException::withMessages(['files' => 'Choose at least one file to upload.']);
+        }
+
+        $path = $this->path($request->input('path'));
+        $total = array_sum(array_map(fn ($upload): int => (int) $upload->getSize(), $uploads));
+
+        if ($problem = $this->diskProblem($request, $total)) {
             return back()->with('error', $problem);
         }
 
-        // A failed read must stop the upload. An empty string would save an
-        // empty file and hide the problem.
-        $source = $request->file('file')->getRealPath();
-        $content = $source !== false && is_readable($source) ? file_get_contents($source) : false;
+        $saved = [];
 
-        if ($content === false) {
-            return back()->with('error', 'The file could not be read from this computer. Try the upload again.');
-        }
+        foreach ($uploads as $upload) {
+            $name = $this->name((string) $upload->getClientOriginalName());
+            $target = $this->join($path, $name);
 
-        try {
-            $files->write($website->domain, $target, $content, $request->boolean('overwrite'));
-        } catch (RuntimeException $exception) {
-            return back()->with('error', 'The upload failed: '.$exception->getMessage());
+            // A failed read must stop the upload. An empty string would save
+            // an empty file and hide the problem.
+            $source = $upload->getRealPath();
+            $content = $source !== false && is_readable($source) ? file_get_contents($source) : false;
+
+            if ($content === false) {
+                return back()->with('error', 'The file '.$name.' could not be read from this computer. Try the upload again.');
+            }
+
+            try {
+                $files->write($website->domain, $target, $content, $request->boolean('overwrite'));
+            } catch (RuntimeException $exception) {
+                $done = $saved === [] ? '' : ' These files are uploaded: '.implode(', ', $saved).'.';
+
+                return back()->with('error', 'The upload of '.$name.' failed: '.$exception->getMessage().$done);
+            }
+
+            $saved[] = $name;
         }
 
         AccountUsage::forget($request->user());
 
-        return $this->backToFolder($website, $path, 'The file '.$name.' is uploaded.');
+        $message = count($saved) === 1
+            ? 'The file '.$saved[0].' is uploaded.'
+            : count($saved).' files are uploaded.';
+
+        return $this->backToFolder($website, $path, $message);
+    }
+
+    public function newFile(Request $request, Website $website, SiteFiles $files): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        $request->validate([
+            'path' => ['nullable', 'string', 'max:1000'],
+            'name' => ['required', 'string', 'max:100', self::NAME_RULE],
+        ]);
+
+        $path = $this->path($request->input('path'));
+        $name = $this->name((string) $request->input('name'));
+        $target = $this->join($path, $name);
+
+        try {
+            $files->write($website->domain, $target, '', false);
+        } catch (RuntimeException $exception) {
+            return back()->with('error', 'The file could not be created: '.$exception->getMessage());
+        }
+
+        AccountUsage::forget($request->user());
+
+        return redirect()->route('files.edit', ['website' => $website, 'path' => $target])
+            ->with('status', 'The file '.$name.' is created.');
     }
 
     public function folder(Request $request, Website $website, SiteFiles $files): RedirectResponse
@@ -149,6 +220,40 @@ class FileManagerController extends Controller
             'path' => $path,
             'parent' => $this->parent($path),
             'content' => $content,
+        ]);
+    }
+
+    public function preview(Request $request, Website $website, SiteFiles $files): View|RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+        $path = $this->path($request->query('path'), false);
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $parent = $this->parent($path);
+
+        if ($path === '' || ! isset(self::IMAGE_TYPES[$extension])) {
+            return redirect()->route('files.browse', ['website' => $website, 'path' => $parent])
+                ->with('error', 'Only image files (JPG, PNG, GIF, WEBP, BMP, ICO) can be previewed.');
+        }
+
+        try {
+            $bytes = $files->download($website->domain, $path);
+        } catch (RuntimeException $exception) {
+            return redirect()->route('files.browse', ['website' => $website, 'path' => $parent])
+                ->with('error', $exception->getMessage());
+        }
+
+        if (strlen($bytes) > self::PREVIEW_BYTES) {
+            return redirect()->route('files.browse', ['website' => $website, 'path' => $parent])
+                ->with('error', 'This image is larger than 5 MB. Download it to look at it.');
+        }
+
+        return view('files.preview', [
+            'website' => $website,
+            'path' => $path,
+            'parent' => $parent,
+            'mime' => self::IMAGE_TYPES[$extension],
+            'data' => base64_encode($bytes),
+            'size' => strlen($bytes),
         ]);
     }
 
@@ -411,6 +516,31 @@ class FileManagerController extends Controller
             $this->parent($path),
             ($move ? 'Moved ' : 'Copied ').basename($path).' to '.($folder === '' ? 'the site root' : $folder).'.',
         );
+    }
+
+    /**
+     * @param  list<array{name: string, is_dir: bool, is_link: bool, size: int, modified: int}>  $items
+     * @return list<array{name: string, is_dir: bool, is_link: bool, size: int, modified: int}>
+     */
+    private function sortItems(array $items, string $sort, string $direction): array
+    {
+        $factor = $direction === 'desc' ? -1 : 1;
+
+        usort($items, function (array $a, array $b) use ($sort, $factor): int {
+            if ($a['is_dir'] !== $b['is_dir']) {
+                return $a['is_dir'] ? -1 : 1;
+            }
+
+            $cmp = match ($sort) {
+                'size' => ((int) ($a['size'] ?? 0)) <=> ((int) ($b['size'] ?? 0)),
+                'modified' => ((int) ($a['modified'] ?? 0)) <=> ((int) ($b['modified'] ?? 0)),
+                default => strcasecmp($a['name'], $b['name']),
+            };
+
+            return $cmp !== 0 ? $cmp * $factor : strcasecmp($a['name'], $b['name']);
+        });
+
+        return $items;
     }
 
     /**

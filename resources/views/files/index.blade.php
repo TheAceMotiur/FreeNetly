@@ -3,6 +3,20 @@
 @section('title', 'File manager')
 
 @section('content')
+    @php
+        $sortLink = function (string $column) use ($website, $path, $sort, $dir): string {
+            $next = $sort === $column && $dir === 'asc' ? 'desc' : 'asc';
+            $params = ['website' => $website, 'sort' => $column, 'dir' => $next];
+
+            if ($path !== '') {
+                $params['path'] = $path;
+            }
+
+            return route('files.browse', $params);
+        };
+        $sortMark = fn (string $column): string => $sort === $column ? ($dir === 'asc' ? ' ↑' : ' ↓') : '';
+    @endphp
+
     <div class="panel">
         <h2>{{ $website->domain }}</h2>
 
@@ -35,18 +49,18 @@
                 <input type="hidden" name="path" value="{{ $path }}">
                 <div class="field">
                     <label>
-                        Upload a file
-                        <input type="file" name="file" required>
+                        Upload files (up to 20 at once)
+                        <input type="file" name="files[]" multiple required>
                     </label>
                     <label style="max-width:none;display:flex;align-items:center;gap:6px;font-size:13px">
                         <input type="checkbox" name="overwrite" value="1" style="width:auto;margin:0">
-                        Replace an existing file
+                        Replace existing files
                     </label>
                     <button type="submit" class="btn">Upload</button>
                 </div>
             </form>
 
-            <form method="POST" action="{{ route('files.folder', $website) }}" style="flex:1;min-width:240px">
+            <form method="POST" action="{{ route('files.folder', $website) }}" style="flex:1;min-width:220px">
                 @csrf
                 <input type="hidden" name="path" value="{{ $path }}">
                 <div class="field">
@@ -55,6 +69,18 @@
                         <input type="text" name="name" required maxlength="100">
                     </label>
                     <button type="submit" class="btn ghost">Create folder</button>
+                </div>
+            </form>
+
+            <form method="POST" action="{{ route('files.new', $website) }}" style="flex:1;min-width:220px">
+                @csrf
+                <input type="hidden" name="path" value="{{ $path }}">
+                <div class="field">
+                    <label>
+                        New file
+                        <input type="text" name="name" required maxlength="100" placeholder="for example notes.txt">
+                    </label>
+                    <button type="submit" class="btn ghost">Create file</button>
                 </div>
             </form>
         </div>
@@ -66,9 +92,9 @@
         <table>
             <thead>
             <tr>
-                <th>Name</th>
-                <th>Size</th>
-                <th>Changed</th>
+                <th><a href="{{ $sortLink('name') }}">Name{{ $sortMark('name') }}</a></th>
+                <th><a href="{{ $sortLink('size') }}">Size{{ $sortMark('size') }}</a></th>
+                <th><a href="{{ $sortLink('modified') }}">Changed{{ $sortMark('modified') }}</a></th>
                 <th></th>
             </tr>
             </thead>
@@ -83,6 +109,7 @@
 
             @forelse ($items as $item)
                 @php($child = $path === '' ? $item['name'] : $path.'/'.$item['name'])
+                @php($isImage = ! $item['is_dir'] && in_array(strtolower(pathinfo($item['name'], PATHINFO_EXTENSION)), $imageTypes, true))
                 <tr>
                     <td>
                         @if ($item['is_link'])
@@ -103,17 +130,20 @@
                             <div class="more-box">
                                 @unless ($item['is_dir'])
                                     <a class="btn ghost small" href="{{ route('files.download', ['website' => $website, 'path' => $child]) }}">Download</a>
+                                    @if ($isImage)
+                                        <a class="btn ghost small" href="{{ route('files.preview', ['website' => $website, 'path' => $child]) }}">Preview</a>
+                                    @endif
                                 @endunless
 
-                                @if ($item['is_dir'])
-                                    <form method="POST" action="{{ route('files.archive', $website) }}" class="inline">
-                                        @csrf
-                                        <input type="hidden" name="path" value="{{ $child }}">
-                                        <input type="text" name="name" value="{{ $item['name'] }}.zip" maxlength="76"
-                                               aria-label="Archive name for {{ $item['name'] }}">
-                                        <button type="submit" class="btn ghost small">Zip</button>
-                                    </form>
-                                @elseif (str_ends_with(strtolower($item['name']), '.zip'))
+                                <form method="POST" action="{{ route('files.archive', $website) }}" class="inline">
+                                    @csrf
+                                    <input type="hidden" name="path" value="{{ $child }}">
+                                    <input type="text" name="name" value="{{ $item['name'] }}.zip" maxlength="76"
+                                           aria-label="Archive name for {{ $item['name'] }}">
+                                    <button type="submit" class="btn ghost small">Zip</button>
+                                </form>
+
+                                @if (! $item['is_dir'] && str_ends_with(strtolower($item['name']), '.zip'))
                                     <form method="POST" action="{{ route('files.extract', $website) }}" class="inline">
                                         @csrf
                                         <input type="hidden" name="path" value="{{ $child }}">
@@ -182,8 +212,9 @@
         @endif
 
         <p class="muted" style="font-size:12px;padding:8px 10px 0">
-            Text files up to 1 MB open in the editor. Uploads are limited to 32 MB and downloads to 64 MB.
-            Up to 500 items are listed.
+            Text files up to 1 MB open in the editor. You can upload up to 20 files at once, each up to 32 MB.
+            Downloads go up to 64 MB. Image previews (JPG, PNG, GIF, WEBP, BMP, ICO) go up to 5 MB.
+            Click a column title to sort. Up to 500 items are listed.
         </p>
     </div>
 @endsection

@@ -256,16 +256,22 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Packages** (admin panel, system packages): install or remove software from a fixed
   catalog, and install system updates. The catalog is
   `/usr/local/share/freenetly/packages.conf`.
-- **File manager**: browse the site folder, upload files, create folders,
-  edit text files up to 1 MB, rename and delete.   Download a file, copy or move it, make a zip archive, unpack a zip file, set
-  permissions and search by name. Every action goes through the root helper, so
+- **File manager**: browse the site folder, upload up to 20 files at once,
+  create folders and empty files, edit text files up to 1 MB, rename and
+  delete. Download a file, look at image previews (JPG, PNG, GIF, WEBP, BMP,
+  ICO up to 5 MB), copy or move it, make a zip archive of a file or folder,
+  unpack a zip file, set permissions, sort the list by name, size or changed
+  time, and search by name. Every action goes through the root helper, so
   paths stay inside the site.
 - **FTP accounts**: add an FTP login for a site with a generated password.
   The login is a system user with no shell and sees only its site folder. The
   server accepts plain FTP and explicit FTPS (FTP over TLS).
 - **Parked domains**: point another domain at an existing site.
-- **WordPress**: install WordPress on a site with one button. The task runs in
-  the queue and the page shows the admin login when it is done.
+- **WordPress**: install WordPress on a site with one button. Pick the
+  language, the admin user, the admin password (or leave it empty for a strong
+  one), the database table prefix, and ask search engines not to list the site
+  yet. The task runs in the queue and the page shows the admin login when it
+  is done.
 - **Staging copy**: copy a site to a new domain, with or without a database.
   A database copy goes into a new database with its own user. Push the staging
   files back to the live site; tick "database too" to copy the staging database
