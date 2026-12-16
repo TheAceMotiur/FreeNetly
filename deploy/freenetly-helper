@@ -585,6 +585,26 @@ site_php_socket() {
     fi
 }
 
+# Print the DS record lines of the KSK keys in one DNSSEC key folder.
+dnssec_ds_lines() {
+    local dir="$1" key flags out line
+
+    [ -d "$dir" ] || return 0
+
+    for key in "$dir"/K*.key; do
+        [ -f "$key" ] || continue
+        flags=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "DNSKEY") { print $(i + 1); exit } }' "$key")
+        [ "$flags" = "257" ] || continue
+        out=$(dnssec-dsfromkey -2 "$key" 2>/dev/null || true)
+        [ -n "$out" ] || continue
+
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            printf 'ds=%s\n' "$line"
+        done <<< "$out"
+    done
+}
+
 wait_socket_gone() {
     local domain="$1"
     local socket="${2:-$(site_socket "$domain")}"
@@ -1195,6 +1215,93 @@ case "$action" in
         printf 'uid=%s\n' "$pw_uid"
         printf 'name=%s\n' "${gecos_name:-$username}"
         printf 'groups=%s\n' "$groups"
+        ;;
+
+    subdomain:add)
+        subdomain=$(require_domain "${1:-}")
+        parent=$(require_domain "${2:-}")
+        root="${3:-}"
+        config="$SITES_AVAILABLE/$parent.conf"
+        sub_config="$SITES_AVAILABLE/$subdomain.conf"
+
+        if [ -z "$root" ] || [[ ! "$root" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$root" == *..* ]]; then
+            fail "The subdomain folder is not valid."
+        fi
+
+        if [ "${subdomain%."$parent"}" = "$subdomain" ]; then
+            fail "The subdomain must end with .$parent."
+        fi
+
+        if [ ! -f "$config" ]; then
+            fail "The site $parent does not exist."
+        fi
+
+        if [ -f "$sub_config" ]; then
+            fail "The subdomain $subdomain already exists."
+        fi
+
+        if grep -qiE "^[[:space:]]*Server(Name|Alias)[[:space:]].*(^|[[:space:]])${subdomain}([[:space:]]|$)" "$config"; then
+            fail "The name $subdomain is already used by $parent."
+        fi
+
+        if [ ! -f "$TEMPLATE" ]; then
+            fail "The vhost template is missing."
+        fi
+
+        user=$(site_user "$parent")
+
+        if ! id -u "$user" >/dev/null 2>&1; then
+            fail "The user of the parent site is missing."
+        fi
+
+        docroot="$WEB_ROOT/$parent/public_html/$root"
+        mkdir -p "$docroot"
+
+        if [ ! -f "$docroot/index.html" ]; then
+            printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body><h1>%s</h1><p>This subdomain is ready. Replace this page with your own website.</p></body></html>\n' \
+                "$subdomain" "$subdomain" > "$docroot/index.html"
+        fi
+
+        fix_owner "$parent" "$user"
+        socket=$(site_php_socket "$parent")
+
+        sed -e "s|__DOMAIN__|$subdomain|g" \
+            -e "s|__DOCROOT__|$docroot|g" \
+            -e "s|__LOG_DIR__|$LOG_DIR|g" \
+            -e "s|__SOCKET__|$socket|g" \
+            "$TEMPLATE" > "$sub_config"
+        chmod 0644 "$sub_config"
+
+        if ! a2ensite "$subdomain" >/dev/null 2>&1; then
+            rm -f "$sub_config"
+            fail "Apache could not enable the subdomain."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            a2dissite "$subdomain" >/dev/null 2>&1 || true
+            rm -f "$sub_config"
+            fail "Apache rejected the configuration for $subdomain."
+        fi
+
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "The subdomain $subdomain is ready in $docroot."
+        ;;
+
+    subdomain:remove)
+        subdomain=$(require_domain "${1:-}")
+        a2dissite "$subdomain" >/dev/null 2>&1 || true
+        rm -f "$SITES_AVAILABLE/$subdomain.conf" "$SITES_AVAILABLE/$subdomain-ssl.conf"
+
+        if [ -f "$SITES_AVAILABLE/$subdomain.conf" ]; then
+            fail "The subdomain $subdomain could not be removed."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            fail "Apache rejected the configuration after the subdomain was removed."
+        fi
+
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "The subdomain $subdomain is removed."
         ;;
 
     site:create)
@@ -3114,6 +3221,176 @@ EOF
         echo "The mailbox $email is removed."
         ;;
 
+    network:dns)
+        host=$(require_host "${1:-}")
+
+        if command -v dig >/dev/null 2>&1; then
+            if ! output=$(timeout 15 dig +noall +answer +time=3 +tries=1 "$host" 2>&1); then
+                fail "The DNS lookup failed."
+            fi
+
+            if [ -z "$output" ]; then
+                echo "No DNS record was found for $host."
+            else
+                printf '%s\n' "$output"
+            fi
+        elif command -v getent >/dev/null 2>&1; then
+            getent ahosts "$host" || fail "The host name could not be resolved."
+        else
+            fail "No DNS lookup tool is installed."
+        fi
+        ;;
+
+    network:ping)
+        host=$(require_host "${1:-}")
+
+        if ! command -v ping >/dev/null 2>&1; then
+            fail "The ping command is not installed."
+        fi
+
+        if [[ "$host" == *:* ]]; then
+            timeout 20 ping -6 -c 4 -W 2 "$host" 2>&1 || fail "The ping did not complete."
+        else
+            timeout 20 ping -c 4 -W 2 "$host" 2>&1 || fail "The ping did not complete."
+        fi
+        ;;
+
+    network:trace)
+        host=$(require_host "${1:-}")
+
+        if [[ "$host" == *:* ]]; then
+            command -v traceroute6 >/dev/null 2>&1 || fail "The traceroute6 command is not installed."
+            timeout 30 traceroute6 -m 15 -w 2 -q 1 "$host" 2>&1 || fail "The traceroute did not complete."
+        else
+            command -v traceroute >/dev/null 2>&1 || fail "The traceroute command is not installed."
+            timeout 30 traceroute -m 15 -w 2 -q 1 "$host" 2>&1 || fail "The traceroute did not complete."
+        fi
+        ;;
+
+    dns:dnssec-enable)
+        domain=$(require_domain "${1:-}")
+        zone_dir="/etc/bind/freenetly/zones"
+        zones_conf="/etc/bind/freenetly-zones.conf"
+        zone_file="$zone_dir/$domain.db"
+        key_root="/etc/bind/freenetly/keys"
+        key_dir="$key_root/$domain"
+
+        if ! command -v named-checkconf >/dev/null 2>&1; then
+            fail "BIND is not installed. Install the bind9 package first."
+        fi
+
+        if [ ! -f "$zone_file" ] || [ ! -f "$zones_conf" ] || ! grep -qF "zone \"$domain\" {" "$zones_conf"; then
+            fail "The zone $domain is not set up on this server."
+        fi
+
+        install -d -o root -g bind -m 0755 "$key_root"
+        install -d -o bind -g bind -m 0770 "$key_dir"
+        chown root:bind "$zone_dir"
+        chmod 0775 "$zone_dir"
+
+        backup=$(mktemp)
+        cp "$zones_conf" "$backup"
+        awk -v domain="$domain" -v keydir="$key_dir" '
+            $0 == "zone \"" domain "\" {" { inzone = 1 }
+            inzone && $0 ~ /^[[:space:]]*(dnssec-policy|key-directory)[[:space:]]/ { next }
+            inzone && $0 == "};" {
+                print "    dnssec-policy default;"
+                print "    key-directory \"" keydir "\";"
+                print
+                inzone = 0
+                next
+            }
+            { print }
+        ' "$backup" > "$zones_conf"
+
+        if ! named-checkconf >/dev/null 2>&1; then
+            cp "$backup" "$zones_conf"
+            rm -f "$backup"
+            fail "BIND rejected the DNSSEC settings for $domain."
+        fi
+
+        if ! systemctl restart bind9 >/dev/null 2>&1; then
+            cp "$backup" "$zones_conf"
+            systemctl restart bind9 >/dev/null 2>&1 || true
+            rm -f "$backup"
+            fail "BIND could not reload with DNSSEC for $domain."
+        fi
+
+        rm -f "$backup"
+        ds=""
+
+        for attempt in $(seq 1 20); do
+            ds=$(dnssec_ds_lines "$key_dir")
+            [ -n "$ds" ] && break
+            sleep 1
+        done
+
+        echo "enabled=yes"
+
+        if [ -n "$ds" ]; then
+            printf '%s\n' "$ds"
+        fi
+
+        echo "DNSSEC is on for $domain."
+        ;;
+
+    dns:dnssec-ds)
+        domain=$(require_domain "${1:-}")
+        zones_conf="/etc/bind/freenetly-zones.conf"
+        key_dir="/etc/bind/freenetly/keys/$domain"
+
+        if [ ! -d "$key_dir" ] || ! grep -qF "key-directory \"$key_dir\";" "$zones_conf" 2>/dev/null; then
+            fail "DNSSEC is not on for $domain."
+        fi
+
+        ds=$(dnssec_ds_lines "$key_dir")
+        echo "enabled=yes"
+
+        if [ -n "$ds" ]; then
+            printf '%s\n' "$ds"
+        else
+            echo "No DS record yet. BIND is still making the keys for $domain."
+        fi
+        ;;
+
+    dns:dnssec-disable)
+        domain=$(require_domain "${1:-}")
+        zone_dir="/etc/bind/freenetly/zones"
+        zones_conf="/etc/bind/freenetly-zones.conf"
+        key_dir="/etc/bind/freenetly/keys/$domain"
+
+        if [ ! -f "$zones_conf" ] || ! grep -qF "zone \"$domain\" {" "$zones_conf"; then
+            fail "The zone $domain is not set up on this server."
+        fi
+
+        backup=$(mktemp)
+        cp "$zones_conf" "$backup"
+        awk -v domain="$domain" '
+            $0 == "zone \"" domain "\" {" { inzone = 1 }
+            inzone && $0 ~ /^[[:space:]]*(dnssec-policy|key-directory)[[:space:]]/ { next }
+            inzone && $0 == "};" { inzone = 0 }
+            { print }
+        ' "$backup" > "$zones_conf"
+
+        if ! named-checkconf >/dev/null 2>&1; then
+            cp "$backup" "$zones_conf"
+            rm -f "$backup"
+            fail "BIND rejected the zone settings for $domain."
+        fi
+
+        if ! systemctl restart bind9 >/dev/null 2>&1; then
+            cp "$backup" "$zones_conf"
+            systemctl restart bind9 >/dev/null 2>&1 || true
+            rm -f "$backup"
+            fail "BIND could not reload without DNSSEC for $domain."
+        fi
+
+        rm -f "$backup"
+        rm -rf -- "$key_dir"
+        rm -f "$zone_dir/$domain.db.signed" "$zone_dir/$domain.db.jbk" "$zone_dir/$domain.db.signed.jnl"
+        echo "DNSSEC is off for $domain."
+        ;;
+
     dns:zone:sync)
         domain=$(require_domain "${1:-}")
         zone_dir="/etc/bind/freenetly/zones"
@@ -3126,7 +3403,7 @@ EOF
 
         mkdir -p "$zone_dir"
         chown root:bind "$zone_dir"
-        chmod 0755 "$zone_dir"
+        chmod 0775 "$zone_dir"
 
         tmp=$(mktemp "$zone_dir/.incoming.XXXXXX")
         cat > "$tmp"
@@ -3197,7 +3474,8 @@ EOF
             rm -f "$zones_conf.bak"
         fi
 
-        rm -f "$zone_file"
+        rm -f "$zone_file" "$zone_dir/$domain.db.signed" "$zone_dir/$domain.db.jbk" "$zone_dir/$domain.db.signed.jnl"
+        rm -rf -- "/etc/bind/freenetly/keys/$domain"
         systemctl reload bind9 >/dev/null 2>&1 || fail "BIND could not reload."
         echo "The zone $domain is removed."
         ;;

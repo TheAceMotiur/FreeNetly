@@ -9,6 +9,7 @@ use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\ParkedDomain;
+use App\Models\Subdomain;
 use App\Models\User;
 use App\Models\Website;
 use Throwable;
@@ -117,6 +118,16 @@ class AccountLifecycle
             try {
                 $this->helper->run('ftp:delete', $ftp->username);
                 $ftp->delete();
+            } catch (Throwable $exception) {
+                $problems[] = $exception->getMessage();
+                report($exception);
+            }
+        }
+
+        foreach (Subdomain::where('user_id', $user->id)->get() as $subdomain) {
+            try {
+                $this->helper->run('subdomain:remove', $subdomain->domain);
+                $subdomain->delete();
             } catch (Throwable $exception) {
                 $problems[] = $exception->getMessage();
                 report($exception);

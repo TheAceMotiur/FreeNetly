@@ -32,6 +32,9 @@ expect_fail 'long search text' file:search example.com "$(printf 'a%.0s' {1..90}
 expect_fail 'search text with a glob' file:search example.com 'a*'
 expect_fail 'missing argument' file:read
 expect_fail 'bad DNS zone' dns:zone:sync 'not a domain'
+expect_fail 'bad subdomain folder' subdomain:add blog.example.com example.com '../etc'
+expect_fail 'bad network host' network:ping 'bad host'
+expect_fail 'bad dnssec zone' dns:dnssec-enable 'not a domain'
 expect_fail 'unknown action' does:not-exist
 
 if [ "$FAILED" -ne 0 ]; then

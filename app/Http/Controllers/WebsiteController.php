@@ -10,6 +10,7 @@ use App\Models\MailAlias;
 use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\ParkedDomain;
+use App\Models\Subdomain;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\ApacheSites;
@@ -23,6 +24,7 @@ use App\Services\PhpVersions;
 use App\Services\SiteRules;
 use App\Services\SiteSecurity;
 use App\Services\SiteUser;
+use App\Services\Subdomains;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -126,7 +128,7 @@ class WebsiteController extends Controller
         return redirect()->route('websites.index')->with('status', $message);
     }
 
-    public function destroy(Request $request, Website $website, ApacheSites $sites, DnsZones $dns, BackupService $backups): RedirectResponse
+    public function destroy(Request $request, Website $website, ApacheSites $sites, DnsZones $dns, BackupService $backups, Subdomains $subdomains): RedirectResponse
     {
         $this->authorizeSite($request, $website);
 
@@ -167,6 +169,7 @@ class WebsiteController extends Controller
         $websiteId = $website->id;
 
         try {
+            $subdomains->removeForWebsite($website);
             $sites->delete($domain, $deleteFiles);
         } catch (RuntimeException $exception) {
             report($exception);
@@ -297,6 +300,10 @@ class WebsiteController extends Controller
 
         if (Mailbox::where('website_id', $website->id)->exists() || ParkedDomain::where('website_id', $website->id)->exists()) {
             return back()->with('error', 'Remove the mailboxes and the parked domains of '.$old.' first. Mail stays on the old name.');
+        }
+
+        if (Subdomain::where('website_id', $website->id)->exists()) {
+            return back()->with('error', 'Remove the subdomains of '.$old.' first. They use the old domain name.');
         }
 
         if ($website->staging_source_id !== null || Website::where('staging_source_id', $website->id)->exists()) {

@@ -12,7 +12,9 @@ use App\Http\Controllers\CertificateController;
 use App\Http\Controllers\CronJobController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
+use App\Http\Controllers\DnssecController;
 use App\Http\Controllers\DnsZoneController;
+use App\Http\Controllers\DomainController;
 use App\Http\Controllers\EmailToolsController;
 use App\Http\Controllers\FileManagerController;
 use App\Http\Controllers\FirewallController;
@@ -20,6 +22,7 @@ use App\Http\Controllers\FtpController;
 use App\Http\Controllers\HostingPackageController;
 use App\Http\Controllers\MailController;
 use App\Http\Controllers\MailDeliveryController;
+use App\Http\Controllers\NetworkToolController;
 use App\Http\Controllers\PackageController;
 use App\Http\Controllers\PanelUpdateController;
 use App\Http\Controllers\ParkedDomainController;
@@ -28,11 +31,13 @@ use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PhpMyAdminController;
 use App\Http\Controllers\PhpSelectorController;
 use App\Http\Controllers\QuotaController;
+use App\Http\Controllers\RedirectController;
 use App\Http\Controllers\ResellerController;
 use App\Http\Controllers\ResellerPanelController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SlowTasksController;
+use App\Http\Controllers\SubdomainController;
 use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TwoFactorChallengeController;
 use App\Http\Controllers\UserAccountController;
@@ -208,6 +213,28 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/ftp', [FtpController::class, 'store'])->name('ftp.store');
         Route::delete('/ftp/{ftpAccount}', [FtpController::class, 'destroy'])->name('ftp.destroy');
         Route::post('/ftp/{ftpAccount}/password', [FtpController::class, 'password'])->name('ftp.password');
+
+        Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
+        Route::get('/domains/add', [DomainController::class, 'add'])->name('domains.add');
+        Route::get('/domains/addon', [DomainController::class, 'addon'])->name('domains.addon');
+
+        Route::get('/domains/subdomains', [SubdomainController::class, 'index'])->name('subdomains.index');
+        Route::post('/domains/subdomains', [SubdomainController::class, 'store'])->name('subdomains.store');
+        Route::delete('/domains/subdomains/{subdomain}', [SubdomainController::class, 'destroy'])->name('subdomains.destroy');
+
+        Route::get('/domains/aliases', [ParkedDomainController::class, 'index'])->name('aliases.index');
+
+        Route::get('/domains/redirects', [RedirectController::class, 'index'])->name('redirects.index');
+        Route::post('/domains/redirects', [RedirectController::class, 'store'])->name('redirects.store');
+        Route::delete('/domains/redirects/{rule}', [RedirectController::class, 'destroy'])->name('redirects.destroy');
+
+        Route::get('/domains/network-tools', [NetworkToolController::class, 'index'])->name('network-tools.index');
+        Route::post('/domains/network-tools', [NetworkToolController::class, 'run'])->name('network-tools.run');
+
+        Route::get('/domains/dnssec', [DnssecController::class, 'index'])->name('dnssec.index');
+        Route::post('/domains/dnssec/{zone}/enable', [DnssecController::class, 'enable'])->name('dnssec.enable');
+        Route::post('/domains/dnssec/{zone}/refresh', [DnssecController::class, 'refresh'])->name('dnssec.refresh');
+        Route::post('/domains/dnssec/{zone}/disable', [DnssecController::class, 'disable'])->name('dnssec.disable');
 
         Route::get('/parked-domains', [ParkedDomainController::class, 'index'])->name('parked.index');
         Route::post('/parked-domains', [ParkedDomainController::class, 'store'])->name('parked.store');

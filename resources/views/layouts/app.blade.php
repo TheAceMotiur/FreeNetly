@@ -91,20 +91,50 @@
                 </div>
             </details>
 
-            <details class="nav-group{{ request()->routeIs('websites.*', 'parked.*', 'dns.*', 'wordpress.*', 'php-selector.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('domains.*', 'subdomains.*', 'aliases.*', 'parked.*', 'redirects.*', 'dns.*', 'network-tools.*', 'dnssec.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="globe" /> Domains</span>
                     <x-icon name="chevron" class="nav-chevron" />
                 </summary>
                 <div class="nav-sub">
-                    <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
-                        <x-icon name="globe" /> Websites
+                    <a href="{{ route('domains.index') }}" class="{{ request()->routeIs('domains.index') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Manage Domains
                     </a>
-                    <a href="{{ route('parked.index') }}" class="{{ request()->routeIs('parked.*') ? 'active' : '' }}">
-                        <x-icon name="globe" /> Parked domains
+                    <a href="{{ route('domains.add') }}" class="{{ request()->routeIs('domains.add') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Add Domain
+                    </a>
+                    <a href="{{ route('domains.addon') }}" class="{{ request()->routeIs('domains.addon') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Add Addon Domain
+                    </a>
+                    <a href="{{ route('subdomains.index') }}" class="{{ request()->routeIs('subdomains.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Subdomains
+                    </a>
+                    <a href="{{ route('aliases.index') }}" class="{{ request()->routeIs('aliases.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Aliases
+                    </a>
+                    <a href="{{ route('redirects.index') }}" class="{{ request()->routeIs('redirects.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Redirects
                     </a>
                     <a href="{{ route('dns.index') }}" class="{{ request()->routeIs('dns.*') ? 'active' : '' }}">
-                        <x-icon name="server" /> DNS records
+                        <x-icon name="server" /> DNS Zone Settings
+                    </a>
+                    <a href="{{ route('network-tools.index') }}" class="{{ request()->routeIs('network-tools.*') ? 'active' : '' }}">
+                        <x-icon name="server" /> Network Tools
+                    </a>
+                    <a href="{{ route('dnssec.index') }}" class="{{ request()->routeIs('dnssec.*') ? 'active' : '' }}">
+                        <x-icon name="shield" /> Manage DNSSEC
+                    </a>
+                </div>
+            </details>
+
+            <details class="nav-group{{ request()->routeIs('websites.*', 'wordpress.*', 'php-selector.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="document" /> Websites</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Websites and HTTPS
                     </a>
                     <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
                         <x-icon name="document" /> WordPress

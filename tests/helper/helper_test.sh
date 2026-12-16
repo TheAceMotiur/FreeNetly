@@ -118,6 +118,10 @@ works "empty database sizes list is JSON" '{}' db:sizes
 works "missing mailbox size is zero" '0' mail:size other.com nosuchbox
 refused "bad site rule" site:extras "bad domain"
 refused "bad FTP name for a password" ftp:passwd "ftp_bad; id"
+refused "bad subdomain" subdomain:add "not a domain" example.com blog
+refused "bad subdomain folder" subdomain:add blog.example.com example.com "../etc"
+refused "bad network host" network:ping "bad host; id"
+refused "bad dnssec zone" dns:dnssec-enable "not a domain"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

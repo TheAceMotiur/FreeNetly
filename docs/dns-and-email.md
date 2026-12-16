@@ -17,7 +17,7 @@ Two ways to do it. Pick one before the code starts.
 - Safety: no zone transfer to the world, a rate limit on changes, a test of the
   zone before reload, and a backup of every zone file.
 - Glue records and PTR records for the server's own IP.
-- DNSSEC is a later step. It needs key storage and a parent DS record.
+- DNSSEC: Manage DNSSEC turns on BIND inline signing for a zone and shows the DS record for the registrar. BIND keeps the keys in `/etc/bind/freenetly/keys/<domain>`.
 - Work: about 1 to 2 weeks, plus a test plan with `dig`.
 
 ### B. External DNS provider (less server work)

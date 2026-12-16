@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ParkedDomain;
+use App\Models\Subdomain;
 use App\Models\User;
 use App\Models\Website;
 
@@ -35,6 +36,10 @@ class DomainGuard
 
         if (ParkedDomain::where('domain', $domain)->exists()) {
             return "The domain {$domain} is already parked on another site.";
+        }
+
+        if (Subdomain::where('domain', $domain)->exists()) {
+            return "The domain {$domain} is already a subdomain of another site.";
         }
 
         if ($this->sites->exists($domain)) {

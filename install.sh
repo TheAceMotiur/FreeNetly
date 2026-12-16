@@ -531,6 +531,9 @@ apt-get install -y -q \
     vsftpd \
     bind9 \
     bind9-utils \
+    bind9-dnsutils \
+    iputils-ping \
+    traceroute \
     postfix \
     postfix-mysql \
     dovecot-core \

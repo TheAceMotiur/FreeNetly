@@ -289,6 +289,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **FTP accounts**: add an FTP login for a site with a generated password.
   The login is a system user with no shell and sees only its site folder. The
   server accepts plain FTP and explicit FTPS (FTP over TLS).
+- **Domain tools**: the dashboard and sidebar have a Domains group with Manage Domains, Add Domain, Add Addon Domain, Subdomains, Aliases, Redirects, DNS Zone Settings, Network Tools and Manage DNSSEC. Manage Domains lists every website, alias and subdomain of the account. Aliases are parked domains. The Redirects page adds or removes redirects for any site of the account.
+- **Subdomains**: a subdomain such as `blog.example.com` gets its own Apache site and a folder inside the parent site at `/var/www/<parent>/public_html/blog`. The panel adds an A record to the parent DNS zone. Removing a subdomain removes its Apache site and that A record; its files stay on disk. Deleting a website removes its subdomain sites too.
+- **Network tools**: run a DNS lookup, ping or traceroute for a domain name or IP address. The helper checks the target and stops each command after a few seconds.
+- **DNSSEC**: turn DNSSEC on for a zone from Manage DNSSEC. BIND signs the zone with its default policy, and the page shows the DS record to add at the registrar. Refresh DS record reads it again after BIND makes the keys. Turn DNSSEC off on the page and remove the DS record at the registrar.
 - **Parked domains**: point another domain at an existing site.
 - **WordPress**: install WordPress on a site with one button. Pick the
   language, the admin user, the admin password (or leave it empty for a strong

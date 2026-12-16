@@ -202,7 +202,7 @@
             Every change writes the whole zone again. BIND checks it with
             <code>named-checkzone</code> before the panel puts it in place. A zone that fails the
             check is not saved. Zone files live in <code>/etc/bind/freenetly/zones</code>.
-            Zone transfers are off. The panel does not sign zones with DNSSEC.
+            Zone transfers are off. An account can sign its zones with DNSSEC from the Domain tools.
         </p>
     </div>
 @endsection

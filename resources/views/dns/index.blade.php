@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'DNS records')
+@section('title', 'DNS Zone Settings')
 
 @section('content')
     @php($editing = (int) request('edit'))

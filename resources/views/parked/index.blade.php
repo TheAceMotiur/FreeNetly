@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Parked domains')
+@section('title', request()->routeIs('aliases.*') ? 'Aliases' : 'Parked domains')
 
 @section('content')
     <div class="panel">
@@ -27,7 +27,7 @@
                     <button type="submit" class="btn">Park domain</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    A parked domain shows the same files as the site. Point its DNS record to this server.
+                    An alias (parked domain) shows the same files as the site. Point its DNS record to this server.
                     @if ($package)
                         Your package allows {{ $package->parked_domains }} parked domains.
                     @endif
@@ -37,7 +37,7 @@
     </div>
 
     <div class="panel">
-        <h2>Parked domains</h2>
+        <h2>{{ request()->routeIs('aliases.*') ? 'Aliases' : 'Parked domains' }}</h2>
         <table>
             <thead>
             <tr>

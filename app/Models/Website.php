@@ -45,4 +45,9 @@ class Website extends Model
     {
         return $this->hasMany(SiteRule::class);
     }
+
+    public function subdomains(): HasMany
+    {
+        return $this->hasMany(Subdomain::class);
+    }
 }

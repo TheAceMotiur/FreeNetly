@@ -62,6 +62,11 @@ class User extends Authenticatable
         return $this->hasMany(ParkedDomain::class);
     }
 
+    public function subdomains(): HasMany
+    {
+        return $this->hasMany(Subdomain::class);
+    }
+
     public function mailboxes(): HasMany
     {
         return $this->hasMany(Mailbox::class);
