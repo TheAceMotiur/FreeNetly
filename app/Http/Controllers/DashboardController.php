@@ -132,10 +132,18 @@ class DashboardController extends Controller
                 'icon' => 'folder',
                 'tools' => [
                     ['label' => 'File manager', 'url' => route('files.index'), 'icon' => 'folder'],
-                    ['label' => 'FTP accounts', 'url' => route('ftp.index'), 'icon' => 'users'],
                     ['label' => 'Backups', 'url' => route('backups.index'), 'icon' => 'archive'],
                     ['label' => 'Cron jobs', 'url' => route('cron.index'), 'icon' => 'clock'],
                     ['label' => 'Disk usage', 'url' => route('account.show').'#usage', 'icon' => 'chart'],
+                ],
+            ],
+            'ftp' => [
+                'title' => 'FTP',
+                'icon' => 'folder',
+                'tools' => [
+                    ['label' => 'Manage FTP', 'url' => route('ftp.index'), 'icon' => 'folder'],
+                    ['label' => 'Add FTP Account', 'url' => route('ftp.add'), 'icon' => 'users'],
+                    ['label' => 'FTP Connections', 'url' => route('ftp.connections'), 'icon' => 'server'],
                 ],
             ],
             'databases' => [

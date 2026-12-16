@@ -28,6 +28,7 @@ expect_fail 'bad archive name' file:zip example.com public_html 'x.php'
 expect_fail 'update from another site' panel:update 'https://example.com/panel.tar.gz'
 expect_fail 'bad file mode' file:chmod example.com public_html/a 9999
 expect_fail 'bad FTP name' ftp:delete 'root'
+expect_fail 'bad FTP connection id' ftp:disconnect 'abc'
 expect_fail 'long search text' file:search example.com "$(printf 'a%.0s' {1..90})"
 expect_fail 'search text with a glob' file:search example.com 'a*'
 expect_fail 'missing argument' file:read

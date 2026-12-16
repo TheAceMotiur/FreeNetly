@@ -286,9 +286,7 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   names or text inside files and opens a match at its line. Every action
   goes through the root helper, so paths stay inside the site, and the
   workspace works on a phone with a slide-out file tree.
-- **FTP accounts**: add an FTP login for a site with a generated password.
-  The login is a system user with no shell and sees only its site folder. The
-  server accepts plain FTP and explicit FTPS (FTP over TLS).
+- **FTP**: the dashboard and sidebar have an FTP group with Manage FTP, Add FTP Account and FTP Connections. Manage FTP lists the FTP logins of the account, with a new password or delete action for each login. Add FTP Account makes a login for a site with a generated password, shown once on the Manage FTP page. The login is a system user with no shell and sees only its site folder. The server accepts plain FTP and explicit FTPS (FTP over TLS). FTP Connections lists the FTP logins that are open now, with the IP address and the time online, and can close a connection. An account sees only its own logins.
 - **Domain tools**: the dashboard and sidebar have a Domains group with Manage Domains, Add Domain, Add Addon Domain, Subdomains, Aliases, Redirects, DNS Zone Settings, Network Tools and Manage DNSSEC. Manage Domains lists every website, alias and subdomain of the account. Aliases are parked domains. The Redirects page adds or removes redirects for any site of the account.
 - **Subdomains**: a subdomain such as `blog.example.com` gets its own Apache site and a folder inside the parent site at `/var/www/<parent>/public_html/blog`. The panel adds an A record to the parent DNS zone. Removing a subdomain removes its Apache site and that A record; its files stay on disk. Deleting a website removes its subdomain sites too.
 - **Network tools**: run a DNS lookup, ping or traceroute for a domain name or IP address. The helper checks the target and stops each command after a few seconds.

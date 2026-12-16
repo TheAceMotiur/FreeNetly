@@ -1,8 +1,16 @@
 @extends('layouts.app')
 
-@section('title', 'FTP accounts')
+@section('title', 'Manage FTP')
 
 @section('content')
+    <div class="panel">
+        <h2>FTP tools</h2>
+        <div class="row-actions" style="justify-content:flex-start">
+            <a class="btn small" href="{{ route('ftp.add') }}">Add FTP Account</a>
+            <a class="btn ghost small" href="{{ route('ftp.connections') }}">FTP Connections</a>
+        </div>
+    </div>
+
     @if (session('ftp_login'))
         @php($login = session('ftp_login'))
         <div class="panel">
@@ -18,41 +26,7 @@
     @endif
 
     <div class="panel">
-        <h2>Add an FTP account</h2>
-
-        @if ($websites->isEmpty())
-            <p class="muted" style="font-size:13px;margin:0">Create a website first.</p>
-        @else
-            <form method="POST" action="{{ route('ftp.store') }}">
-                @csrf
-                <div class="field">
-                    <label>
-                        Name
-                        <input type="text" name="name" value="{{ old('name') }}" required maxlength="30" placeholder="files">
-                    </label>
-                    <label style="max-width:240px">
-                        Website
-                        <select name="website_id" required>
-                            @foreach ($websites as $site)
-                                <option value="{{ $site->id }}">{{ $site->domain }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                    <button type="submit" class="btn">Add FTP account</button>
-                </div>
-                <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    The login starts with ftp_ and opens in the site folder. A forgotten password
-                    can be replaced with "New password"; the account and its files stay.
-                    @if ($package)
-                        Your package allows {{ $package->ftp_accounts }} FTP accounts.
-                    @endif
-                </p>
-            </form>
-        @endif
-    </div>
-
-    <div class="panel">
-        <h2>FTP accounts</h2>
+        <h2>FTP accounts ({{ $accounts->count() }})</h2>
         <table>
             <thead>
             <tr>
@@ -65,10 +39,10 @@
             <tbody>
             @forelse ($accounts as $account)
                 <tr>
-                    <td>{{ $account->username }}</td>
-                    <td class="muted">{{ $account->website?->domain }}</td>
-                    <td class="muted">{{ $account->home }}</td>
-                    <td>
+                    <td data-label="Login">{{ $account->username }}</td>
+                    <td class="muted" data-label="Website">{{ $account->website?->domain }}</td>
+                    <td class="muted" data-label="Folder">{{ $account->home }}</td>
+                    <td style="text-align:right">
                         <div class="row-actions">
                             <form method="POST" action="{{ route('ftp.password', $account) }}" class="inline"
                                   onsubmit="return confirm('Set a new password for {{ $account->username }}? The files stay.');">
@@ -86,7 +60,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="4" class="muted">No FTP account yet.</td>
+                    <td colspan="4" class="muted">No FTP account yet. Use Add FTP Account to make the first login.</td>
                 </tr>
             @endforelse
             </tbody>

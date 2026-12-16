@@ -56,6 +56,46 @@ class FtpAccounts
         $account->delete();
     }
 
+    /**
+     * Open FTP sessions from the server.
+     *
+     * @return list<array{pid: int, username: string, ip: string, seconds: int}>
+     *
+     * @throws RuntimeException
+     */
+    public function connections(): array
+    {
+        $output = $this->helper->run('ftp:connections');
+        $rows = [];
+
+        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+            $parts = explode("\t", trim($line));
+
+            if (count($parts) < 4 || ! ctype_digit($parts[0]) || $parts[1] === '') {
+                continue;
+            }
+
+            $rows[] = [
+                'pid' => (int) $parts[0],
+                'username' => $parts[1],
+                'ip' => $parts[2] !== '' ? $parts[2] : '-',
+                'seconds' => (int) $parts[3],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Close one open FTP session.
+     *
+     * @throws RuntimeException
+     */
+    public function disconnect(int $pid): void
+    {
+        $this->helper->run('ftp:disconnect', (string) $pid);
+    }
+
     private function slug(string $name): string
     {
         $slug = Str::lower(preg_replace('/[^A-Za-z0-9]+/', '_', $name) ?? '');

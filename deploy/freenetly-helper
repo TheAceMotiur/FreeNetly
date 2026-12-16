@@ -2191,6 +2191,62 @@ EOF
         echo "The FTP account $name is removed."
         ;;
 
+    ftp:connections)
+        # List the open vsftpd sessions of the panel FTP logins. Each line
+        # holds the process id, the login, the IP address and the seconds
+        # online. The panel can close one session with ftp:disconnect.
+        if command -v ps >/dev/null 2>&1; then
+            ps -eww -o pid=,etimes=,comm=,args= 2>/dev/null || true
+        fi | while IFS= read -r pid etimes comm args; do
+            [ -n "${pid:-}" ] || continue
+            [ "$comm" = "vsftpd" ] || continue
+            [ -r "/proc/$pid/status" ] || continue
+
+            uid=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null || true)
+            [ -n "$uid" ] || continue
+
+            login=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)
+
+            # Only panel FTP logins are shown. The listener runs as root.
+            case "$login" in
+                ftp_*) ;;
+                *) continue ;;
+            esac
+
+            ip=$(printf '%s' "$args" | awk '{ print $2 }')
+            ip="${ip%:}"
+
+            if [[ ! "$ip" =~ ^[0-9a-fA-F:.]+$ ]]; then
+                ip="-"
+            fi
+
+            printf '%s\t%s\t%s\t%s\n' "$pid" "$login" "$ip" "${etimes:-0}"
+        done
+        ;;
+
+    ftp:disconnect)
+        pid="${1:-}"
+
+        if [[ ! "$pid" =~ ^[0-9]{1,7}$ ]]; then
+            fail "The FTP connection id is not valid."
+        fi
+
+        if [ ! -r "/proc/$pid/comm" ] || [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" != "vsftpd" ]; then
+            fail "The FTP connection is not open."
+        fi
+
+        uid=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null || true)
+        login=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)
+
+        case "$login" in
+            ftp_*) ;;
+            *) fail "The FTP connection is not open." ;;
+        esac
+
+        kill -TERM "$pid" 2>/dev/null || fail "The FTP connection could not be closed."
+        echo "The FTP connection of $login is closed."
+        ;;
+
     alias:add)
         domain=$(require_domain "${1:-}")
         alias=$(require_domain "${2:-}")

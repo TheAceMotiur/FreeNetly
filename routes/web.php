@@ -210,7 +210,10 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/mail/{mailbox}/autoresponder', [MailController::class, 'autoresponder'])->name('mail.autoresponder');
 
         Route::get('/ftp', [FtpController::class, 'index'])->name('ftp.index');
+        Route::get('/ftp/add', [FtpController::class, 'add'])->name('ftp.add');
+        Route::get('/ftp/connections', [FtpController::class, 'connections'])->name('ftp.connections');
         Route::post('/ftp', [FtpController::class, 'store'])->name('ftp.store');
+        Route::delete('/ftp/connections/{pid}', [FtpController::class, 'disconnect'])->name('ftp.disconnect')->whereNumber('pid');
         Route::delete('/ftp/{ftpAccount}', [FtpController::class, 'destroy'])->name('ftp.destroy');
         Route::post('/ftp/{ftpAccount}/password', [FtpController::class, 'password'])->name('ftp.password');
 

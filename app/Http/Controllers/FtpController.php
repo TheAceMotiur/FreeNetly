@@ -30,6 +30,60 @@ class FtpController extends Controller
         ]);
     }
 
+    public function add(Request $request): View
+    {
+        $user = $request->user();
+        $websites = Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->orderBy('domain')
+            ->get();
+        $package = $user->package;
+        $used = FtpAccount::where('user_id', $user->id)->count();
+
+        return view('ftp.add', [
+            'websites' => $websites,
+            'package' => $package,
+            'used' => $used,
+            'limitReached' => $package !== null && $used >= $package->ftp_accounts,
+        ]);
+    }
+
+    public function connections(Request $request, FtpAccounts $ftp): View
+    {
+        $user = $request->user();
+        $accounts = FtpAccount::with('website')
+            ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->get()
+            ->keyBy('username');
+
+        $error = null;
+        $connections = [];
+
+        try {
+            $rows = $ftp->connections();
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $rows = [];
+            $error = 'The FTP connections could not be read: '.$exception->getMessage();
+        }
+
+        foreach ($rows as $row) {
+            $account = $accounts->get($row['username']);
+
+            if (! $user->isAdmin() && $account === null) {
+                continue;
+            }
+
+            $connections[] = $row + [
+                'website' => $account?->website?->domain,
+            ];
+        }
+
+        return view('ftp.connections', [
+            'connections' => $connections,
+            'error' => $error,
+        ]);
+    }
+
     public function store(Request $request, FtpAccounts $ftp): RedirectResponse
     {
         $user = $request->user();
@@ -59,7 +113,8 @@ class FtpController extends Controller
 
         Audit::log('ftp.create', 'Created FTP '.$account->username.' for '.$website->domain);
 
-        return back()->with('status', 'The FTP account '.$account->username.' is ready.')
+        return redirect()->route('ftp.index')
+            ->with('status', 'The FTP account '.$account->username.' is ready.')
             ->with('ftp_login', [
                 'username' => $account->username,
                 'password' => $account->getAttribute('password'),
@@ -105,5 +160,51 @@ class FtpController extends Controller
         Audit::log('ftp.delete', 'Removed FTP '.$ftpAccount->username);
 
         return back()->with('status', 'The FTP account '.$ftpAccount->username.' is removed.');
+    }
+
+    public function disconnect(Request $request, int $pid, FtpAccounts $ftp): RedirectResponse
+    {
+        $user = $request->user();
+
+        try {
+            $rows = $ftp->connections();
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return redirect()->route('ftp.connections')
+                ->with('error', 'The FTP connections could not be read: '.$exception->getMessage());
+        }
+
+        $login = null;
+
+        foreach ($rows as $row) {
+            if ($row['pid'] === $pid) {
+                $login = $row['username'];
+                break;
+            }
+        }
+
+        if ($login === null) {
+            return redirect()->route('ftp.connections')->with('error', 'That FTP connection is not open now.');
+        }
+
+        if (! $user->isAdmin()) {
+            $account = FtpAccount::where('username', $login)->first();
+            abort_unless($account !== null && $account->user_id === $user->id, 403);
+        }
+
+        try {
+            $ftp->disconnect($pid);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return redirect()->route('ftp.connections')
+                ->with('error', 'The FTP connection could not be closed: '.$exception->getMessage());
+        }
+
+        Audit::log('ftp.disconnect', 'Closed FTP connection of '.$login);
+
+        return redirect()->route('ftp.connections')
+            ->with('status', 'The FTP connection of '.$login.' is closed.');
     }
 }

@@ -47,7 +47,7 @@
                 </div>
             </details>
 
-            <details class="nav-group{{ request()->routeIs('files.*', 'ftp.*', 'backups.*', 'cron.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('files.*', 'backups.*', 'cron.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="folder" /> Files</span>
                     <x-icon name="chevron" class="nav-chevron" />
@@ -56,14 +56,29 @@
                     <a href="{{ route('files.index') }}" class="{{ request()->routeIs('files.*') ? 'active' : '' }}">
                         <x-icon name="folder" /> File manager
                     </a>
-                    <a href="{{ route('ftp.index') }}" class="{{ request()->routeIs('ftp.*') ? 'active' : '' }}">
-                        <x-icon name="users" /> FTP accounts
-                    </a>
                     <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
                         <x-icon name="archive" /> Backups
                     </a>
                     <a href="{{ route('cron.index') }}" class="{{ request()->routeIs('cron.*') ? 'active' : '' }}">
                         <x-icon name="clock" /> Cron jobs
+                    </a>
+                </div>
+            </details>
+
+            <details class="nav-group{{ request()->routeIs('ftp.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="folder" /> FTP</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('ftp.index') }}" class="{{ request()->routeIs('ftp.index') ? 'active' : '' }}">
+                        <x-icon name="folder" /> Manage FTP
+                    </a>
+                    <a href="{{ route('ftp.add') }}" class="{{ request()->routeIs('ftp.add') ? 'active' : '' }}">
+                        <x-icon name="users" /> Add FTP Account
+                    </a>
+                    <a href="{{ route('ftp.connections') }}" class="{{ request()->routeIs('ftp.connections') ? 'active' : '' }}">
+                        <x-icon name="server" /> FTP Connections
                     </a>
                 </div>
             </details>
