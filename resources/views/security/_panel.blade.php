@@ -1,9 +1,25 @@
+    @if (session('recovery_codes'))
+        <div class="panel" style="border-color:#0f8a5f">
+            <h2>Recovery codes</h2>
+            <p class="muted" style="font-size:13px;margin:0 0 10px">
+                Save these 10 codes in a safe place. Each code works one time when you cannot open your app.
+                The panel shows them only once.
+            </p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">
+                @foreach (session('recovery_codes') as $code)
+                    <code>{{ $code }}</code>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
 <div class="panel">
     <h2>Two factor login</h2>
 
     @if ($user->hasTwoFactor())
         <p class="muted" style="font-size:14px;margin:0 0 14px">
             Two factor login is on. You need a code from your app each time you sign in.
+            Recovery codes left: <strong>{{ $recoveryRemaining ?? 0 }}</strong>.
         </p>
         <form method="POST" action="{{ route($prefix.'.disable') }}"
               onsubmit="return confirm('Turn off two factor login?');">
@@ -14,6 +30,17 @@
                     <input type="password" name="password" required autocomplete="current-password">
                 </label>
                 <button type="submit" class="btn danger">Turn off</button>
+            </div>
+        </form>
+        <form method="POST" action="{{ route($prefix.'.recovery-codes') }}"
+              onsubmit="return confirm('Make new recovery codes? The old codes stop working.');">
+            @csrf
+            <div class="field">
+                <label style="max-width:320px">
+                    Your password
+                    <input type="password" name="password" required autocomplete="current-password">
+                </label>
+                <button type="submit" class="btn ghost">Make new recovery codes</button>
             </div>
         </form>
     @elseif ($pendingSecret)

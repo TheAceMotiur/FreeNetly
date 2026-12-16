@@ -542,6 +542,8 @@ apt-get install -y -q \
     dovecot-mysql \
     opendkim \
     opendkim-tools \
+    git \
+    openssh-client \
     rsync
 
 # Mail protection and off-site copy tools. The panel still works when one of
@@ -914,7 +916,7 @@ user = $MAIL_DB_USER
 password = $MAIL_DB_PASS
 hosts = 127.0.0.1
 dbname = $PANEL_DB
-query = SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1
+query = SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1 AND suspended = 0) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1
 EOF
 
     cat > /etc/postfix/freenetly/mailboxes.cf <<EOF
@@ -922,7 +924,7 @@ user = $MAIL_DB_USER
 password = $MAIL_DB_PASS
 hosts = 127.0.0.1
 dbname = $PANEL_DB
-query = SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 LIMIT 1
+query = SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 AND suspended = 0 LIMIT 1
 EOF
 
     cat > /etc/postfix/freenetly/aliases.cf <<EOF
@@ -967,8 +969,8 @@ EOF
 driver = mysql
 connect = host=127.0.0.1 dbname=$PANEL_DB user=$MAIL_DB_USER password=$MAIL_DB_PASS
 default_pass_scheme = SHA512-CRYPT
-password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1
-user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1
+password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
+user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
 EOF
     chown root:dovecot /etc/dovecot/dovecot-sql.conf.ext
     chmod 0640 /etc/dovecot/dovecot-sql.conf.ext
@@ -1366,6 +1368,17 @@ $PANEL_DIR/storage/logs/*.log /var/log/freenetly-auth.log /var/log/freenetly-bac
     notifempty
     copytruncate
     su www-data www-data
+}
+EOF
+cat >> /etc/logrotate.d/freenetly-panel <<EOF
+/var/log/freenetly/cron-*.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+    su root root
 }
 EOF
 chmod 0644 /etc/logrotate.d/freenetly-panel

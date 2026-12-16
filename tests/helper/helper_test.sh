@@ -125,6 +125,13 @@ refused "bad subdomain" subdomain:add "not a domain" example.com blog
 refused "bad subdomain folder" subdomain:add blog.example.com example.com "../etc"
 refused "bad network host" network:ping "bad host; id"
 refused "bad dnssec zone" dns:dnssec-enable "not a domain"
+refused "bad subdomain secure folder" subdomain:secure blog.example.com example.com "../etc" owner@example.com
+refused "bad git repository" git:pull example.com "https://evil.test/owner/repo.git" main public_html
+refused "bad git branch" git:pull example.com "git@github.com:owner/repo.git" "-x" public_html
+refused "bad git folder" git:pull example.com "git@github.com:owner/repo.git" main "../etc"
+refused "bad site check domain" site:check "not a domain"
+refused "bad cron run user" cron:run 1 root id
+refused "bad deploy key domain" git:key "not a domain"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

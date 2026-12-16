@@ -6,6 +6,7 @@ use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
 use App\Services\AccountUsage;
+use App\Services\OwnerAlerts;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
 use Illuminate\Http\RedirectResponse;
@@ -42,6 +43,7 @@ class DashboardController extends Controller
             'memoryPercent' => $this->percent((float) $overview['memory_used'], (float) $overview['memory_total']),
             'sections' => $this->sections(),
             'alerts' => cache('panel.alerts', ['checked_at' => null, 'items' => []]),
+            'ownerAlerts' => OwnerAlerts::forUser($user),
             'account' => [
                 'primary_domain' => $user->domain,
                 'shared_ip' => $sharedIp,
@@ -175,6 +177,7 @@ class DashboardController extends Controller
                 'icon' => 'document',
                 'tools' => [
                     ['label' => 'Websites and HTTPS', 'url' => route('websites.index'), 'icon' => 'globe'],
+                    ['label' => 'Git deployment', 'url' => route('git.index'), 'icon' => 'server'],
                     ['label' => 'WordPress', 'url' => route('wordpress.index'), 'icon' => 'document'],
                     ['label' => 'PHP selector', 'url' => route('php-selector.index'), 'icon' => 'document'],
                     ['label' => 'Malware scan and firewall', 'url' => route('websites.index'), 'icon' => 'shield'],

@@ -11,6 +11,7 @@ use App\Services\AccountUsage;
 use App\Services\ApacheSites;
 use App\Services\DiskQuota;
 use App\Services\MailDelivery;
+use App\Services\OwnerAlerts;
 use App\Services\SiteCertificates;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -67,6 +68,12 @@ class PanelAlerts extends Command
             'checked_at' => now()->toIso8601String(),
             'items' => $alerts,
         ], now()->addHours(3));
+
+        try {
+            app(OwnerAlerts::class)->refresh(! $this->option('no-mail'));
+        } catch (Throwable $exception) {
+            report($exception);
+        }
 
         foreach ($alerts as $alert) {
             $this->line(($alert['level'] === 'crit' ? '!' : '-').' '.$alert['text']);

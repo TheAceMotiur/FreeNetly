@@ -3,6 +3,7 @@
 @section('title', 'Tools')
 
 @section('content')
+    @include('partials.owner-alerts', ['ownerAlerts' => $ownerAlerts ?? []])
     @include('partials.alerts', ['alerts' => $alerts])
 
     <div class="dashboard-layout">

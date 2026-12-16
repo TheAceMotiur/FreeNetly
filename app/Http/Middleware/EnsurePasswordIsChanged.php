@@ -15,7 +15,7 @@ class EnsurePasswordIsChanged
     {
         $user = $request->user();
 
-        if ($user === null || ! $user->must_change_password) {
+        if ($user === null || ! $user->must_change_password || $request->session()->has('impersonate_id')) {
             return $next($request);
         }
 

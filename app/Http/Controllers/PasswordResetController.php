@@ -8,6 +8,7 @@ use App\Support\Passwords;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /**
@@ -68,6 +69,7 @@ class PasswordResetController extends Controller
                 'password' => $password,
                 'must_change_password' => false,
                 'password_changed_at' => now(),
+                'remember_token' => Str::random(60),
             ])->save();
             Audit::log('auth.password_reset', 'Reset the password of '.$user->email);
         });

@@ -16,8 +16,8 @@
     <div class="panel">
         <h2>Create a token</h2>
         <p class="muted" style="font-size:13px;margin:0 0 14px">
-            A token gives a script the same access as your login. Send it as
-            <code>Authorization: Bearer fn_...</code> to <code>/api/v1</code>.
+            A token lets a script use the API. Choose read only for reports, or read and write
+            to change data. Send it as <code>Authorization: Bearer fn_...</code> to <code>/api/v1</code>.
             Routes for an account: <code>GET /sites</code>, <code>GET /usage</code>,
             <code>GET /mailboxes</code>, <code>POST /sites</code>, <code>POST /mailboxes</code>
             and <code>DELETE /mailboxes/{id}</code>. A removed token stops at once.
@@ -30,8 +30,18 @@
                     Token name
                     <input type="text" name="name" value="{{ old('name') }}" placeholder="backup script" required maxlength="80">
                 </label>
+                <label style="max-width:220px">
+                    Access
+                    <select name="scopes">
+                        <option value="read" @selected(old('scopes', 'read') === 'read')>Read only</option>
+                        <option value="read,write" @selected(old('scopes') === 'read,write')>Read and write</option>
+                    </select>
+                </label>
                 <button type="submit" class="btn">Create token</button>
             </div>
+            <p class="muted" style="font-size:12px;margin:0 0 12px">
+                A read-only token can list data and cannot change anything. A read and write token can also create and remove items.
+            </p>
         </form>
     </div>
 
@@ -41,6 +51,7 @@
             <thead>
             <tr>
                 <th>Name</th>
+                <th>Access</th>
                 <th>Created</th>
                 <th>Last used</th>
                 <th></th>
@@ -50,6 +61,7 @@
             @forelse ($tokens as $token)
                 <tr>
                     <td>{{ $token->name }}</td>
+                    <td><span class="badge {{ $token->canWrite() ? 'ok' : 'off' }}">{{ $token->scopeLabel() }}</span></td>
                     <td class="muted">{{ $token->created_at?->format('Y-m-d H:i') }}</td>
                     <td class="muted">{{ $token->last_used_at?->format('Y-m-d H:i') ?? 'never' }}</td>
                     <td style="text-align:right">
@@ -63,7 +75,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="4" class="muted">No tokens yet.</td>
+                    <td colspan="5" class="muted">No tokens yet.</td>
                 </tr>
             @endforelse
             </tbody>

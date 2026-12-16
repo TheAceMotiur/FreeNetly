@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\Audit;
+use App\Services\RecoveryCodes;
 use App\Support\Passwords;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -106,6 +108,7 @@ class UserController extends Controller
         if (filled($data['password'] ?? null)) {
             $changes['password'] = $data['password'];
             $changes['must_change_password'] = true;
+            $changes['remember_token'] = Str::random(60);
         }
 
         $user->update($changes);
@@ -130,6 +133,7 @@ class UserController extends Controller
             'two_factor_secret' => null,
             'two_factor_confirmed_at' => null,
         ])->save();
+        RecoveryCodes::clear($user);
 
         Audit::log('user.two_factor_reset', 'Cleared two factor for '.$user->email);
 

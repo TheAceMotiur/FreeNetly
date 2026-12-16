@@ -52,7 +52,23 @@
             <tr>
                 <td><code>{{ $job->schedule }}</code></td>
                 <td class="muted">{{ $job->runAs() }}</td>
-                <td style="word-break:break-all">{{ $job->command }}</td>
+                <td style="word-break:break-all">
+                    {{ $job->command }}
+                    @if ($job->last_run_at)
+                        <div class="muted" style="font-size:12px;margin-top:4px">
+                            Last run {{ $job->last_run_at->format('Y-m-d H:i') }}
+                            · exit code {{ $job->last_exit_code ?? '—' }}
+                            @if ($job->last_output)
+                                <details class="more" style="margin-top:4px">
+                                    <summary class="btn ghost small">Last output</summary>
+                                    <div class="more-box" style="max-width:520px">
+                                        <pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin:0">{{ $job->last_output }}</pre>
+                                    </div>
+                                </details>
+                            @endif
+                        </div>
+                    @endif
+                </td>
                 <td>
                     @if ($job->enabled)
                         <span class="badge ok">enabled</span>
@@ -97,6 +113,11 @@
                         <form method="POST" action="{{ route($prefix.'.toggle', $job) }}" class="inline">
                             @csrf
                             <button type="submit" class="btn ghost small">{{ $job->enabled ? 'Pause' : 'Resume' }}</button>
+                        </form>
+                        <form method="POST" action="{{ route($prefix.'.run', $job) }}" class="inline"
+                              onsubmit="return confirm('Run this cron job now?');">
+                            @csrf
+                            <button type="submit" class="btn ghost small">Run now</button>
                         </form>
                         <form method="POST" action="{{ route($prefix.'.destroy', $job) }}" class="inline"
                               onsubmit="return confirm('Delete this cron job?');">

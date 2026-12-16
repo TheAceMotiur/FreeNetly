@@ -12,6 +12,7 @@
     $adminBase = \App\Services\PanelPorts::adminBase(request());
     $webmailUrl = app(\App\Services\WebmailInstaller::class)->url();
     $phpmyadminInstalled = is_file((string) config('panel.phpmyadmin_index'));
+    $impersonating = session('impersonate_id') ? \App\Models\User::find(session('impersonate_id')) : null;
 @endphp
 <div class="shell">
     <aside class="sidebar" id="sidebar" aria-label="Main menu">
@@ -151,6 +152,9 @@
                     <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
                         <x-icon name="globe" /> Websites and HTTPS
                     </a>
+                    <a href="{{ route('git.index') }}" class="{{ request()->routeIs('git.*') ? 'active' : '' }}">
+                        <x-icon name="server" /> Git deployment
+                    </a>
                     <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
                         <x-icon name="document" /> WordPress
                     </a>
@@ -259,6 +263,19 @@
                 <button type="submit" class="btn ghost small">Log out</button>
             </form>
         </header>
+
+        @if ($impersonating)
+            <div class="flash err" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                <span>
+                    You are signed in as <strong>{{ auth()->user()->loginName() }}</strong>.
+                    The admin <strong>{{ $impersonating->loginName() }}</strong> started this session.
+                </span>
+                <form method="POST" action="{{ route('impersonate.leave') }}" class="inline">
+                    @csrf
+                    <button type="submit" class="btn small">Leave and return to admin</button>
+                </form>
+            </div>
+        @endif
 
         @if (session('status'))
             <div class="flash ok">{{ session('status') }}</div>

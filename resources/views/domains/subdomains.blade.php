@@ -42,6 +42,7 @@
                 <th>Subdomain</th>
                 <th>Parent domain</th>
                 <th>Folder</th>
+                <th>HTTPS</th>
                 <th></th>
             </tr>
             </thead>
@@ -51,7 +52,21 @@
                     <td data-label="Subdomain"><strong>{{ $item->domain }}</strong></td>
                     <td class="muted" data-label="Parent domain">{{ $item->website?->domain }}</td>
                     <td class="muted" data-label="Folder"><code>{{ $item->documentRoot() }}</code></td>
+                    <td data-label="HTTPS">
+                        @if ($item->https)
+                            <span class="badge ok">HTTPS on</span>
+                        @else
+                            <span class="badge off">HTTP only</span>
+                        @endif
+                    </td>
                     <td style="text-align:right">
+                        @unless ($item->https)
+                            <form method="POST" action="{{ route('subdomains.secure', $item) }}" class="inline"
+                                  onsubmit="return confirm('Request a Let\'s Encrypt certificate for {{ $item->domain }}? The name must point to this server.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Enable HTTPS</button>
+                            </form>
+                        @endunless
                         <form method="POST" action="{{ route('subdomains.destroy', $item) }}" class="inline"
                               onsubmit="return confirm('Remove the subdomain {{ $item->domain }}? Its files stay on disk.');">
                             @csrf
@@ -62,7 +77,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="4" class="muted">No subdomain yet.</td>
+                    <td colspan="5" class="muted">No subdomain yet.</td>
                 </tr>
             @endforelse
             </tbody>

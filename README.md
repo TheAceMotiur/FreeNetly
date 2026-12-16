@@ -500,6 +500,37 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **WHM feature search**: the search box in the WHM top bar filters the
   sidebar menu and the home page tiles on every WHM page. Press Enter to open
   the first match.
+- **Suspended mail**: suspending an account also suspends its mailboxes.
+  Postfix and Dovecot refuse them until the account is resumed.
+- **End other sessions**: a password change changes the remember token and
+  signs out every other panel session on the next click.
+- **Subdomain HTTPS**: each subdomain has an Enable HTTPS button. It requests
+  a Let's Encrypt certificate for the subdomain and reloads Apache.
+- **Sign in as account**: an admin can open an account from the Manage menu
+  on the Accounts page. A banner shows the session, and the Leave button
+  returns to WHM. Both actions go to the activity log.
+- **Account owner alerts**: near disk or bandwidth, a mailbox at 90% of its
+  quota, an HTTPS certificate that ends within 21 days and a failed backup
+  show on the account dashboard. Set `PANEL_OWNER_ALERTS_MAIL=true` to send
+  new alerts to the account e-mail address too.
+- **Cron output and Run now**: each cron job keeps its last run time, exit
+  code and the last 20 KB of output. Run now starts the job at once.
+- **Database backup keep and off-site copy**: database backups follow the
+  keep days of the backup plan, and each backup has a Copy off-site button.
+- **Two factor recovery codes**: when two factor login is on, the Security
+  page makes 10 one-time codes. Each code works once at the login challenge.
+  New codes replace the old ones, and turning two factor off clears them.
+- **Git deployment**: the Websites menu has Git deployment. Each site has
+  its own deploy key, and Save and deploy pulls a GitHub branch into the
+  chosen folder.
+- **Setup check**: the Websites page has a Setup check link. It checks DNS,
+  HTTP, HTTPS and certificate days, site files, index file and the MX, SPF
+  and DMARC records.
+- **FTP cleanup**: removing an FTP login or suspending a site closes its open
+  vsftpd sessions at once.
+- **API token scopes and streaming downloads**: a token is read only or read
+  and write. A read only token is refused on write routes. File manager
+  downloads stream the file in parts instead of loading it into memory.
 
 ## How it stays safe
 

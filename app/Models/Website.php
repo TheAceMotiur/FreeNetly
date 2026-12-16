@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'last_push_db_dump', 'last_push_at', 'php_memory_mb', 'php_max_execution',
     'php_upload_mb', 'php_max_children', 'php_extensions', 'bandwidth_blocked_at',
     'waf_enabled', 'last_scan_at', 'last_scan_ok', 'last_scan_result',
+    'git_repo', 'git_branch', 'git_folder', 'git_deployed_at', 'git_commit',
 ])]
 class Website extends Model
 {
@@ -28,6 +29,7 @@ class Website extends Model
             'last_scan_at' => 'datetime',
             'bandwidth_blocked_at' => 'datetime',
             'last_push_at' => 'datetime',
+            'git_deployed_at' => 'datetime',
             'php_memory_mb' => 'integer',
             'php_max_execution' => 'integer',
             'php_upload_mb' => 'integer',

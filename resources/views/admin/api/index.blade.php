@@ -16,7 +16,7 @@
     <div class="panel">
         <h2>Create a token</h2>
         <p class="muted" style="font-size:13px;margin:0 0 14px">
-            A token gives a script the same access as your account. Send it as
+            A token lets a script use the API with the access you choose. Send it as
             <code>Authorization: Bearer fn_...</code> to <code>/api/v1</code>.
             Routes: <code>/sites</code>, <code>/usage</code>, <code>/mailboxes</code>
             and, for an admin, <code>/dns-zones</code> and <code>POST /backups</code>.
@@ -28,8 +28,18 @@
                     Token name
                     <input type="text" name="name" value="{{ old('name') }}" placeholder="backup script" required>
                 </label>
+                <label style="max-width:220px">
+                    Access
+                    <select name="scopes">
+                        <option value="read" @selected(old('scopes', 'read') === 'read')>Read only</option>
+                        <option value="read,write" @selected(old('scopes') === 'read,write')>Read and write</option>
+                    </select>
+                </label>
                 <button type="submit" class="btn">Create token</button>
             </div>
+            <p class="muted" style="font-size:12px;margin:0 0 12px">
+                Read-only tokens answer GET routes only. Read and write tokens can also post and delete.
+            </p>
         </form>
     </div>
 
@@ -39,6 +49,7 @@
             <thead>
             <tr>
                 <th>Name</th>
+                <th>Access</th>
                 <th>Created</th>
                 <th>Last used</th>
                 <th></th>
@@ -48,6 +59,7 @@
             @forelse ($tokens as $token)
                 <tr>
                     <td>{{ $token->name }}</td>
+                    <td><span class="badge {{ $token->canWrite() ? 'ok' : 'off' }}">{{ $token->scopeLabel() }}</span></td>
                     <td class="muted">{{ $token->created_at?->format('Y-m-d H:i') }}</td>
                     <td class="muted">{{ $token->last_used_at?->format('Y-m-d H:i') ?? 'never' }}</td>
                     <td style="text-align:right">
@@ -61,7 +73,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="4" class="muted">No tokens yet.</td>
+                    <td colspan="5" class="muted">No tokens yet.</td>
                 </tr>
             @endforelse
             </tbody>

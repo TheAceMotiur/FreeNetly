@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['website_id', 'user_id', 'email', 'password', 'webmail_password', 'dav_password', 'quota_mb', 'active', 'boxtrapper_enabled', 'boxtrapper_senders', 'autoresponder_enabled', 'autoresponder_subject', 'autoresponder_body', 'autoresponder_until'])]
+#[Fillable(['website_id', 'user_id', 'email', 'password', 'webmail_password', 'dav_password', 'quota_mb', 'active', 'suspended', 'boxtrapper_enabled', 'boxtrapper_senders', 'autoresponder_enabled', 'autoresponder_subject', 'autoresponder_body', 'autoresponder_until'])]
 #[Hidden(['password', 'webmail_password', 'dav_password'])]
 class Mailbox extends Model
 {
@@ -15,6 +15,7 @@ class Mailbox extends Model
     {
         return [
             'active' => 'boolean',
+            'suspended' => 'boolean',
             'webmail_password' => 'encrypted',
             'dav_password' => 'encrypted',
             'boxtrapper_enabled' => 'boolean',

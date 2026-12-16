@@ -5,6 +5,7 @@ use App\Http\Middleware\EnforcePanelSession;
 use App\Http\Middleware\EnsureAccountIsActive;
 use App\Http\Middleware\EnsureAdminIp;
 use App\Http\Middleware\EnsureAdminPort;
+use App\Http\Middleware\EnsureImpersonation;
 use App\Http\Middleware\EnsurePasswordIsChanged;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureUserIsReseller;
@@ -31,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(PanelUrl::class);
         $middleware->prepend(TrustPanelProxy::class);
         $middleware->append(SecurityHeaders::class);
+        $middleware->web(append: [\Illuminate\Session\Middleware\AuthenticateSession::class]);
 
         // phpMyAdmin reads this cookie as a plain PHP session id.
         $middleware->encryptCookies(except: ['SignonSession']);
@@ -43,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'active' => EnsureAccountIsActive::class,
             'session.timeout' => EnforcePanelSession::class,
             'password.changed' => EnsurePasswordIsChanged::class,
+            'impersonation' => EnsureImpersonation::class,
             'api.token' => AuthenticateApiToken::class,
         ]);
     })

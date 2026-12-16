@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\Audit;
+use App\Services\RecoveryCodes;
 use App\Services\SystemAuth;
 use App\Services\Totp;
 use Illuminate\Http\RedirectResponse;
@@ -23,6 +25,7 @@ class SecurityController extends Controller
             'pendingUri' => $secret
                 ? Totp::provisioningUri($secret, (string) $user->email, (string) config('app.name'))
                 : null,
+            'recoveryRemaining' => RecoveryCodes::remaining($user),
         ]);
     }
 
@@ -60,16 +63,53 @@ class SecurityController extends Controller
         }
 
         $user->forceFill(['two_factor_confirmed_at' => now()])->save();
+        $codes = RecoveryCodes::regenerate($user);
 
         Audit::log('security.two_factor', 'Enabled two factor login');
 
-        return redirect()->route($this->indexRoute($request))->with('status', 'Two factor login is on.');
+        return redirect()->route($this->indexRoute($request))
+            ->with('status', 'Two factor login is on. Save the recovery codes now; they are shown only once.')
+            ->with('recovery_codes', $codes);
+    }
+
+    public function recoveryCodes(Request $request, SystemAuth $systemAuth): RedirectResponse
+    {
+        $user = $request->user();
+
+        if (! $user->hasTwoFactor()) {
+            return back()->with('error', 'Turn on two factor login first.');
+        }
+
+        $this->verifyPassword($request, $user, $systemAuth);
+
+        $codes = RecoveryCodes::regenerate($user);
+
+        Audit::log('security.recovery_codes', 'Made new two factor recovery codes');
+
+        return redirect()->route($this->indexRoute($request))
+            ->with('status', 'New recovery codes are ready. The old codes no longer work. Copy the new codes now; they are shown only once.')
+            ->with('recovery_codes', $codes);
     }
 
     public function disable(Request $request, SystemAuth $systemAuth): RedirectResponse
     {
         $user = $request->user();
+        $this->verifyPassword($request, $user, $systemAuth);
 
+        $user->forceFill([
+            'two_factor_secret' => null,
+            'two_factor_confirmed_at' => null,
+        ])->save();
+
+        RecoveryCodes::clear($user);
+
+        Audit::log('security.two_factor', 'Disabled two factor login');
+
+        return redirect()->route($this->indexRoute($request))->with('status', 'Two factor login is off. The recovery codes are removed.');
+    }
+
+    private function verifyPassword(Request $request, User $user, SystemAuth $systemAuth): void
+    {
         if ($user->isSystemUser()) {
             $request->validate(['password' => ['required', 'string']]);
 
@@ -78,20 +118,13 @@ class SecurityController extends Controller
                     'password' => 'The server password is not correct.',
                 ]);
             }
-        } else {
-            $request->validate([
-                'password' => ['required', 'current_password'],
-            ]);
+
+            return;
         }
 
-        $user->forceFill([
-            'two_factor_secret' => null,
-            'two_factor_confirmed_at' => null,
-        ])->save();
-
-        Audit::log('security.two_factor', 'Disabled two factor login');
-
-        return redirect()->route($this->indexRoute($request))->with('status', 'Two factor login is off.');
+        $request->validate([
+            'password' => ['required', 'current_password'],
+        ]);
     }
 
     private function indexRoute(Request $request): string

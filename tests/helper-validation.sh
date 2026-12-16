@@ -37,6 +37,13 @@ expect_fail 'bad subdomain folder' subdomain:add blog.example.com example.com '.
 expect_fail 'bad network host' network:ping 'bad host'
 expect_fail 'bad dnssec zone' dns:dnssec-enable 'not a domain'
 expect_fail 'unknown action' does:not-exist
+expect_fail 'bad subdomain secure folder' subdomain:secure blog.example.com example.com '../etc' owner@example.com
+expect_fail 'bad git repository' git:pull example.com 'https://evil.test/owner/repo.git' main public_html
+expect_fail 'bad git branch' git:pull example.com 'git@github.com:owner/repo.git' '-x' public_html
+expect_fail 'bad git folder' git:pull example.com 'git@github.com:owner/repo.git' main '../etc'
+expect_fail 'bad site check domain' site:check 'not a domain'
+expect_fail 'bad cron run user' cron:run 1 root id
+expect_fail 'bad deploy key domain' git:key 'not a domain'
 
 if [ "$FAILED" -ne 0 ]; then
     echo 'The helper checks failed.'

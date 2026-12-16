@@ -18,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
 
@@ -127,7 +128,11 @@ class ResellerPanelController extends Controller
             'password' => Passwords::rules(),
         ]);
 
-        $account->update(['password' => $data['password'], 'must_change_password' => true]);
+        $account->update([
+            'password' => $data['password'],
+            'must_change_password' => true,
+            'remember_token' => Str::random(60),
+        ]);
         Audit::log('reseller.account.password', 'Changed the password of '.$account->email, $reseller->id);
 
         return back()->with('status', 'The password of '.$account->email.' is changed.');

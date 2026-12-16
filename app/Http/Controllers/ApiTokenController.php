@@ -23,9 +23,10 @@ class ApiTokenController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
+            'scopes' => ['nullable', 'in:read,read,write'],
         ]);
 
-        [$token, $plain] = ApiToken::issue($request->user(), $data['name']);
+        [$token, $plain] = ApiToken::issue($request->user(), $data['name'], $data['scopes'] ?? 'read');
 
         Audit::log('api.token.create', 'Created API token '.$token->name);
 

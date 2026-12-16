@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Audit;
 use App\Services\PanelLoginLog;
 use App\Services\PanelPorts;
+use App\Services\RecoveryCodes;
 use App\Services\Totp;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ class TwoFactorChallengeController extends Controller
         }
 
         $request->validate([
-            'code' => ['required', 'string', 'max:10'],
+            'code' => ['required', 'string', 'max:20'],
         ]);
 
         $user = User::find($id);
@@ -46,7 +47,11 @@ class TwoFactorChallengeController extends Controller
                 ->withErrors(['email' => 'This account is suspended.']);
         }
 
-        if (! $user || ! $user->hasTwoFactor() || ! Totp::verify((string) $user->two_factor_secret, (string) $request->input('code'))) {
+        $code = (string) $request->input('code');
+        $ok = $user !== null && $user->hasTwoFactor()
+            && (Totp::verify((string) $user->two_factor_secret, $code) || RecoveryCodes::consume($user, $code));
+
+        if (! $ok) {
             $log->failed($request->ip());
 
             // A wrong code five times ends this login, so a guessed code
@@ -62,7 +67,7 @@ class TwoFactorChallengeController extends Controller
 
             $request->session()->put('two_factor_attempts', $attempts);
 
-            return back()->withErrors(['code' => 'The code is not correct. Use the current code from your app. You have '
+            return back()->withErrors(['code' => 'The code is not correct. Use the current app code or a recovery code. You have '
                 .(5 - $attempts).' tries left.']);
         }
 

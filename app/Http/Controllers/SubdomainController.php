@@ -68,6 +68,34 @@ class SubdomainController extends Controller
             ->with('status', 'The subdomain '.$domain.' is ready. Its files are in '.$subdomain->documentRoot().'.');
     }
 
+    public function secure(Request $request, Subdomain $subdomain, Subdomains $subdomains): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $subdomain->user_id === $user->id, 403);
+
+        $email = strtolower(trim((string) config('panel.acme_email')));
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false
+            || str_ends_with($email, '.local') || str_ends_with($email, '.localhost')
+            || str_ends_with($email, '.test') || str_ends_with($email, '.invalid')
+            || str_ends_with($email, '.example')) {
+            $email = 'admin@'.$subdomain->domain;
+        }
+
+        try {
+            $subdomains->secure($subdomain, $email);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'The certificate request failed: '.$exception->getMessage());
+        }
+
+        Audit::log('subdomain.https', 'Enabled HTTPS for '.$subdomain->domain);
+
+        return redirect()->route('subdomains.index')
+            ->with('status', 'HTTPS is on for '.$subdomain->domain.'. The certificate renews automatically.');
+    }
+
     public function destroy(Request $request, Subdomain $subdomain, Subdomains $subdomains): RedirectResponse
     {
         $user = $request->user();

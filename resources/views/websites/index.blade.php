@@ -97,6 +97,7 @@
                             <a class="btn ghost small" href="{{ route('websites.logs', $website) }}">Logs</a>
                             <a class="btn ghost small" href="{{ route('websites.php-settings', $website) }}">PHP settings</a>
                             <a class="btn ghost small" href="{{ route('websites.tools', $website) }}">Rules</a>
+                            <a class="btn ghost small" href="{{ route('websites.check', $website) }}">Setup check</a>
 
                             <details class="more">
                                 <summary class="btn ghost small">Change domain</summary>

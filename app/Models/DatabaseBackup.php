@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['managed_database_id', 'filename', 'size'])]
+#[Fillable(['managed_database_id', 'filename', 'size', 'offsite_at'])]
 class DatabaseBackup extends Model
 {
     protected $table = 'database_backups';
@@ -18,6 +18,7 @@ class DatabaseBackup extends Model
     {
         return [
             'size' => 'integer',
+            'offsite_at' => 'datetime',
         ];
     }
 

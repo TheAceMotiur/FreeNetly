@@ -81,6 +81,18 @@ class Subdomains
         return $subdomain;
     }
 
+    public function secure(Subdomain $subdomain, string $email): void
+    {
+        $website = $subdomain->website;
+
+        if ($website === null) {
+            throw new RuntimeException('The parent site of the subdomain is gone.');
+        }
+
+        $this->helper->run('subdomain:secure', $subdomain->domain, $website->domain, $subdomain->root, $email);
+        $subdomain->update(['https' => true]);
+    }
+
     public function delete(Subdomain $subdomain): void
     {
         $this->helper->run('subdomain:remove', $subdomain->domain);

@@ -19,7 +19,9 @@ use App\Http\Controllers\EmailToolsController;
 use App\Http\Controllers\FileManagerController;
 use App\Http\Controllers\FirewallController;
 use App\Http\Controllers\FtpController;
+use App\Http\Controllers\GitController;
 use App\Http\Controllers\HostingPackageController;
+use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\MailController;
 use App\Http\Controllers\MailDeliveryController;
 use App\Http\Controllers\NetworkToolController;
@@ -104,8 +106,9 @@ Route::post('/two-factor', [TwoFactorChallengeController::class, 'store'])
     ->middleware('throttle:6,1')
     ->name('two-factor.store');
 
-Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->group(function () use ($emailToolRoutes) {
+Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'password.changed'])->group(function () use ($emailToolRoutes) {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::post('/impersonate/leave', [ImpersonationController::class, 'leave'])->name('impersonate.leave');
 
     Route::get('/password', [PasswordChangeController::class, 'show'])->name('password.change');
     Route::post('/password', [PasswordChangeController::class, 'update'])
@@ -123,6 +126,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/websites', [WebsiteController::class, 'store'])->name('websites.store');
         Route::post('/websites/{website}/toggle', [WebsiteController::class, 'toggle'])->name('websites.toggle');
         Route::post('/websites/{website}/secure', [WebsiteController::class, 'secure'])->name('websites.secure');
+        Route::get('/websites/{website}/check', [WebsiteController::class, 'check'])->name('websites.check');
         Route::post('/websites/{website}/https-only', [WebsiteController::class, 'httpsOnly'])->name('websites.https-only');
         Route::post('/websites/{website}/php', [WebsiteController::class, 'changePhp'])->name('websites.php');
         Route::post('/websites/{website}/domain', [WebsiteController::class, 'changeDomain'])->name('websites.domain');
@@ -149,6 +153,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/databases/remote', [DatabaseController::class, 'remoteStore'])->name('databases.remote.store');
         Route::delete('/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('databases.remote.destroy');
         Route::post('/databases/backups/{databaseBackup}/restore', [DatabaseController::class, 'backupRestore'])->name('databases.backup.restore');
+        Route::post('/databases/backups/{databaseBackup}/offsite', [DatabaseController::class, 'backupOffsite'])->name('databases.backup.offsite');
         Route::get('/databases/backups/{databaseBackup}/download', [DatabaseController::class, 'backupDownload'])->name('databases.backup.download');
         Route::delete('/databases/backups/{databaseBackup}', [DatabaseController::class, 'backupDestroy'])->name('databases.backup.destroy');
         Route::post('/databases', [DatabaseController::class, 'store'])->name('databases.store');
@@ -166,6 +171,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/cron', [CronJobController::class, 'store'])->name('cron.store');
         Route::post('/cron/{job}', [CronJobController::class, 'update'])->name('cron.update');
         Route::post('/cron/{job}/toggle', [CronJobController::class, 'toggle'])->name('cron.toggle');
+        Route::post('/cron/{job}/run', [CronJobController::class, 'runNow'])->name('cron.run');
         Route::delete('/cron/{job}', [CronJobController::class, 'destroy'])->name('cron.destroy');
 
         Route::get('/services', [ServiceController::class, 'index'])->name('services.index');
@@ -223,6 +229,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/domains/subdomains', [SubdomainController::class, 'index'])->name('subdomains.index');
         Route::post('/domains/subdomains', [SubdomainController::class, 'store'])->name('subdomains.store');
+        Route::post('/domains/subdomains/{subdomain}/secure', [SubdomainController::class, 'secure'])->name('subdomains.secure');
         Route::delete('/domains/subdomains/{subdomain}', [SubdomainController::class, 'destroy'])->name('subdomains.destroy');
 
         Route::get('/domains/aliases', [ParkedDomainController::class, 'index'])->name('aliases.index');
@@ -261,6 +268,10 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
             Route::delete('/reseller/accounts/{account}', [ResellerPanelController::class, 'destroy'])->name('reseller.accounts.destroy');
         });
 
+        Route::get('/git', [GitController::class, 'index'])->name('git.index');
+        Route::post('/websites/{website}/git/key', [GitController::class, 'key'])->name('git.key');
+        Route::post('/websites/{website}/git', [GitController::class, 'deploy'])->name('git.deploy');
+
         Route::get('/wordpress', [WordPressController::class, 'index'])->name('wordpress.index');
         Route::post('/wordpress', [WordPressController::class, 'store'])->name('wordpress.store');
         Route::post('/wordpress/{website}/uninstall', [WordPressController::class, 'destroy'])->name('wordpress.uninstall');
@@ -277,6 +288,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/security/enable', [SecurityController::class, 'enable'])->name('security.enable');
         Route::post('/security/confirm', [SecurityController::class, 'confirm'])->name('security.confirm');
         Route::post('/security/disable', [SecurityController::class, 'disable'])->name('security.disable');
+        Route::post('/security/recovery-codes', [SecurityController::class, 'recoveryCodes'])->name('security.recovery-codes');
     });
 
     // Admin panel, port 2087.
@@ -287,6 +299,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/admin/databases', [DatabaseController::class, 'index'])->name('admin.databases.index');
         Route::get('/admin/databases/wizard', [DatabaseController::class, 'wizard'])->name('admin.databases.wizard');
         Route::post('/admin/databases/wizard', [DatabaseController::class, 'wizardStore'])->name('admin.databases.wizard.store');
+        Route::post('/admin/databases/backups/{databaseBackup}/offsite', [DatabaseController::class, 'backupOffsite'])->name('admin.databases.backup.offsite');
         Route::get('/admin/databases/remote', [DatabaseController::class, 'remote'])->name('admin.databases.remote');
         Route::post('/admin/databases/remote', [DatabaseController::class, 'remoteStore'])->name('admin.databases.remote.store');
         Route::delete('/admin/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('admin.databases.remote.destroy');
@@ -307,6 +320,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/accounts/{account}/reset-link', [AccountController::class, 'resetLink'])->name('accounts.reset-link');
         Route::post('/accounts/{account}/package', [AccountController::class, 'package'])->name('accounts.package');
         Route::post('/accounts/{account}/terminate', [AccountController::class, 'terminate'])->name('accounts.terminate');
+        Route::post('/accounts/{account}/impersonate', [ImpersonationController::class, 'start'])->name('accounts.impersonate');
 
         Route::get('/admin/resellers', [ResellerController::class, 'index'])->name('resellers.index');
         Route::post('/admin/resellers', [ResellerController::class, 'store'])->name('resellers.store');
@@ -370,6 +384,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/admin/cron', [CronJobController::class, 'store'])->name('admin.cron.store');
         Route::post('/admin/cron/{job}', [CronJobController::class, 'update'])->name('admin.cron.update');
         Route::post('/admin/cron/{job}/toggle', [CronJobController::class, 'toggle'])->name('admin.cron.toggle');
+        Route::post('/admin/cron/{job}/run', [CronJobController::class, 'runNow'])->name('admin.cron.run');
         Route::delete('/admin/cron/{job}', [CronJobController::class, 'destroy'])->name('admin.cron.destroy');
 
         Route::get('/admin/mail', [MailController::class, 'index'])->name('admin.mail.index');
@@ -411,6 +426,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/admin/security/enable', [SecurityController::class, 'enable'])->name('admin.security.enable');
         Route::post('/admin/security/confirm', [SecurityController::class, 'confirm'])->name('admin.security.confirm');
         Route::post('/admin/security/disable', [SecurityController::class, 'disable'])->name('admin.security.disable');
+        Route::post('/admin/security/recovery-codes', [SecurityController::class, 'recoveryCodes'])->name('admin.security.recovery-codes');
 
         Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');
 

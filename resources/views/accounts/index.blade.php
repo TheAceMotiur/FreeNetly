@@ -211,6 +211,14 @@
                             <button type="submit" class="btn ghost small">Reset link</button>
                         </form>
 
+                        @unless ($account->isSuspended())
+                            <form method="POST" action="{{ route('accounts.impersonate', $account) }}" class="inline"
+                                  onsubmit="return confirm('Sign in as {{ $account->domain }}? You can return to the admin panel with the Leave button.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Sign in as account</button>
+                            </form>
+                        @endunless
+
                         <form method="POST" action="{{ route('accounts.password', $account) }}" class="inline">
                                     @csrf
                                     <input type="password" name="password" placeholder="new password (12+)" minlength="12" required

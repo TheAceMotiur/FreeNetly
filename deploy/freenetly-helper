@@ -1304,6 +1304,70 @@ case "$action" in
         echo "The subdomain $subdomain is removed."
         ;;
 
+    subdomain:secure)
+        subdomain=$(require_domain "${1:-}")
+        parent=$(require_domain "${2:-}")
+        root="${3:-}"
+        email="${4:-}"
+        docroot="$WEB_ROOT/$parent/public_html/$root"
+
+        if [ -z "$root" ] || [[ ! "$root" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$root" == *..* ]]; then
+            fail "The subdomain folder is not valid."
+        fi
+
+        if [ "${subdomain%."$parent"}" = "$subdomain" ]; then
+            fail "The subdomain must end with .$parent."
+        fi
+
+        case "$email" in
+            ''|*@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) email="admin@$subdomain" ;;
+        esac
+
+        if [[ ! "$email" =~ $EMAIL_RE ]]; then
+            fail "A valid e-mail address is required for Let's Encrypt."
+        fi
+
+        if [ ! -d "$docroot" ]; then
+            fail "The document root is missing."
+        fi
+
+        if ! command -v certbot >/dev/null 2>&1; then
+            fail "certbot is not installed."
+        fi
+
+        if [ ! -f "$SSL_TEMPLATE" ]; then
+            fail "The HTTPS template is missing."
+        fi
+
+        certbot certonly --webroot --webroot-path "$docroot" \
+            --cert-name "$subdomain" -d "$subdomain" \
+            --non-interactive --agree-tos --keep-until-expiring \
+            -m "$email" >/dev/null || fail "Let's Encrypt refused the certificate request."
+
+        sed -e "s|__DOMAIN__|$subdomain|g" \
+            -e "s|__DOCROOT__|$docroot|g" \
+            -e "s|__LOG_DIR__|$LOG_DIR|g" \
+            -e "s|__SOCKET__|$(site_php_socket "$parent")|g" \
+            -e "s|__CERT__|/etc/letsencrypt/live/$subdomain/fullchain.pem|g" \
+            -e "s|__KEY__|/etc/letsencrypt/live/$subdomain/privkey.pem|g" \
+            "$SSL_TEMPLATE" > "$SITES_AVAILABLE/$subdomain-ssl.conf"
+        chmod 0644 "$SITES_AVAILABLE/$subdomain-ssl.conf"
+
+        if ! a2ensite "$subdomain-ssl" >/dev/null 2>&1; then
+            rm -f "$SITES_AVAILABLE/$subdomain-ssl.conf"
+            fail "Apache could not enable HTTPS for the subdomain."
+        fi
+
+        if ! apache2ctl configtest >/dev/null 2>&1; then
+            a2dissite "$subdomain-ssl" >/dev/null 2>&1 || true
+            rm -f "$SITES_AVAILABLE/$subdomain-ssl.conf"
+            fail "Apache rejected the HTTPS configuration."
+        fi
+
+        systemctl reload apache2 || fail "Apache could not reload."
+        echo "HTTPS is on for $subdomain."
+        ;;
+
     site:create)
         domain=$(require_domain "${1:-}")
         version=$(require_version "${2:-}")
@@ -1506,9 +1570,11 @@ EOF
 
         reload_apache
 
-        # The FTP logins of this site and its cron jobs stop too.
+        # The FTP logins of this site and its cron jobs stop too. Open
+        # vsftpd sessions are closed at once.
         for ftp in $(site_ftp_users "$domain"); do
             usermod -L "$ftp" >/dev/null 2>&1 || true
+            pkill -TERM -u "$ftp" -x vsftpd >/dev/null 2>&1 || true
         done
 
         # Panel cron jobs live in /etc/cron.d and run as the site user.
@@ -2179,6 +2245,9 @@ EOF
             fail "The FTP name is not valid."
         fi
 
+        # Close open sessions first, then remove the login.
+        pkill -TERM -u "$name" -x vsftpd >/dev/null 2>&1 || true
+
         if id -u "$name" >/dev/null 2>&1; then
             userdel "$name" >/dev/null 2>&1 || fail "The FTP user could not be removed."
         fi
@@ -2618,6 +2687,168 @@ EOF
         echo "The backup $name is restored."
         ;;
 
+    git:key)
+        domain=$(require_domain "${1:-}")
+        user=$(site_user "$domain")
+        home="$WEB_ROOT/$domain"
+        key="$home/.ssh/id_ed25519"
+
+        if ! id -u "$user" >/dev/null 2>&1 || [ ! -d "$home" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        if ! command -v ssh-keygen >/dev/null 2>&1; then
+            fail "The ssh-keygen tool is not installed. Run install.sh again."
+        fi
+
+        install -d -o "$user" -g "$user" -m 0700 "$home/.ssh"
+
+        if [ ! -f "$key" ]; then
+            runuser -u "$user" -- ssh-keygen -q -t ed25519 -N "" -C "freenetly-$domain" -f "$key" >/dev/null \
+                || fail "The deploy key could not be made."
+        fi
+
+        cat "$key.pub"
+        ;;
+
+    git:pull)
+        domain=$(require_domain "${1:-}")
+        repo="${2:-}"
+        branch="${3:-main}"
+        folder="${4:-public_html}"
+
+        if [[ ! "$repo" =~ ^git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]] \
+            && [[ ! "$repo" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]]; then
+            fail "Use a GitHub repository address such as git@github.com:owner/repo.git."
+        fi
+
+        if [ -z "$branch" ] || [ "${#branch}" -gt 100 ] \
+            || [[ ! "$branch" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$branch" == *..* ]]; then
+            fail "The branch name is not valid."
+        fi
+
+        if [ -z "$folder" ] || [ "${#folder}" -gt 150 ] \
+            || [[ ! "$folder" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || [[ "$folder" == *..* ]]; then
+            fail "The site folder is not valid."
+        fi
+
+        user=$(site_user "$domain")
+        home="$WEB_ROOT/$domain"
+        target="$home/public_html/$folder"
+
+        if ! id -u "$user" >/dev/null 2>&1 || [ ! -d "$home" ]; then
+            fail "The site $domain does not exist."
+        fi
+
+        if ! command -v git >/dev/null 2>&1 || ! command -v ssh-keygen >/dev/null 2>&1; then
+            fail "git and ssh are not installed. Run install.sh again."
+        fi
+
+        install -d -o "$user" -g "$user" -m 0700 "$home/.ssh"
+        key="$home/.ssh/id_ed25519"
+
+        if [ ! -f "$key" ]; then
+            runuser -u "$user" -- ssh-keygen -q -t ed25519 -N "" -C "freenetly-$domain" -f "$key" >/dev/null \
+                || fail "The deploy key could not be made."
+        fi
+
+        touch "$home/.ssh/known_hosts"
+        chown "$user:$user" "$home/.ssh/known_hosts"
+        chmod 0600 "$home/.ssh/known_hosts"
+        if ! grep -q '^github\.com ' "$home/.ssh/known_hosts" 2>/dev/null; then
+            ssh-keyscan -t ed25519,rsa github.com >> "$home/.ssh/known_hosts" 2>/dev/null || true
+            chown "$user:$user" "$home/.ssh/known_hosts"
+        fi
+
+        install -d -o "$user" -g "$user" -m 0755 "$target"
+
+        if [ ! -d "$target/.git" ]; then
+            if [ -z "$(ls -A "$target" 2>/dev/null)" ]; then
+                runuser -u "$user" -- git clone --branch "$branch" --single-branch "$repo" "$target" >/dev/null 2>&1 \
+                    || fail "The repository could not be cloned. Check the repository, the branch and the deploy key."
+            else
+                tmp="$home/.git-deploy-tmp"
+                rm -rf "$tmp"
+                runuser -u "$user" -- git clone --branch "$branch" --single-branch "$repo" "$tmp" >/dev/null 2>&1 \
+                    || { rm -rf "$tmp"; fail "The repository could not be cloned. Check the repository, the branch and the deploy key."; }
+                cp -a "$tmp/." "$target/"
+                rm -rf "$tmp"
+                chown -R "$user:$user" "$target"
+            fi
+        else
+            runuser -u "$user" -- git -C "$target" remote set-url origin "$repo" >/dev/null 2>&1 \
+                || runuser -u "$user" -- git -C "$target" remote add origin "$repo" \
+                || fail "The origin of the repository could not be set."
+            runuser -u "$user" -- git -C "$target" fetch origin "$branch" >/dev/null 2>&1 \
+                || fail "The fetch failed. Check the repository, the branch and the deploy key."
+            runuser -u "$user" -- git -C "$target" checkout -f -B "$branch" FETCH_HEAD >/dev/null 2>&1 \
+                || fail "The checkout failed. Check the branch and the files in the folder."
+        fi
+
+        fix_owner "$domain" "$user"
+        commit=$(runuser -u "$user" -- git -C "$target" rev-parse --short HEAD 2>/dev/null || true)
+        echo "${commit:-deployed}"
+        ;;
+
+    site:check)
+        domain=$(require_domain "${1:-}")
+        docroot="$WEB_ROOT/$domain/public_html"
+        conf="$SITES_AVAILABLE/$domain-ssl.conf"
+        http_code="000"
+        https_code="000"
+        https=false
+        cert_days=-1
+        files=false
+        index=false
+        dns=""
+
+        if command -v dig >/dev/null 2>&1; then
+            dns=$(timeout 6 dig +short A "$domain" 2>/dev/null | grep -E '^[0-9.]+$' | sort -u | tr '\n' ' ' || true)
+        fi
+        if [ -z "$dns" ] && command -v getent >/dev/null 2>&1; then
+            dns=$(getent ahostsv4 "$domain" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)
+        fi
+
+        if command -v curl >/dev/null 2>&1; then
+            http_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 -H "Host: $domain" http://127.0.0.1/ 2>/dev/null || true)
+            [[ "$http_code" =~ ^[0-9]{3}$ ]] || http_code=000
+        fi
+
+        if [ -f "$conf" ]; then
+            https=true
+            if command -v curl >/dev/null 2>&1; then
+                https_code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 6 --resolve "$domain:443:127.0.0.1" "https://$domain/" 2>/dev/null || true)
+                [[ "$https_code" =~ ^[0-9]{3}$ ]] || https_code=000
+            fi
+            certfile=$(awk '$1 == "SSLCertificateFile" {print $2; exit}' "$conf" || true)
+            if [ -n "$certfile" ] && [ -r "$certfile" ]; then
+                ends=$(openssl x509 -enddate -noout -in "$certfile" 2>/dev/null | sed 's/^notAfter=//' || true)
+                if [ -n "$ends" ]; then
+                    end=$(date -d "$ends" +%s 2>/dev/null || echo 0)
+                    if [ "$end" -gt 0 ]; then
+                        cert_days=$(( (end - $(date +%s)) / 86400 ))
+                    fi
+                fi
+            fi
+        fi
+
+        if [ -d "$docroot" ] && [ -n "$(ls -A "$docroot" 2>/dev/null)" ]; then
+            files=true
+        fi
+        if [ -f "$docroot/index.php" ] || [ -f "$docroot/index.html" ] || [ -f "$docroot/index.htm" ]; then
+            index=true
+        fi
+
+        dns_json=""
+        for ip in $dns; do
+            [ -n "$dns_json" ] && dns_json="$dns_json,"
+            dns_json="$dns_json\"$ip\""
+        done
+
+        printf '{"dns":[%s],"http_code":"%s","https":%s,"https_code":"%s","cert_days":%d,"files":%s,"index":%s}\n' \
+            "$dns_json" "$http_code" "$https" "$https_code" "$cert_days" "$files" "$index"
+        ;;
+
     cron:set)
         id="${1:-}"
         user="${2:-}"
@@ -2649,7 +2880,13 @@ EOF
             exit 0
         fi
 
-        printf '%s %s %s\n' "$schedule" "$user" "$command" > "$file"
+        install -d -o root -g root -m 0755 /var/log/freenetly
+        logfile="/var/log/freenetly/cron-$id.log"
+        touch "$logfile"
+        chown "$user:$user" "$logfile"
+        chmod 0640 "$logfile"
+
+        printf '%s %s %s >> %s 2>&1\n' "$schedule" "$user" "$command" "$logfile" > "$file"
         chown root:root "$file"
         chmod 0644 "$file"
         echo "The cron job $id is saved."
@@ -2662,8 +2899,54 @@ EOF
             fail "The cron job id is not valid."
         fi
 
-        rm -f "/etc/cron.d/freenetly-job-$id"
+        rm -f "/etc/cron.d/freenetly-job-$id" "/etc/cron.d/freenetly-job-$id.suspended"
+        rm -f "/var/log/freenetly/cron-$id.log"
         echo "The cron job $id is deleted."
+        ;;
+
+    cron:run)
+        id="${1:-}"
+        user="${2:-}"
+        command="${3:-}"
+
+        if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            fail "The cron job id is not valid."
+        fi
+
+        if [ "$user" != "www-data" ] && [[ ! "$user" =~ ^site_[a-f0-9]{8}$ ]]; then
+            fail "The cron job user is not valid."
+        fi
+
+        if [ -z "$command" ] || [[ "$command" == *$'\n'* ]]; then
+            fail "The command is not valid."
+        fi
+
+        if [ "$user" != "www-data" ] && ! id -u "$user" >/dev/null 2>&1; then
+            fail "The user of the cron job does not exist."
+        fi
+
+        if output=$(timeout 60 runuser -u "$user" -- bash -c "$command" 2>&1); then
+            code=0
+        else
+            code=$?
+        fi
+
+        printf 'exit=%s\n' "$code"
+        printf '%s' "${output:0:20000}"
+        ;;
+
+    cron:log)
+        id="${1:-}"
+
+        if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            fail "The cron job id is not valid."
+        fi
+
+        logfile="/var/log/freenetly/cron-$id.log"
+
+        if [ -f "$logfile" ]; then
+            tail -c 20000 "$logfile"
+        fi
         ;;
 
     php:setup)
@@ -4790,9 +5073,9 @@ EOF
             mariadb -e "FLUSH PRIVILEGES" >/dev/null 2>&1 || true
         fi
 
-        domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1"
+        domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1 AND suspended = 0) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1"
         if [ -n "$has_lists" ] && [ -n "$has_domains" ]; then
-            domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE (EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) OR EXISTS (SELECT 1 FROM mail_lists WHERE SUBSTRING_INDEX(address, '@', -1) = d.domain AND active = 1)) AND NOT EXISTS (SELECT 1 FROM mail_domains WHERE domain = d.domain AND routing = 'remote') LIMIT 1"
+            domain_query="SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE (EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1 AND suspended = 0) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) OR EXISTS (SELECT 1 FROM mail_lists WHERE SUBSTRING_INDEX(address, '@', -1) = d.domain AND active = 1)) AND NOT EXISTS (SELECT 1 FROM mail_domains WHERE domain = d.domain AND routing = 'remote') LIMIT 1"
         fi
 
         alias_query="SELECT destination FROM mail_aliases WHERE alias = '%s' LIMIT 1"
@@ -4801,12 +5084,17 @@ EOF
         fi
 
         write_map domains.cf "$domain_query"
-        write_map mailboxes.cf "SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 LIMIT 1"
+        write_map mailboxes.cf "SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 AND suspended = 0 LIMIT 1"
         write_map aliases.cf "$alias_query"
         write_map catchall.cf "SELECT destination FROM mail_aliases WHERE alias = CONCAT('@', SUBSTRING_INDEX('%s', '@', -1)) LIMIT 1"
 
         chown root:postfix "$maildir"/*.cf
         chmod 0640 "$maildir"/*.cf
+
+        # Dovecot must refuse a suspended mailbox too.
+        if [ -f /etc/dovecot/dovecot-sql.conf.ext ] && ! grep -q 'suspended = 0' /etc/dovecot/dovecot-sql.conf.ext; then
+            sed -i "s/AND active = 1/AND active = 1 AND suspended = 0/g" /etc/dovecot/dovecot-sql.conf.ext || true
+        fi
 
         # Dovecot Sieve: read the panel filters before the mail is delivered.
         install -d -o root -g root -m 0755 /etc/freenetly/sieve

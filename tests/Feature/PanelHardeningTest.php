@@ -350,7 +350,7 @@ class PanelHardeningTest extends TestCase
         $site = $this->site($user, 'example.com');
 
         $files = Mockery::mock(SiteFiles::class);
-        $files->shouldReceive('download')->once()->with('example.com', 'public_html/a.txt')->andReturn('hello');
+        $files->shouldReceive('stream')->once()->with('example.com', 'public_html/a.txt')->andReturn(['hello']);
         $this->app->instance(SiteFiles::class, $files);
 
         $this->actingAs($user)

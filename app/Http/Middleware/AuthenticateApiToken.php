@@ -28,6 +28,10 @@ class AuthenticateApiToken
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
+        if (! in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true) && ! $token->canWrite()) {
+            return response()->json(['message' => 'This token can only read. Make a token with read and write access for this action.'], 403);
+        }
+
         $token->forceFill(['last_used_at' => now()])->save();
         Auth::setUser($token->user);
         $request->setUserResolver(fn () => $token->user);

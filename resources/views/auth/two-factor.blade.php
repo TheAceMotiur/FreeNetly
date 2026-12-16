@@ -10,7 +10,7 @@
 <div class="login">
     <div class="box">
         <h1>Two factor code</h1>
-        <p>Open your authenticator app and enter the current 6 digit code.</p>
+        <p>Open your authenticator app and enter the current 6 digit code. If you cannot open the app, enter one recovery code instead.</p>
 
         @if ($errors->any())
             <div class="flash err">
@@ -24,7 +24,7 @@
             @csrf
             <label>
                 Code
-                <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+                <input type="text" name="code" inputmode="text" autocomplete="one-time-code" placeholder="123456 or XXXX-XXXX" required autofocus>
             </label>
             <button type="submit" class="btn">Verify</button>
         </form>

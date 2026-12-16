@@ -30,6 +30,8 @@ class AccountLifecycle
 
     public function suspend(User $user): void
     {
+        $siteIds = Website::where('user_id', $user->id)->pluck('id')->all();
+
         foreach (Website::where('user_id', $user->id)->get() as $website) {
             try {
                 $this->helper->run('site:suspend', $website->domain);
@@ -37,6 +39,11 @@ class AccountLifecycle
                 report($exception);
             }
         }
+
+        // A suspended account sends and receives no mail.
+        Mailbox::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->update(['suspended' => true]);
 
         // A reseller goes offline with the accounts it made.
         foreach ($user->subAccounts()->get() as $sub) {
@@ -50,6 +57,8 @@ class AccountLifecycle
 
     public function resume(User $user): void
     {
+        $siteIds = Website::where('user_id', $user->id)->pluck('id')->all();
+
         foreach (Website::where('user_id', $user->id)->get() as $website) {
             try {
                 $this->helper->run('site:resume', $website->domain);
@@ -57,6 +66,10 @@ class AccountLifecycle
                 report($exception);
             }
         }
+
+        Mailbox::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->update(['suspended' => false]);
 
         // The accounts of a reseller come back with it.
         foreach ($user->subAccounts()->get() as $sub) {

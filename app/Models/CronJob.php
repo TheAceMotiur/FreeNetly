@@ -6,13 +6,15 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['website_id', 'user_id', 'schedule', 'command', 'enabled'])]
+#[Fillable(['website_id', 'user_id', 'schedule', 'command', 'enabled', 'last_run_at', 'last_exit_code', 'last_output'])]
 class CronJob extends Model
 {
     protected function casts(): array
     {
         return [
             'enabled' => 'boolean',
+            'last_run_at' => 'datetime',
+            'last_exit_code' => 'integer',
         ];
     }
 

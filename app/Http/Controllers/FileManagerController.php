@@ -8,10 +8,10 @@ use App\Services\SiteFiles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * File manager for the websites of one account.
@@ -481,22 +481,27 @@ class FileManagerController extends Controller
         ]);
     }
 
-    public function download(Request $request, Website $website, SiteFiles $files): Response
+    public function download(Request $request, Website $website, SiteFiles $files): StreamedResponse
     {
         $this->authorizeSite($request, $website);
         $path = $this->path($request->query('path'), false);
         abort_if($path === '', 404);
 
         try {
-            $bytes = $files->download($website->domain, $path);
+            $chunks = $files->stream($website->domain, $path);
         } catch (RuntimeException $exception) {
             abort(404, $exception->getMessage());
         }
 
-        return response($bytes, 200, [
-            'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.addslashes(basename($path)).'"',
-        ]);
+        return response()->streamDownload(function () use ($chunks): void {
+            foreach ($chunks as $chunk) {
+                echo $chunk;
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            }
+        }, basename($path), ['Content-Type' => 'application/octet-stream']);
     }
 
     public function copy(Request $request, Website $website, SiteFiles $files): RedirectResponse|JsonResponse

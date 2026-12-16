@@ -10,6 +10,7 @@ use App\Models\PanelTask;
 use App\Models\Website;
 use App\Services\Audit;
 use App\Services\BackupService;
+use App\Services\OwnerAlerts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -180,9 +181,12 @@ class BackupController extends Controller
             }
         } catch (RuntimeException $exception) {
             report($exception);
+            OwnerAlerts::setEvent($user, 'backup_failed', 'crit', 'The backup failed: '.$exception->getMessage());
 
             return back()->with('error', 'The backup failed: '.$exception->getMessage());
         }
+
+        OwnerAlerts::clearEvent($user, 'backup_failed');
 
         Audit::log('backup.create', 'Created backup '.$backup->filename);
 

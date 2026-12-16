@@ -128,6 +128,46 @@ class CronJobController extends Controller
         return redirect()->route($this->indexRoute($request))->with('status', 'The cron job is '.($job->enabled ? 'enabled' : 'disabled').'.');
     }
 
+    public function runNow(Request $request, CronJob $job, PanelHelper $helper): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin() || $job->user_id === $request->user()->id, 403);
+
+        try {
+            $output = $helper->run('cron:run', (string) $job->id, $job->runAs(), $job->command);
+        } catch (RuntimeException $exception) {
+            report($exception);
+            $job->update([
+                'last_run_at' => now(),
+                'last_exit_code' => -1,
+                'last_output' => mb_substr($exception->getMessage(), 0, 20000),
+            ]);
+
+            return back()->with('error', 'The cron job could not run: '.$exception->getMessage());
+        }
+
+        $exit = 0;
+        $text = $output;
+
+        if (preg_match('/^exit=(-?[0-9]+)[^\S\r\n]*/', $output, $matches) === 1) {
+            $exit = (int) $matches[1];
+            $text = ltrim(substr($output, strlen($matches[0])), "\r\n");
+        }
+
+        $job->update([
+            'last_run_at' => now(),
+            'last_exit_code' => $exit,
+            'last_output' => mb_substr($text, 0, 20000),
+        ]);
+
+        Audit::log('cron.run', 'Ran cron job '.$job->id.' now');
+
+        if ($exit !== 0) {
+            return back()->with('error', 'The cron job ended with exit code '.$exit.'. Read the output below.');
+        }
+
+        return back()->with('status', 'The cron job ran and ended with exit code 0.');
+    }
+
     public function destroy(Request $request, CronJob $job, PanelHelper $helper): RedirectResponse
     {
         abort_unless($request->user()->isAdmin() || $job->user_id === $request->user()->id, 403);

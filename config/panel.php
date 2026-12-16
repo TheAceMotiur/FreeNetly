@@ -15,7 +15,7 @@ return [
 
     'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
 
-    'version' => '1.41.0',
+    'version' => '1.50.0',
 
     /*
     | The GitHub page the panel downloads its updates from. install.sh writes
@@ -96,6 +96,11 @@ return [
     | Where the alert check sends its message. Empty sends no e-mail.
     */
     'alert_email' => env('PANEL_ALERT_EMAIL', ''),
+
+    /*
+    | Send new account owner alerts to the account e-mail address too.
+    */
+    'owner_alerts_mail' => (bool) env('PANEL_OWNER_ALERTS_MAIL', false),
 
     /*
     | A URL that receives the alert list as JSON, for example a chat webhook.

@@ -183,6 +183,23 @@ class DatabaseController extends Controller
         return back()->with('status', 'The database '.$database->name.' is back from '.$databaseBackup->filename.'.');
     }
 
+    public function backupOffsite(Request $request, DatabaseBackup $databaseBackup, BackupService $backups): RedirectResponse
+    {
+        $database = $this->authorizeDatabaseBackup($request, $databaseBackup);
+
+        try {
+            $backups->copyDatabaseOffsite($databaseBackup);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'The off-site copy failed: '.$exception->getMessage());
+        }
+
+        Audit::log('database.backup.offsite', 'Copied database backup '.$databaseBackup->filename.' off-site');
+
+        return back()->with('status', 'The database backup '.$databaseBackup->filename.' is copied off-site.');
+    }
+
     public function backupDestroy(Request $request, DatabaseBackup $databaseBackup, BackupService $backups): RedirectResponse
     {
         $database = $this->authorizeDatabaseBackup($request, $databaseBackup);

@@ -107,7 +107,8 @@
             A database backup is one file with the tables and data of one database.
             Restore writes that file over the current data of that database.
             A site backup holds only the files of a website. It does not hold databases.
-            New database backups are kept in the backup folder until you delete them.
+            Database backups are kept for {{ (int) \App\Models\BackupSchedule::current()->keep_days }} day(s)
+            like site backups. You can copy a backup off-site so a disk failure does not lose it.
         </p>
 
         <table>
@@ -124,12 +125,23 @@
             @forelse ($backups as $backup)
                 <tr>
                     <td data-label="Database">{{ $backup->database?->name ?? '—' }}</td>
-                    <td style="word-break:break-all" data-label="File">{{ $backup->filename }}</td>
+                    <td style="word-break:break-all" data-label="File">
+                        {{ $backup->filename }}
+                        @if ($backup->offsite_at)
+                            <span class="badge ok">off-site</span>
+                        @else
+                            <span class="badge off">local only</span>
+                        @endif
+                    </td>
                     <td class="muted" data-label="Size">{{ \App\Services\SystemInfo::formatBytes((int) $backup->size) }}</td>
                     <td class="muted" data-label="Created">{{ $backup->created_at?->format('Y-m-d H:i') }}</td>
                     <td style="text-align:right" data-label="">
                         <div class="row-actions">
                             <a class="btn ghost small" href="{{ route($routePrefix.'.backup.download', $backup) }}">Download</a>
+                            <form method="POST" action="{{ route($routePrefix.'.backup.offsite', $backup) }}" class="inline">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Copy off-site</button>
+                            </form>
                             <form method="POST" action="{{ route($routePrefix.'.backup.restore', $backup) }}" class="inline"
                                   onsubmit="return confirm('Restore database {{ $backup->database?->name }} from {{ $backup->filename }}? The current tables and data of that database are overwritten.');">
                                 @csrf

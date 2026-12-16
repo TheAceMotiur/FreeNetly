@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Services\Audit;
+use App\Support\PanelSession;
 use App\Support\Passwords;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class PasswordChangeController extends Controller
@@ -40,7 +42,11 @@ class PasswordChangeController extends Controller
             'password' => $data['password'],
             'must_change_password' => false,
             'password_changed_at' => now(),
+            'remember_token' => Str::random(60),
         ])->save();
+
+        // Other sessions store the old password hash and end on the next click.
+        PanelSession::syncPassword($request, $user);
 
         Audit::log('auth.password_change', 'Changed the password of '.$user->email);
 

@@ -73,6 +73,54 @@ class SiteFiles
         return $this->helper->runRaw('file:download', $domain, $path);
     }
 
+    /**
+     * Stream a file in small parts, so a large file does not need to fit in
+     * memory. Start the helper and wait a short time for the first part or a
+     * clear error before the response starts.
+     *
+     * @return iterable<int, string>
+     *
+     * @throws \RuntimeException
+     */
+    public function stream(string $domain, string $path): iterable
+    {
+        $process = $this->helper->startRaw('file:download', $domain, $path);
+        $first = '';
+        $deadline = microtime(true) + 2;
+
+        while ($first === '' && $process->isRunning() && microtime(true) < $deadline) {
+            $first .= $process->getIncrementalOutput();
+
+            if ($first === '') {
+                usleep(10000);
+            }
+        }
+
+        if ($first === '' && ! $process->isRunning() && ! $process->isSuccessful()) {
+            $error = trim($process->getErrorOutput());
+
+            throw new \RuntimeException($error !== '' ? PanelHelper::summary($error) : 'The file could not be downloaded.');
+        }
+
+        return (function () use ($process, $first): \Generator {
+            if ($first !== '') {
+                yield $first;
+            }
+
+            do {
+                $chunk = $process->getIncrementalOutput();
+
+                if ($chunk !== '') {
+                    yield $chunk;
+                }
+
+                if ($process->isRunning()) {
+                    usleep(10000);
+                }
+            } while ($process->isRunning() || $chunk !== '');
+        })();
+    }
+
     public function copy(string $domain, string $from, string $to): void
     {
         $this->helper->run('file:copy', $domain, $from, $to);

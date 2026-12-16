@@ -34,6 +34,33 @@ class PanelHelper
     }
 
     /**
+     * Start a helper action and return the running process, so a large
+     * download can be sent while the helper still writes it.
+     *
+     * @throws RuntimeException
+     */
+    public function startRaw(string ...$arguments): Process
+    {
+        $process = new Process(
+            ['sudo', '-n', (string) config('panel.helper'), ...$arguments],
+            base_path(),
+            null,
+            null,
+            120,
+        );
+
+        try {
+            $process->start();
+        } catch (ProcessTimedOutException) {
+            throw new RuntimeException('The server helper did not finish in 120 seconds. The task was stopped.');
+        } catch (ProcessException $exception) {
+            throw new RuntimeException('The server helper cannot start: '.$exception->getMessage());
+        }
+
+        return $process;
+    }
+
+    /**
      * Send data on stdin, for example the text of an uploaded file.
      *
      * @throws RuntimeException

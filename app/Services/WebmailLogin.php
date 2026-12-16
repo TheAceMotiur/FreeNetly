@@ -35,7 +35,7 @@ class WebmailLogin
         $base = rtrim($this->installer->url(), '/');
         $password = (string) $mailbox->webmail_password;
 
-        if ($base === '' || $password === '' || ! $mailbox->active) {
+        if ($base === '' || $password === '' || ! $mailbox->active || $mailbox->suspended) {
             return null;
         }
 
