@@ -27,6 +27,7 @@
             $selectedExtensions = $isOld
                 ? (array) old('php_extensions', [])
                 : ($website->php_extensions ?? $defaultNames);
+            $hasIoncube = collect($website->php_extension_options)->contains(fn ($option) => $option['name'] === 'ioncube');
         @endphp
 
         <div class="panel" id="site-{{ $website->id }}">
@@ -109,9 +110,10 @@
                         <input type="radio" name="php_extensions_mode" value="custom" style="width:auto;margin-top:3px"
                                @checked($mode === 'custom')>
                         <span>
-                            <strong>Choose extensions</strong><br>
+                            <strong>Turn extensions on or off</strong><br>
                             <span class="muted" style="font-size:12px">
-                                Start a private PHP service for this site with only the selected modules.
+                                Start a private PHP service for this site with only the ticked modules.
+                                Tick a module to turn it on. Clear it to turn it off.
                                 Database drivers load their support modules (PDO, MySQLnd, SQLite or PostgreSQL) automatically.
                             </span>
                         </span>
@@ -120,7 +122,7 @@
                     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 14px">
                         @forelse ($website->php_extension_options as $option)
                             <label style="display:flex;gap:7px;align-items:center;font-weight:400;font-size:13px">
-                                <input type="checkbox" name="php_extensions[]" value="{{ $option['name'] }}" style="width:auto"
+                                <input type="checkbox" name="php_extensions[]" value="{{ $option['name'] }}" class="php-ext-toggle" style="width:auto"
                                        @checked(in_array($option['name'], $selectedExtensions, true))>
                                 <span>
                                     {{ $option['label'] }}
@@ -134,9 +136,19 @@
                         @endforelse
                     </div>
 
+                    @if (! $hasIoncube && in_array((string) $website->php_version, \App\Services\PhpExtensions::NO_IONCUBE, true))
+                        <p class="muted" style="font-size:12px;margin:10px 0 0">
+                            ionCube Loader is not offered for PHP {{ $website->php_version }} because ionCube
+                            does not make a loader for this version. Use PHP 5.6, 7.x or 8.1 to 8.5 to run
+                            ionCube encoded files.
+                        </p>
+                    @endif
+
                     <p class="muted" style="font-size:12px;margin:10px 0 0">
-                        The checkboxes are used only with "Choose extensions". Most sites need
+                        Tick a box to turn an extension on. Clear it to turn it off; the form then
+                        switches to "Turn extensions on or off". Most sites need
                         <code>mysqli</code>, <code>curl</code>, <code>mbstring</code> and <code>xml</code>.
+                        ionCube Loader is in the list for PHP 5.6, 7.0 to 7.4 and 8.1 to 8.5.
                         Changing the PHP version keeps the settings. Check the extension list again
                         after a version change. FFI, pcntl and Xdebug are not offered, because they
                         can bypass the site limits.
@@ -157,4 +169,16 @@
             <p class="muted" style="margin:0">No websites yet. Add a website first.</p>
         </div>
     @endforelse
+
+    <script>
+        document.querySelectorAll('.php-ext-toggle').forEach(function (box) {
+            box.addEventListener('change', function () {
+                var form = box.closest('form');
+                var custom = form ? form.querySelector('input[name="php_extensions_mode"][value="custom"]') : null;
+                if (custom) {
+                    custom.checked = true;
+                }
+            });
+        });
+    </script>
 @endsection

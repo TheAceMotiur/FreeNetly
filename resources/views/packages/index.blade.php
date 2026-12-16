@@ -51,6 +51,32 @@
     </div>
 
     <div class="panel">
+        <h2>PHP versions and ionCube Loader</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 8px">
+            PHP versions on this server:
+            <strong>{{ $phpVersions === [] ? 'none' : implode(', ', $phpVersions) }}</strong>.
+        </p>
+        <p class="muted" style="font-size:13px;margin:0 0 12px">
+            ionCube Loader:
+            <strong>{{ $ioncubeVersion !== '' ? $ioncubeVersion : 'not installed' }}</strong>.
+            Each site can turn it on or off with the other PHP extensions in the PHP selector.
+            ionCube has no loader for PHP 8.0 and 8.6.
+        </p>
+
+        <form method="POST" action="{{ route('packages.php-setup') }}"
+              onsubmit="return confirm('Install the missing PHP versions and the newest ionCube Loader? This can take a few minutes.');">
+            @csrf
+            <button type="submit" class="btn">Install PHP versions and ionCube</button>
+        </form>
+        <p class="muted" style="font-size:12px;margin:10px 0 0">
+            This adds PHP 5.6 to 8.6 from packages.sury.org and the newest ionCube Loader
+            for every PHP version that has a loader. Run install.sh again if the button fails.
+        </p>
+    </div>
+
+    @include('partials.task-list', ['tasks' => $tasks, 'heading' => 'PHP setup'])
+
+    <div class="panel">
         <h2>Available software</h2>
         <p class="muted" style="font-size:13px;margin:0 0 12px">
             Only packages on this list can be installed or removed. The list is

@@ -89,6 +89,54 @@ class PhpSelectorTest extends TestCase
             ->assertDontSee('other.test');
     }
 
+    public function test_the_selector_lists_ioncube_and_turns_it_off(): void
+    {
+        $root = sys_get_temp_dir().'/freenetly-php-'.bin2hex(random_bytes(4));
+        mkdir($root.'/8.3/mods-available', 0755, true);
+        mkdir($root.'/8.3/fpm/conf.d', 0755, true);
+        file_put_contents($root.'/8.3/mods-available/ioncube.ini', "; test\n");
+        file_put_contents($root.'/8.3/mods-available/mysqli.ini', "; test\n");
+        symlink('../mods-available/ioncube.ini', $root.'/8.3/fpm/conf.d/00-ioncube.ini');
+        symlink('../mods-available/mysqli.ini', $root.'/8.3/fpm/conf.d/20-mysqli.ini');
+        config(['panel.php_mods_root' => $root]);
+
+        try {
+            $user = $this->account();
+            $site = $this->site('example.com');
+
+            $this->actingAs($user)
+                ->get(route('php-selector.index'))
+                ->assertOk()
+                ->assertSee('ionCube Loader')
+                ->assertSee('value="ioncube"', false);
+
+            $sites = Mockery::mock(ApacheSites::class);
+            $sites->shouldReceive('configurePhp')
+                ->once()
+                ->with('example.com', '8.3', 512, 300, 128, 10, ['mysqli']);
+            $this->app->instance(ApacheSites::class, $sites);
+
+            $this->actingAs($user)
+                ->post(route('websites.php-selector.update', $site), $this->settings([
+                    'php_extensions_mode' => 'custom',
+                    'php_extensions' => ['mysqli'],
+                ]))
+                ->assertRedirect(route('php-selector.index'));
+
+            $this->assertSame(['mysqli'], $site->fresh()->php_extensions);
+        } finally {
+            @unlink($root.'/8.3/fpm/conf.d/00-ioncube.ini');
+            @unlink($root.'/8.3/fpm/conf.d/20-mysqli.ini');
+            @unlink($root.'/8.3/mods-available/ioncube.ini');
+            @unlink($root.'/8.3/mods-available/mysqli.ini');
+            @rmdir($root.'/8.3/fpm/conf.d');
+            @rmdir($root.'/8.3/fpm');
+            @rmdir($root.'/8.3/mods-available');
+            @rmdir($root.'/8.3');
+            @rmdir($root);
+        }
+    }
+
     public function test_an_account_saves_the_default_php_configuration(): void
     {
         $user = $this->account();

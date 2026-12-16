@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\RunPanelTask;
+use App\Models\PanelTask;
 use App\Services\Audit;
 use App\Services\PackageCatalog;
 use App\Services\PanelHelper;
+use App\Services\PhpExtensions;
+use App\Services\PhpVersions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -23,7 +27,38 @@ class PackageController extends Controller
             'installed' => $catalog->installed($search),
             'search' => $search,
             'updates' => $catalog->updates(),
+            'phpVersions' => PhpVersions::available(),
+            'ioncubeVersion' => PhpExtensions::ioncubeVersion(),
+            'tasks' => PanelTask::where('type', 'php-setup')->latest()->limit(5)->get(),
         ]);
+    }
+
+    /**
+     * Queue the PHP versions and ionCube Loader setup. The queue worker runs
+     * the apt and download work, so the page returns at once.
+     */
+    public function setupPhp(Request $request): RedirectResponse
+    {
+        if (PanelTask::where('type', 'php-setup')
+            ->whereIn('status', [PanelTask::STATUS_QUEUED, PanelTask::STATUS_RUNNING])
+            ->exists()) {
+            return redirect()->route('packages.index')
+                ->with('status', 'The PHP setup is already in the queue.');
+        }
+
+        $task = PanelTask::create([
+            'user_id' => $request->user()?->id,
+            'type' => 'php-setup',
+            'status' => PanelTask::STATUS_QUEUED,
+            'message' => 'Waiting to install the PHP versions and ionCube Loader.',
+        ]);
+
+        RunPanelTask::dispatch($task->id);
+
+        Audit::log('package.php-setup', 'Queued the PHP versions and ionCube Loader setup');
+
+        return redirect()->route('packages.index')
+            ->with('status', 'The PHP setup is queued. This page shows the result when it is done.');
     }
 
     public function install(Request $request, PackageCatalog $catalog, PanelHelper $helper): RedirectResponse

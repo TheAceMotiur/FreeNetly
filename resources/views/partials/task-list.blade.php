@@ -36,7 +36,7 @@
                     </table>
                 @endif
 
-                @if ($task->type === 'panel-update' && ! empty($task->result['output']))
+                @if (in_array($task->type, ['panel-update', 'php-setup'], true) && ! empty($task->result['output']))
                     <pre style="margin-top:8px;max-height:220px;overflow:auto;font-size:12px">{{ $task->result['output'] }}</pre>
                 @endif
             </div>

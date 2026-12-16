@@ -284,9 +284,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   files back to the live site; tick "database too" to copy the staging database
   into the live one. A file backup and a database dump come first, so
   "Undo the push" puts both back.
-- **PHP selector**: choose the PHP version, the memory limit, the time limit,
-  the upload size, the process count and the PHP extensions of each site on
-  one page. The values stay when you change the PHP version. A site with
+- **PHP selector**: choose the PHP version (5.6 to 8.6), the memory limit, the
+  time limit, the upload size, the process count and the PHP extensions of each
+  site on one page. Tick an extension to turn it on, or clear it to turn it
+  off. The newest ionCube Loader is in the list for every PHP version that has
+  a loader. The values stay when you change the PHP version. A site with
   custom extensions gets a private PHP-FPM service with only the selected
   modules. Other sites stay on the shared pool and the server default
   extensions. The simple PHP settings page also stays.
@@ -546,20 +548,29 @@ The helper refuses to remove them.
 
 ### PHP versions and extensions
 
-Only the PHP version of the operating system is installed by default. Install
-another version with `apt-get install php8.2-fpm`, then choose it per site on
-the PHP selector page.
+The installer adds PHP 5.6, 7.0, 7.1, 7.2, 7.3, 7.4, 8.0, 8.1, 8.2, 8.3, 8.4,
+8.5 and 8.6 from packages.sury.org. Choose the version per site on the PHP
+selector page. The panel itself keeps the PHP version of the operating system.
 
 The selector reads the modules in `/etc/php/<version>/mods-available`. Install
 a module package for a version, for example `apt-get install php8.3-redis`,
 then reload the PHP selector page. A site can use the server default set or
-choose its own set. The helper writes a private PHP-FPM service for a site
-with its own set, on its own socket, and points the Apache site at that
-socket. The site root, open_basedir and disabled shell functions stay the
-same.
+turn modules on and off in its own set. The helper writes a private PHP-FPM
+service for a site with its own set, on its own socket, and points the Apache
+site at that socket. The site root, open_basedir and disabled shell functions
+stay the same.
+
+The installer puts the newest ionCube Loader on every PHP version that has a
+loader: 5.6, 7.0 to 7.4 and 8.1 to 8.5. It shows as **ionCube Loader** in the
+PHP selector extensions, so a site can turn it on or off. ionCube makes no
+loader for PHP 8.0 and 8.6, so the selector does not offer it for those
+versions.
 
 The installer adds common modules: MySQLi, PDO MySQL, cURL, GD, mbstring, XML,
 ZIP, Intl, BC Math, SQLite and SOAP.
+
+On an existing server, admin panel > Packages has **Install PHP versions and
+ionCube**. Running `sudo ./install.sh` again does the same.
 
 ### Uninstall
 

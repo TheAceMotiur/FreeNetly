@@ -276,6 +276,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::post('/packages/remove', [PackageController::class, 'remove'])->name('packages.remove');
         Route::post('/packages/refresh', [PackageController::class, 'refresh'])->name('packages.refresh');
         Route::post('/packages/upgrade', [PackageController::class, 'upgrade'])->name('packages.upgrade');
+        Route::post('/packages/php-setup', [PackageController::class, 'setupPhp'])->name('packages.php-setup');
 
         Route::post('/services/timezone', [ServiceController::class, 'timezone'])->name('services.timezone');
 

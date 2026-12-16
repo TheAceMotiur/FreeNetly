@@ -14,6 +14,13 @@ class PhpExtensions
     public const NAME_REGEX = '/^[a-z0-9_]{1,40}$/';
 
     /**
+     * PHP versions that ionCube does not make a Loader for.
+     *
+     * @var list<string>
+     */
+    public const NO_IONCUBE = ['8.0', '8.6'];
+
+    /**
      * @var array<string, string>
      */
     private const LABELS = [
@@ -34,6 +41,7 @@ class PhpExtensions
         'imagick' => 'ImageMagick',
         'imap' => 'IMAP',
         'intl' => 'Internationalization',
+        'ioncube' => 'ionCube Loader',
         'ldap' => 'LDAP',
         'mbstring' => 'Multibyte strings',
         'mongodb' => 'MongoDB',
@@ -123,6 +131,16 @@ class PhpExtensions
     public static function label(string $name): string
     {
         return self::LABELS[$name] ?? ucfirst(str_replace('_', ' ', $name));
+    }
+
+    /**
+     * The installed ionCube Loader version, or an empty text when it is missing.
+     */
+    public static function ioncubeVersion(): string
+    {
+        $file = '/usr/lib/php/ioncube/VERSION';
+
+        return is_readable($file) ? trim((string) file_get_contents($file)) : '';
     }
 
     public static function isDefaultEnabled(string $version, string $name): bool

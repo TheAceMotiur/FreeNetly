@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RunPanelTask;
+use App\Models\PanelTask;
 use App\Models\User;
 use App\Services\PackageCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class PackageTest extends TestCase
@@ -73,6 +76,33 @@ class PackageTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_an_admin_can_queue_the_php_versions_setup(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)
+            ->post(route('packages.php-setup'))
+            ->assertRedirect(route('packages.index'))
+            ->assertSessionHas('status');
+
+        $task = PanelTask::where('type', 'php-setup')->firstOrFail();
+
+        $this->assertSame(PanelTask::STATUS_QUEUED, $task->status);
+        Queue::assertPushed(RunPanelTask::class, fn (RunPanelTask $job) => $job->taskId === $task->id);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'package.php-setup']);
+    }
+
+    public function test_an_operator_cannot_queue_the_php_versions_setup(): void
+    {
+        Queue::fake();
+        $operator = User::factory()->create(['role' => 'operator']);
+
+        $this->actingAs($operator)->post(route('packages.php-setup'))->assertForbidden();
+
+        $this->assertDatabaseCount('panel_tasks', 0);
     }
 
     public function test_a_bad_timezone_name_is_rejected(): void

@@ -44,6 +44,7 @@ class RunPanelTask implements ShouldQueue
                 'wordpress-uninstall' => $this->wordpressUninstall($task, $helper, $databases),
                 'panel-update' => $this->panelUpdate($task, $helper),
                 'panel-rollback' => $this->panelRollback($task, $helper),
+                'php-setup' => $this->phpSetup($helper),
                 'restore-drill' => $this->restoreDrill(),
                 default => throw new RuntimeException('Unknown task type.'),
             };
@@ -258,6 +259,21 @@ class RunPanelTask implements ShouldQueue
 
         return [
             'message' => 'The panel is back to '.$release.'.',
+            'output' => trim($output),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function phpSetup(PanelHelper $helper): array
+    {
+        $output = $helper->runLong('php:setup');
+
+        Audit::log('package.php-setup', 'Installed PHP versions and ionCube Loader');
+
+        return [
+            'message' => 'The PHP versions and ionCube Loader are ready.',
             'output' => trim($output),
         ];
     }

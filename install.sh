@@ -195,6 +195,195 @@ wait_for_apt() {
     done
 }
 
+# packages.sury.org carries PHP 5.6 to the current release for Debian and
+# Ubuntu. Add its signing key and package list once.
+ensure_sury_php_repo() {
+    local codename keyring_deb
+
+    if grep -qs 'packages\.sury\.org/php' \
+        /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null; then
+        return 0
+    fi
+
+    if [ ! -f /usr/share/keyrings/debsuryorg-archive-keyring.gpg ]; then
+        keyring_deb=$(mktemp /tmp/debsuryorg-keyring.XXXXXX.deb) || return 1
+        if ! curl -fsSL --proto '=https' --max-time 60 -o "$keyring_deb" \
+            https://packages.sury.org/debsuryorg-archive-keyring.deb; then
+            rm -f "$keyring_deb"
+            return 1
+        fi
+        if ! dpkg -i "$keyring_deb" >/dev/null 2>&1; then
+            rm -f "$keyring_deb"
+            return 1
+        fi
+        rm -f "$keyring_deb"
+    fi
+
+    codename=$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}") || return 1
+    [ -n "$codename" ] || return 1
+
+    printf 'deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ %s main\n' "$codename" \
+        > /etc/apt/sources.list.d/php.list || return 1
+    chmod 0644 /etc/apt/sources.list.d/php.list 2>/dev/null || true
+    return 0
+}
+
+# Add PHP 5.6 to 8.6 for the PHP selector. Existing versions stay as they are.
+install_php_versions_stack() {
+    local versions="5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5 8.6"
+    local version suffix package default_version=""
+    local packages=()
+    local missing=0
+    local apt_log reason
+
+    if command -v php >/dev/null 2>&1; then
+        default_version=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null || true)
+    fi
+
+    for version in $versions; do
+        if [ -f "/etc/php/$version/fpm/php-fpm.conf" ] && [ -x "/usr/sbin/php-fpm$version" ]; then
+            continue
+        fi
+        missing=1
+    done
+
+    if [ "$missing" = "1" ]; then
+        ensure_sury_php_repo || return 1
+        apt_log=$(mktemp /tmp/freenetly-php-apt-XXXXXX) || return 1
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update -q >>"$apt_log" 2>&1; then
+            reason=$(grep -E '^(E:|Err:|.*Unable to locate|.*[Dd]ependency|dpkg: error)' "$apt_log" | tail -n 2 | tr '\n' ' ' || true)
+            info "The PHP package list could not be updated.${reason:+ apt said: $reason}"
+            rm -f "$apt_log"
+            return 1
+        fi
+
+        for version in $versions; do
+            if [ -f "/etc/php/$version/fpm/php-fpm.conf" ] && [ -x "/usr/sbin/php-fpm$version" ]; then
+                continue
+            fi
+            for suffix in cli fpm common mysql json curl mbstring xml zip gd intl bcmath soap sqlite3 opcache; do
+                package="php$version-$suffix"
+                if apt-cache show "$package" >/dev/null 2>&1; then
+                    packages+=("$package")
+                fi
+            done
+        done
+
+        if [ "${#packages[@]}" -gt 0 ]; then
+            if ! DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 \
+                install -y -q "${packages[@]}" >>"$apt_log" 2>&1; then
+                reason=$(grep -E '^(E:|Err:|.*Unable to locate|.*[Dd]ependency|dpkg: error)' "$apt_log" | tail -n 2 | tr '\n' ' ' || true)
+                info "The extra PHP versions could not be installed.${reason:+ apt said: $reason}"
+                rm -f "$apt_log"
+                return 1
+            fi
+        fi
+        rm -f "$apt_log"
+    fi
+
+    for version in $versions; do
+        if [ ! -f "/etc/php/$version/fpm/php-fpm.conf" ]; then
+            info "PHP $version is not installed."
+            return 1
+        fi
+    done
+
+    if [ -n "$default_version" ] && [ -x "/usr/bin/php$default_version" ]; then
+        update-alternatives --set php "/usr/bin/php$default_version" >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
+# Put the newest ionCube Loader on every PHP version that has a loader.
+# The selector lists it as an extension, so each site can turn it on or off.
+install_ioncube_loaders() {
+    local arch version conf loader sapi loader_version version_so work
+    local installed=""
+    local missing=""
+    local reload_versions=()
+
+    case "$(uname -m)" in
+        x86_64|amd64) arch="x86-64" ;;
+        aarch64|arm64) arch="aarch64" ;;
+        armv7l|armv7*) arch="armv7l" ;;
+        *) info "The ionCube Loader has no package for this machine type ($(uname -m))."; return 1 ;;
+    esac
+
+    work=$(mktemp -d /tmp/freenetly-ioncube-XXXXXX) || return 1
+    if ! curl -fsSL --proto '=https' --max-time 180 -o "$work/ioncube.tar.gz" \
+        "https://downloads.ioncube.com/loader_downloads/ioncube_loaders_lin_$arch.tar.gz"; then
+        rm -rf "$work"
+        return 1
+    fi
+    if ! tar -xzf "$work/ioncube.tar.gz" -C "$work"; then
+        rm -rf "$work"
+        return 1
+    fi
+
+    version_so=$(ls "$work"/ioncube/ioncube_loader_lin_*.so 2>/dev/null | grep -v '_ts\.so$' | sort -V | tail -n 1 || true)
+    loader_version=$({ grep -a -o 'version: [0-9][0-9.]*' "$version_so" 2>/dev/null || true; } | sed 's/^version: //' | tail -n 1)
+    [ -n "$loader_version" ] || loader_version="unknown"
+
+    install -d -o root -g root -m 0755 /usr/lib/php/ioncube || { rm -rf "$work"; return 1; }
+
+    for conf in /etc/php/*/fpm/php-fpm.conf; do
+        [ -f "$conf" ] || continue
+        version=$(basename "$(dirname "$(dirname "$conf")")")
+        loader="$work/ioncube/ioncube_loader_lin_$version.so"
+
+        if [ ! -f "$loader" ]; then
+            rm -f "/etc/php/$version/mods-available/ioncube.ini" \
+                "/etc/php/$version/fpm/conf.d/00-ioncube.ini" \
+                "/etc/php/$version/cli/conf.d/00-ioncube.ini"
+            missing="$missing $version"
+            continue
+        fi
+
+        if ! install -m 0755 -o root -g root "$loader" "/usr/lib/php/ioncube/ioncube_loader_lin_$version.so"; then
+            rm -rf "$work"
+            return 1
+        fi
+
+        if ! printf '; ionCube Loader %s\nzend_extension=/usr/lib/php/ioncube/ioncube_loader_lin_%s.so\n' \
+            "$loader_version" "$version" > "/etc/php/$version/mods-available/ioncube.ini"; then
+            rm -rf "$work"
+            return 1
+        fi
+        chown root:root "/etc/php/$version/mods-available/ioncube.ini" 2>/dev/null || true
+        chmod 0644 "/etc/php/$version/mods-available/ioncube.ini" 2>/dev/null || true
+
+        for sapi in fpm cli; do
+            if [ -d "/etc/php/$version/$sapi/conf.d" ]; then
+                ln -sfn ../mods-available/ioncube.ini "/etc/php/$version/$sapi/conf.d/00-ioncube.ini" || true
+            fi
+        done
+
+        installed="$installed $version"
+        reload_versions+=("$version")
+    done
+
+    printf '%s\n' "$loader_version" > /usr/lib/php/ioncube/VERSION || true
+    chown root:root /usr/lib/php/ioncube/VERSION 2>/dev/null || true
+    chmod 0644 /usr/lib/php/ioncube/VERSION 2>/dev/null || true
+
+    rm -rf "$work"
+
+    info "ionCube Loader $loader_version installed for PHP:${installed:- none}."
+    if [ -n "$missing" ]; then
+        info "ionCube Loader is not available for PHP:$missing. ionCube has no loader for that version."
+    fi
+
+    if [ "${#reload_versions[@]}" -gt 0 ]; then
+        for version in "${reload_versions[@]}"; do
+            if systemctl is-active --quiet "php$version-fpm"; then
+                systemctl reload "php$version-fpm" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+    return 0
+}
+
 # When the project files are not next to the script, read them from GitHub.
 if [ ! -f "$SOURCE_DIR/deploy/freenetly-helper" ]; then
     [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "PANEL_GITHUB_REPO must look like owner/repo."
@@ -405,6 +594,16 @@ if [ ! -d "/etc/php/$PHP_VER/fpm/pool.d" ]; then
     if [ -n "$fpm_dir" ]; then
         PHP_VER="$(basename "$(dirname "$(dirname "$fpm_dir")")")"
     fi
+fi
+
+# Add PHP 5.6 to 8.6 for the PHP selector, with the newest ionCube Loader.
+# The panel still uses the PHP version it was installed with by default.
+info "Adding PHP versions 5.6 to 8.6 and the ionCube Loader. This can take a few minutes."
+if ! install_php_versions_stack; then
+    info "Some PHP versions are not installed. Run install.sh again, or use Packages > Install PHP versions and ionCube."
+fi
+if ! install_ioncube_loaders; then
+    info "The ionCube Loader is not installed. Run install.sh again, or use Packages > Install PHP versions and ionCube."
 fi
 
 # Every site runs in its own PHP-FPM pool. Apache talks to FPM, not mod_php.
