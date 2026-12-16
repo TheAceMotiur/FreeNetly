@@ -221,6 +221,7 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
 
         Route::get('/wordpress', [WordPressController::class, 'index'])->name('wordpress.index');
         Route::post('/wordpress', [WordPressController::class, 'store'])->name('wordpress.store');
+        Route::post('/wordpress/{website}/uninstall', [WordPressController::class, 'destroy'])->name('wordpress.uninstall');
 
         Route::get('/account', [UserAccountController::class, 'show'])->name('account.show');
         Route::post('/account', [UserAccountController::class, 'update'])->name('account.update');

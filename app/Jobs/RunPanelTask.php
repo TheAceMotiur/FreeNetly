@@ -41,6 +41,7 @@ class RunPanelTask implements ShouldQueue
         try {
             $result = match ($task->type) {
                 'wordpress' => $this->wordpress($task, $helper, $databases),
+                'wordpress-uninstall' => $this->wordpressUninstall($task, $helper, $databases),
                 'panel-update' => $this->panelUpdate($task, $helper),
                 'panel-rollback' => $this->panelRollback($task, $helper),
                 'restore-drill' => $this->restoreDrill(),
@@ -178,6 +179,48 @@ class RunPanelTask implements ShouldQueue
             'password' => $adminPassword,
             'database' => $database->name,
             'locale' => $locale,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function wordpressUninstall(PanelTask $task, PanelHelper $helper, ManagedDatabases $databases): array
+    {
+        $payload = $task->payload ?? [];
+        $website = Website::find((int) ($payload['website_id'] ?? 0));
+
+        if ($website === null) {
+            throw new RuntimeException('The website does not exist.');
+        }
+
+        if ($task->user_id !== null && ! $task->user?->isAdmin() && $website->user_id !== $task->user_id) {
+            throw new RuntimeException('The website belongs to another account.');
+        }
+
+        $databaseName = (string) ($payload['database'] ?? '');
+
+        if ($databaseName !== '' && preg_match('/^[a-z][a-z0-9_]{1,24}$/', $databaseName) !== 1) {
+            throw new RuntimeException('The database name is not valid.');
+        }
+
+        $helper->runLong('wp:uninstall', $website->domain);
+
+        if ($databaseName !== '') {
+            $database = ManagedDatabase::where('name', $databaseName)
+                ->where('user_id', $website->user_id)
+                ->first();
+
+            if ($database !== null) {
+                $databases->drop($database->name, $database->username);
+                $database->delete();
+            }
+        }
+
+        Audit::log('wordpress.uninstall', 'Removed WordPress from '.$website->domain);
+
+        return [
+            'message' => 'WordPress is removed from '.$website->domain.'. The site folder has the default page again.',
         ];
     }
 

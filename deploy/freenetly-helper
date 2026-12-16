@@ -2615,6 +2615,37 @@ EOF
         echo "WordPress is installed on $domain."
         ;;
 
+    wp:uninstall)
+        # Remove the WordPress files of a site and put the default welcome
+        # page back. The database is dropped by the panel.
+        domain=$(require_domain "${1:-}")
+        docroot="$WEB_ROOT/$domain/public_html"
+        user=$(site_user "$domain")
+
+        if [ ! -d "$docroot" ] || ! id -u "$user" >/dev/null 2>&1; then
+            fail "The site folder or its user is missing."
+        fi
+
+        if [ ! -f "$docroot/wp-config.php" ] && [ ! -d "$docroot/wp-includes" ]; then
+            fail "No WordPress install was found in the site folder."
+        fi
+
+        find "$docroot" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + \
+            || fail "The WordPress files could not be removed."
+
+        refresh_pages
+        if [ -f "$PAGES_DIR/welcome.html" ]; then
+            sed "s|__DOMAIN__|$domain|g" "$PAGES_DIR/welcome.html" > "$docroot/index.html"
+        else
+            printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Welcome to %s</title></head><body><h1>Welcome to %s</h1><p>Your website is ready. Replace public_html/index.html with your own website.</p></body></html>\n' \
+                "$domain" "$domain" > "$docroot/index.html"
+        fi
+
+        fix_owner "$domain" "$user"
+        rm -rf "/tmp/wp-cli-cache-$user"
+        echo "The WordPress files are removed from $domain."
+        ;;
+
     timezone:set)
         zone="${1:-}"
 

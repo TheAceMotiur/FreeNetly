@@ -44,12 +44,35 @@ class WordPressController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
+        $websites = Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->orderBy('domain')
+            ->get();
+
+        $installs = PanelTask::where('type', 'wordpress')
+            ->where('status', PanelTask::STATUS_OK)
+            ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+            ->latest('finished_at')
+            ->latest('id')
+            ->get()
+            ->unique(fn (PanelTask $task): int => (int) ($task->payload['website_id'] ?? 0))
+            ->filter(fn (PanelTask $task): bool => $websites->contains('id', (int) ($task->payload['website_id'] ?? 0)))
+            ->map(function (PanelTask $task) use ($websites): array {
+                $site = $websites->firstWhere('id', (int) ($task->payload['website_id'] ?? 0));
+
+                return [
+                    'site' => $site,
+                    'url' => $task->result['url'] ?? 'http://'.$site->domain.'/wp-admin',
+                    'user' => $task->result['user'] ?? ($task->payload['admin_user'] ?? 'admin'),
+                    'database' => $task->result['database'] ?? ($task->payload['name'] ?? ''),
+                    'at' => $task->finished_at ?? $task->created_at,
+                ];
+            })
+            ->values();
 
         return view('wordpress.index', [
-            'websites' => Website::when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
-                ->orderBy('domain')
-                ->get(),
-            'tasks' => PanelTask::where('type', 'wordpress')
+            'websites' => $websites,
+            'installs' => $installs,
+            'tasks' => PanelTask::whereIn('type', ['wordpress', 'wordpress-uninstall'])
                 ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
                 ->latest()
                 ->limit(5)
@@ -123,5 +146,54 @@ class WordPressController extends Controller
         Audit::log('wordpress.queue', 'Queued WordPress install on '.$website->domain);
 
         return back()->with('status', 'The WordPress install is queued. This page shows the login when it is done.');
+    }
+
+    public function destroy(Request $request, Website $website): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $website->user_id === $user->id, 403);
+
+        $install = PanelTask::where('type', 'wordpress')
+            ->where('status', PanelTask::STATUS_OK)
+            ->where('user_id', $website->user_id)
+            ->latest('finished_at')
+            ->latest('id')
+            ->get()
+            ->first(fn (PanelTask $task): bool => (int) ($task->payload['website_id'] ?? 0) === $website->id);
+
+        if ($install === null) {
+            return back()->with('error', 'No WordPress install was found for '.$website->domain.'.');
+        }
+
+        $databaseName = (string) ($install->result['database'] ?? ($install->payload['name'] ?? ''));
+        $database = $databaseName !== ''
+            ? ManagedDatabase::where('name', $databaseName)->where('user_id', $website->user_id)->first()
+            : null;
+
+        $pending = PanelTask::where('type', 'wordpress-uninstall')
+            ->whereIn('status', [PanelTask::STATUS_QUEUED, PanelTask::STATUS_RUNNING])
+            ->get()
+            ->contains(fn (PanelTask $task): bool => (int) ($task->payload['website_id'] ?? 0) === $website->id);
+
+        if ($pending) {
+            return back()->with('error', 'A WordPress uninstall is already queued for '.$website->domain.'.');
+        }
+
+        $task = PanelTask::create([
+            'user_id' => $website->user_id,
+            'type' => 'wordpress-uninstall',
+            'status' => PanelTask::STATUS_QUEUED,
+            'payload' => [
+                'website_id' => $website->id,
+                'database' => $database?->name ?? '',
+                'database_user' => $database?->username ?? '',
+            ],
+        ]);
+
+        RunPanelTask::dispatch($task->id);
+
+        Audit::log('wordpress.uninstall.queue', 'Queued WordPress removal on '.$website->domain);
+
+        return back()->with('status', 'The WordPress uninstall is queued. This page shows the result when it is done.');
     }
 }

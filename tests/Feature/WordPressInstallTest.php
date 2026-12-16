@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\RunPanelTask;
 use App\Models\HostingPackage;
+use App\Models\ManagedDatabase;
 use App\Models\PanelTask;
 use App\Models\User;
 use App\Models\Website;
@@ -272,6 +273,164 @@ class WordPressInstallTest extends TestCase
 
         $this->assertSame('failed', $task->fresh()->status);
         $this->assertStringContainsString('admin user', (string) $task->fresh()->message);
+    }
+
+    public function test_an_installed_wordpress_shows_an_uninstall_button(): void
+    {
+        [$user, $site] = $this->owner();
+
+        PanelTask::create([
+            'user_id' => $user->id,
+            'type' => 'wordpress',
+            'status' => 'ok',
+            'payload' => [
+                'website_id' => $site->id,
+                'name' => 'wp_example_ab12',
+                'admin_user' => 'editor',
+            ],
+            'result' => [
+                'url' => 'http://example.com/wp-admin',
+                'user' => 'editor',
+                'database' => 'wp_example_ab12',
+            ],
+            'finished_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('wordpress.index'))
+            ->assertOk()
+            ->assertSee('Installed WordPress')
+            ->assertSee('Uninstall WordPress')
+            ->assertSee('editor')
+            ->assertSee('wp_example_ab12');
+    }
+
+    public function test_a_user_cannot_uninstall_wordpress_of_another_site(): void
+    {
+        Queue::fake();
+
+        [$owner, $site] = $this->owner();
+        $other = User::factory()->create(['role' => 'operator', 'package_id' => HostingPackage::default()->id]);
+
+        $this->actingAs($other)
+            ->post(route('wordpress.uninstall', $site))
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('panel_tasks', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_an_uninstall_without_an_install_is_refused(): void
+    {
+        Queue::fake();
+
+        [$user, $site] = $this->owner();
+
+        $this->actingAs($user)
+            ->from(route('wordpress.index'))
+            ->post(route('wordpress.uninstall', $site))
+            ->assertSessionHas('error', 'No WordPress install was found for example.com.');
+
+        $this->assertDatabaseCount('panel_tasks', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_an_uninstall_is_queued_and_a_second_one_is_refused(): void
+    {
+        Queue::fake();
+
+        [$user, $site] = $this->owner();
+        ManagedDatabase::create(['name' => 'wp_example_ab12', 'username' => 'wp_example_ab12_u', 'user_id' => $user->id]);
+
+        PanelTask::create([
+            'user_id' => $user->id,
+            'type' => 'wordpress',
+            'status' => 'ok',
+            'payload' => ['website_id' => $site->id, 'name' => 'wp_example_ab12'],
+            'result' => ['database' => 'wp_example_ab12', 'user' => 'admin'],
+            'finished_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('wordpress.index'))
+            ->post(route('wordpress.uninstall', $site))
+            ->assertSessionHas('status', 'The WordPress uninstall is queued. This page shows the result when it is done.');
+
+        $task = PanelTask::where('type', 'wordpress-uninstall')->firstOrFail();
+
+        $this->assertSame('queued', $task->status);
+        $this->assertSame($site->id, $task->payload['website_id']);
+        $this->assertSame('wp_example_ab12', $task->payload['database']);
+        $this->assertSame('wp_example_ab12_u', $task->payload['database_user']);
+        Queue::assertPushed(RunPanelTask::class);
+
+        $this->actingAs($user)
+            ->from(route('wordpress.index'))
+            ->post(route('wordpress.uninstall', $site))
+            ->assertSessionHas('error', 'A WordPress uninstall is already queued for example.com.');
+
+        $this->assertDatabaseCount('panel_tasks', 2);
+    }
+
+    public function test_the_uninstall_job_removes_the_files_and_the_database(): void
+    {
+        [$user, $site] = $this->owner();
+        ManagedDatabase::create(['name' => 'wp_example_ab12', 'username' => 'wp_example_ab12_u', 'user_id' => $user->id]);
+
+        $task = PanelTask::create([
+            'user_id' => $user->id,
+            'type' => 'wordpress-uninstall',
+            'status' => 'queued',
+            'payload' => [
+                'website_id' => $site->id,
+                'database' => 'wp_example_ab12',
+                'database_user' => 'wp_example_ab12_u',
+            ],
+        ]);
+
+        $databases = Mockery::mock(ManagedDatabases::class);
+        $databases->shouldReceive('drop')->once()->with('wp_example_ab12', 'wp_example_ab12_u')->andReturnNull();
+        $this->app->instance(ManagedDatabases::class, $databases);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runLong')->once()
+            ->with('wp:uninstall', 'example.com')
+            ->andReturn('The WordPress files are removed from example.com.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        (new RunPanelTask($task->id))->handle($helper, $databases);
+
+        $task = $task->fresh();
+        $this->assertSame('ok', $task->status);
+        $this->assertStringContainsString('WordPress is removed from example.com.', (string) $task->message);
+        $this->assertDatabaseCount('managed_databases', 0);
+    }
+
+    public function test_the_uninstall_job_keeps_the_database_when_the_files_fail(): void
+    {
+        [$user, $site] = $this->owner();
+        ManagedDatabase::create(['name' => 'wp_example_ab12', 'username' => 'wp_example_ab12_u', 'user_id' => $user->id]);
+
+        $task = PanelTask::create([
+            'user_id' => $user->id,
+            'type' => 'wordpress-uninstall',
+            'status' => 'queued',
+            'payload' => ['website_id' => $site->id, 'database' => 'wp_example_ab12'],
+        ]);
+
+        $databases = Mockery::mock(ManagedDatabases::class);
+        $databases->shouldNotReceive('drop');
+        $this->app->instance(ManagedDatabases::class, $databases);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runLong')->once()
+            ->andThrow(new \RuntimeException('No WordPress install was found in the site folder.'));
+        $this->app->instance(PanelHelper::class, $helper);
+
+        (new RunPanelTask($task->id))->handle($helper, $databases);
+
+        $this->assertSame('failed', $task->fresh()->status);
+        $this->assertDatabaseCount('managed_databases', 1);
     }
 
     /**

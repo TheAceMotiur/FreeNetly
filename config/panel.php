@@ -15,7 +15,7 @@ return [
 
     'helper' => env('PANEL_HELPER', '/usr/local/sbin/freenetly-helper'),
 
-    'version' => '1.30.0',
+    'version' => '1.31.0',
 
     /*
     | The GitHub page the panel downloads its updates from. install.sh writes

@@ -271,7 +271,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   language, the admin user, the admin password (or leave it empty for a strong
   one), the database table prefix, and ask search engines not to list the site
   yet. The task runs in the queue and the page shows the admin login when it
-  is done.
+  is done. The WordPress page lists each installed site with an "Uninstall
+  WordPress" button. Uninstall removes the WordPress files, puts the default
+  welcome page back and drops the WordPress database.
 - **Staging copy**: copy a site to a new domain, with or without a database.
   A database copy goes into a new database with its own user. Push the staging
   files back to the live site; tick "database too" to copy the staging database

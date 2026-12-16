@@ -5,6 +5,34 @@
 @section('content')
     @include('partials.task-list', ['tasks' => $tasks, 'heading' => 'WordPress installs'])
 
+    @if ($installs->isNotEmpty())
+        <div class="panel">
+            <h2>Installed WordPress</h2>
+
+            @foreach ($installs as $install)
+                <div style="padding:10px 0;border-bottom:1px solid #e5e7eb;display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center">
+                    <div>
+                        <strong>{{ $install['site']->domain }}</strong>
+                        <p class="muted" style="font-size:13px;margin:4px 0 0">
+                            Admin page: {{ $install['url'] }} · User: {{ $install['user'] }}
+                            · Database: {{ $install['database'] !== '' ? $install['database'] : '—' }}
+                        </p>
+                    </div>
+                    <form method="POST" action="{{ route('wordpress.uninstall', $install['site']) }}"
+                          onsubmit="return confirm('Remove WordPress from {{ $install['site']->domain }}? This deletes all site files and the WordPress database. This cannot be undone.');">
+                        @csrf
+                        <button type="submit" class="btn danger small">Uninstall WordPress</button>
+                    </form>
+                </div>
+            @endforeach
+
+            <p class="muted" style="font-size:12px;margin:10px 0 0">
+                Uninstall removes the WordPress files, puts the default welcome page back and drops the WordPress database.
+                The task runs in the background and this page shows the result.
+            </p>
+        </div>
+    @endif
+
     <div class="panel">
         <h2>Install WordPress</h2>
 
