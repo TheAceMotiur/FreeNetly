@@ -2,7 +2,7 @@
 <html lang="en" class="@yield('html-class')">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Tools') · {{ config('app.name') }}</title>
     @include('partials.styles')
@@ -14,111 +14,172 @@
     $phpmyadminInstalled = is_file((string) config('panel.phpmyadmin_index'));
 @endphp
 <div class="shell">
-    <aside class="sidebar" id="sidebar">
-        <a class="brand" href="{{ route('dashboard') }}">
-            <span class="brand-mark"><x-icon name="grid" /></span>
-            <span class="brand-name">FreeNetly</span>
-        </a>
+    <aside class="sidebar" id="sidebar" aria-label="Main menu">
+        <div class="side-head">
+            <a class="brand" href="{{ route('dashboard') }}">
+                <span class="brand-mark"><x-icon name="grid" /></span>
+                <span class="brand-name">FreeNetly</span>
+            </a>
+            <button type="button" class="side-close" id="sideClose" aria-label="Close menu">
+                <x-icon name="close" />
+            </button>
+        </div>
 
         <nav>
-            <a href="{{ route('dashboard') }}" class="{{ request()->routeIs('dashboard') ? 'active' : '' }}">
+            <a href="{{ route('dashboard') }}" class="nav-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">
                 <x-icon name="home" /> Tools
             </a>
 
-            <div class="nav-label">E-mail</div>
-            <a href="{{ route('mail.index') }}" class="{{ request()->routeIs('mail.*') ? 'active' : '' }}">
-                <x-icon name="mail" /> E-mail
-            </a>
-            @if ($webmailUrl !== '')
-                <a href="{{ $webmailUrl }}" target="_blank" rel="noopener" title="Open Roundcube webmail in a new tab">
-                    <x-icon name="mail" /> Webmail (Roundcube) &#8599;
-                </a>
-            @endif
+            <details class="nav-group{{ request()->routeIs('mail.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="mail" /> E-mail</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('mail.index') }}" class="{{ request()->routeIs('mail.*') ? 'active' : '' }}">
+                        <x-icon name="mail" /> E-mail
+                    </a>
+                    @if ($webmailUrl !== '')
+                        <a href="{{ $webmailUrl }}" target="_blank" rel="noopener" title="Open Roundcube webmail in a new tab">
+                            <x-icon name="mail" /> Webmail (Roundcube) &#8599;
+                        </a>
+                    @endif
+                </div>
+            </details>
 
-            <div class="nav-label">Files</div>
-            <a href="{{ route('files.index') }}" class="{{ request()->routeIs('files.*') ? 'active' : '' }}">
-                <x-icon name="folder" /> File manager
-            </a>
-            <a href="{{ route('ftp.index') }}" class="{{ request()->routeIs('ftp.*') ? 'active' : '' }}">
-                <x-icon name="users" /> FTP accounts
-            </a>
-            <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
-                <x-icon name="archive" /> Backups
-            </a>
-            <a href="{{ route('cron.index') }}" class="{{ request()->routeIs('cron.*') ? 'active' : '' }}">
-                <x-icon name="clock" /> Cron jobs
-            </a>
+            <details class="nav-group{{ request()->routeIs('files.*', 'ftp.*', 'backups.*', 'cron.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="folder" /> Files</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('files.index') }}" class="{{ request()->routeIs('files.*') ? 'active' : '' }}">
+                        <x-icon name="folder" /> File manager
+                    </a>
+                    <a href="{{ route('ftp.index') }}" class="{{ request()->routeIs('ftp.*') ? 'active' : '' }}">
+                        <x-icon name="users" /> FTP accounts
+                    </a>
+                    <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
+                        <x-icon name="archive" /> Backups
+                    </a>
+                    <a href="{{ route('cron.index') }}" class="{{ request()->routeIs('cron.*') ? 'active' : '' }}">
+                        <x-icon name="clock" /> Cron jobs
+                    </a>
+                </div>
+            </details>
 
-            <div class="nav-label">Databases</div>
-            <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.*') ? 'active' : '' }}">
-                <x-icon name="database" /> Databases
-            </a>
-            @if ($phpmyadminInstalled)
-                <a href="{{ \App\Services\PanelPorts::userBase(request()) }}/phpmyadmin-signon" target="_blank" rel="noopener" title="Open phpMyAdmin in a new tab">
-                    <x-icon name="database" /> phpMyAdmin &#8599;
-                </a>
-            @endif
+            <details class="nav-group{{ request()->routeIs('databases.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="database" /> Databases</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('databases.index') }}" class="{{ request()->routeIs('databases.*') ? 'active' : '' }}">
+                        <x-icon name="database" /> Databases
+                    </a>
+                    @if ($phpmyadminInstalled)
+                        <a href="{{ \App\Services\PanelPorts::userBase(request()) }}/phpmyadmin-signon" target="_blank" rel="noopener" title="Open phpMyAdmin in a new tab">
+                            <x-icon name="database" /> phpMyAdmin &#8599;
+                        </a>
+                    @endif
+                </div>
+            </details>
 
-            <div class="nav-label">Domains</div>
-            <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
-                <x-icon name="globe" /> Websites
-            </a>
-            <a href="{{ route('parked.index') }}" class="{{ request()->routeIs('parked.*') ? 'active' : '' }}">
-                <x-icon name="globe" /> Parked domains
-            </a>
-            <a href="{{ route('dns.index') }}" class="{{ request()->routeIs('dns.*') ? 'active' : '' }}">
-                <x-icon name="server" /> DNS records
-            </a>
-            <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
-                <x-icon name="document" /> WordPress
-            </a>
-            <a href="{{ route('php-selector.index') }}" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
-                <x-icon name="document" /> PHP selector
-            </a>
+            <details class="nav-group{{ request()->routeIs('websites.*', 'parked.*', 'dns.*', 'wordpress.*', 'php-selector.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="globe" /> Domains</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Websites
+                    </a>
+                    <a href="{{ route('parked.index') }}" class="{{ request()->routeIs('parked.*') ? 'active' : '' }}">
+                        <x-icon name="globe" /> Parked domains
+                    </a>
+                    <a href="{{ route('dns.index') }}" class="{{ request()->routeIs('dns.*') ? 'active' : '' }}">
+                        <x-icon name="server" /> DNS records
+                    </a>
+                    <a href="{{ route('wordpress.index') }}" class="{{ request()->routeIs('wordpress.*') ? 'active' : '' }}">
+                        <x-icon name="document" /> WordPress
+                    </a>
+                    <a href="{{ route('php-selector.index') }}" class="{{ request()->routeIs('php-selector.*') ? 'active' : '' }}">
+                        <x-icon name="document" /> PHP selector
+                    </a>
+                </div>
+            </details>
 
-            <div class="nav-label">Metrics</div>
-            <a href="{{ route('services.index') }}" class="{{ request()->routeIs('services.*') ? 'active' : '' }}">
-                <x-icon name="server" /> Services
-            </a>
+            <details class="nav-group{{ request()->routeIs('services.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="chart" /> Metrics</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('services.index') }}" class="{{ request()->routeIs('services.*') ? 'active' : '' }}">
+                        <x-icon name="server" /> Services
+                    </a>
+                </div>
+            </details>
 
             @if (auth()->user()->isReseller())
-                <div class="nav-label">Reseller</div>
-                <a href="{{ route('reseller.index') }}" class="{{ request()->routeIs('reseller.*') ? 'active' : '' }}">
-                    <x-icon name="users" /> Reseller accounts
-                </a>
+                <details class="nav-group{{ request()->routeIs('reseller.*') ? ' is-active' : '' }}" open>
+                    <summary class="nav-label">
+                        <span class="nav-title"><x-icon name="users" /> Reseller</span>
+                        <x-icon name="chevron" class="nav-chevron" />
+                    </summary>
+                    <div class="nav-sub">
+                        <a href="{{ route('reseller.index') }}" class="{{ request()->routeIs('reseller.*') ? 'active' : '' }}">
+                            <x-icon name="users" /> Reseller accounts
+                        </a>
+                    </div>
+                </details>
             @endif
 
-            <div class="nav-label">Account</div>
-            <a href="{{ route('account.show') }}" class="{{ request()->routeIs('account.show') ? 'active' : '' }}">
-                <x-icon name="users" /> Account
-            </a>
-            <a href="{{ route('account.activity') }}" class="{{ request()->routeIs('account.activity') ? 'active' : '' }}">
-                <x-icon name="list" /> Activity
-            </a>
-            <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">
-                <x-icon name="lock" /> API tokens
-            </a>
-            <a href="{{ route('security.index') }}" class="{{ request()->routeIs('security.*') ? 'active' : '' }}">
-                <x-icon name="shield" /> Security
-            </a>
+            <details class="nav-group{{ request()->routeIs('account.*', 'api-tokens.*', 'security.*') ? ' is-active' : '' }}" open>
+                <summary class="nav-label">
+                    <span class="nav-title"><x-icon name="users" /> Account</span>
+                    <x-icon name="chevron" class="nav-chevron" />
+                </summary>
+                <div class="nav-sub">
+                    <a href="{{ route('account.show') }}" class="{{ request()->routeIs('account.show') ? 'active' : '' }}">
+                        <x-icon name="users" /> Account
+                    </a>
+                    <a href="{{ route('account.activity') }}" class="{{ request()->routeIs('account.activity') ? 'active' : '' }}">
+                        <x-icon name="list" /> Activity
+                    </a>
+                    <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">
+                        <x-icon name="lock" /> API tokens
+                    </a>
+                    <a href="{{ route('security.index') }}" class="{{ request()->routeIs('security.*') ? 'active' : '' }}">
+                        <x-icon name="shield" /> Security
+                    </a>
+                </div>
+            </details>
 
             @if (auth()->user()->isAdmin())
-                <div class="nav-label">Administration</div>
-                <a href="{{ $adminBase }}/admin">
-                    <x-icon name="lock" /> Admin panel &#8599;
-                </a>
-                <a href="{{ $adminBase }}/packages">
-                    <x-icon name="box" /> Packages
-                </a>
-                <a href="{{ $adminBase }}/accounts">
-                    <x-icon name="users" /> Accounts
-                </a>
-                <a href="{{ $adminBase }}/users">
-                    <x-icon name="users" /> Panel users
-                </a>
-                <a href="{{ $adminBase }}/activity">
-                    <x-icon name="list" /> Activity log
-                </a>
+                <details class="nav-group" open>
+                    <summary class="nav-label">
+                        <span class="nav-title"><x-icon name="lock" /> Administration</span>
+                        <x-icon name="chevron" class="nav-chevron" />
+                    </summary>
+                    <div class="nav-sub">
+                        <a href="{{ $adminBase }}/admin">
+                            <x-icon name="lock" /> Admin panel &#8599;
+                        </a>
+                        <a href="{{ $adminBase }}/packages">
+                            <x-icon name="box" /> Packages
+                        </a>
+                        <a href="{{ $adminBase }}/accounts">
+                            <x-icon name="users" /> Accounts
+                        </a>
+                        <a href="{{ $adminBase }}/users">
+                            <x-icon name="users" /> Panel users
+                        </a>
+                        <a href="{{ $adminBase }}/activity">
+                            <x-icon name="list" /> Activity log
+                        </a>
+                    </div>
+                </details>
             @endif
         </nav>
 
@@ -135,7 +196,7 @@
 
     <div class="content @yield('content-class')">
         <header class="topbar">
-            <button type="button" class="menu-btn" id="menuButton" aria-label="Open menu">
+            <button type="button" class="menu-btn" id="menuButton" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                     <path d="M4 7h16M4 12h16M4 17h16"/>
                 </svg>
@@ -175,16 +236,90 @@
         var sidebar = document.getElementById('sidebar');
         var overlay = document.getElementById('overlay');
         var button = document.getElementById('menuButton');
+        var closeButton = document.getElementById('sideClose');
+        var mobile = window.matchMedia('(max-width: 900px)');
+        var groups = sidebar ? sidebar.querySelectorAll('.nav-group') : [];
 
-        if (button && sidebar && overlay) {
-            button.addEventListener('click', function () {
-                sidebar.classList.add('open');
-                overlay.hidden = false;
+        function syncGroups() {
+            groups.forEach(function (group) {
+                group.open = !mobile.matches || group.classList.contains('is-active');
             });
 
-            overlay.addEventListener('click', function () {
-                sidebar.classList.remove('open');
-                overlay.hidden = true;
+            if (!mobile.matches && sidebar.classList.contains('open')) {
+                setOpen(false);
+            }
+        }
+
+        function setOpen(open) {
+            if (!sidebar || !overlay) {
+                return;
+            }
+
+            sidebar.classList.toggle('open', open);
+            overlay.hidden = !open;
+            document.body.classList.toggle('nav-open', open);
+
+            if (button) {
+                button.setAttribute('aria-expanded', open ? 'true' : 'false');
+            }
+        }
+
+        if (sidebar) {
+            syncGroups();
+
+            if (mobile.addEventListener) {
+                mobile.addEventListener('change', syncGroups);
+            } else if (mobile.addListener) {
+                mobile.addListener(syncGroups);
+            }
+
+            if (button) {
+                button.addEventListener('click', function () {
+                    setOpen(!sidebar.classList.contains('open'));
+                });
+            }
+
+            if (closeButton) {
+                closeButton.addEventListener('click', function () {
+                    setOpen(false);
+                });
+            }
+
+            if (overlay) {
+                overlay.addEventListener('click', function () {
+                    setOpen(false);
+                });
+            }
+
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && sidebar.classList.contains('open')) {
+                    setOpen(false);
+                }
+            });
+
+            sidebar.querySelectorAll('nav a').forEach(function (link) {
+                link.addEventListener('click', function () {
+                    setOpen(false);
+                });
+            });
+
+            sidebar.querySelectorAll('.nav-group > .nav-label').forEach(function (summary) {
+                summary.addEventListener('click', function (event) {
+                    if (!mobile.matches) {
+                        event.preventDefault();
+                        return;
+                    }
+
+                    var group = summary.parentElement;
+
+                    if (!group.open) {
+                        groups.forEach(function (other) {
+                            if (other !== group) {
+                                other.open = false;
+                            }
+                        });
+                    }
+                });
             });
         }
 

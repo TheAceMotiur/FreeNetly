@@ -21,6 +21,18 @@ a{color:var(--accent);text-decoration:none}
 .sidebar nav a:hover{background:rgba(255,255,255,.07);color:#fff}
 .sidebar nav a.active{background:var(--navy-soft);color:#fff;box-shadow:inset 3px 0 0 #7c93ff}
 .nav-label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8a90bb;padding:14px 10px 4px}
+.side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-head .brand{padding:2px 6px 14px}
+.side-close{display:none;place-items:center;width:34px;height:34px;border:0;border-radius:9px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;padding:0;flex:none}
+.side-close:hover{background:rgba(255,255,255,.16)}
+.side-close .icon{width:17px;height:17px}
+.nav-group{display:block}
+.nav-group>.nav-label{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;cursor:default;pointer-events:none;-webkit-user-select:none;user-select:none}
+.nav-group>.nav-label::-webkit-details-marker{display:none}
+.nav-title{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.nav-title .icon{display:none;flex:0 0 16px;width:16px;height:16px;opacity:.9}
+.nav-chevron{display:none;flex:0 0 16px;width:16px;height:16px;transition:transform .18s ease}
+.nav-sub{display:flex;flex-direction:column;gap:2px}
 .sidebar-foot{margin-top:auto;display:flex;gap:10px;align-items:center;padding:12px 6px 2px;border-top:1px solid rgba(255,255,255,.09)}
 .avatar{width:32px;height:32px;border-radius:50%;background:var(--navy-soft);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
 .foot-mail{font-size:12px;color:#dfe2f5;word-break:break-all}
@@ -397,8 +409,13 @@ code{font-size:13px}
 .whm-side nav a:hover .icon{color:#41557a}
 .whm-side nav a.active{background:#edf2fd;color:#1d3f8f;font-weight:600;border-left-color:#2f6fdb}
 .whm-side nav a.active .icon{color:#2f6fdb}
+.whm-side-head{display:none;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px 10px;margin-bottom:4px;border-bottom:1px solid #e5e9f2}
+.whm-drawer-title{font-size:13px;font-weight:750;color:#1d2b45;letter-spacing:.02em}
+.whm-side .side-close{display:none;width:34px;height:34px;background:#eef2fa;color:#1d2b45}
+.whm-side .side-close:hover{background:#e2e8f5}
 .whm-side .nav-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#8b98b1;padding:16px 10px 5px}
-.whm-side .nav-label:first-child{padding-top:4px}
+.whm-side .nav-group:first-of-type>.nav-label{padding-top:4px}
+.whm-side .nav-sub{display:flex;flex-direction:column;gap:1px}
 .whm-side-foot{margin-top:auto;padding:12px 10px 0;font-size:11px;color:#93a0b8;border-top:1px solid #e5e9f2;display:flex;flex-direction:column;gap:2px}
 .whm-side-foot .whm-ver{font-weight:600;color:#6b7a99}
 .whm-main{flex:1;min-width:0;max-width:1280px;padding:20px 26px 44px}
@@ -410,23 +427,67 @@ code{font-size:13px}
 .whm-service-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
 .whm-heading{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .whm-heading h1{font-size:22px;margin:0;flex:1}
-.whm-mobile-nav{display:none;gap:6px;overflow-x:auto;background:#fff;border-bottom:1px solid #e1e5ee;padding:8px 12px}
-.whm-mobile-nav a{font-size:13px;font-weight:600;color:#33415c;padding:6px 10px;border-radius:6px;border:1px solid #e1e5ee;white-space:nowrap}
-
-/* Mobile */
+/* Mobile app style */
 @media (max-width:900px){
-  .content{padding:16px 16px 36px}
-  .topbar h1{font-size:20px}
-  .js .sidebar{position:fixed;left:0;top:0;bottom:0;height:100%;width:264px;z-index:50;transform:translateX(-100%);transition:transform .2s ease;box-shadow:0 0 40px rgba(0,0,0,.35)}
-  .js .sidebar.open{transform:none}
-  .js .overlay{display:block;position:fixed;inset:0;background:rgba(9,12,30,.5);z-index:40}
-  .menu-btn{display:inline-flex}
+  body.nav-open{overflow:hidden}
+  .content{padding:0 14px calc(32px + env(safe-area-inset-bottom))}
+  .topbar{position:sticky;top:0;z-index:35;margin:0 -14px 16px;padding:10px 14px;background:rgba(255,255,255,.96);backdrop-filter:saturate(180%) blur(10px);-webkit-backdrop-filter:saturate(180%) blur(10px);border-bottom:1px solid var(--line);flex-wrap:nowrap;min-width:0}
+  .topbar h1{font-size:19px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar > form.inline{flex:none}
+  .menu-btn{display:inline-flex;flex:none}
   .cards{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}
-  .whm-search{display:none}
-  .whm-mail{display:none}
+
+  .js .sidebar{position:fixed;left:0;top:0;bottom:0;height:100%;width:min(312px,86vw);max-width:86vw;z-index:70;transform:translateX(-105%);transition:transform .24s cubic-bezier(.22,.8,.26,1);box-shadow:16px 0 44px rgba(5,10,30,.35);border-radius:0 18px 18px 0;padding:14px 10px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  .js .sidebar.open{transform:none}
+  .js .overlay{display:block;position:fixed;inset:0;background:rgba(7,11,28,.56);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);z-index:65}
+  .side-close{display:grid}
+  .side-head .brand{padding:2px 4px 6px}
+  .sidebar nav{gap:4px;padding-bottom:6px}
+  .sidebar nav>a{min-height:44px;padding:11px 12px;border-radius:10px;font-size:14.5px}
+  .sidebar .nav-group{border-top:1px solid rgba(255,255,255,.08);padding:2px 0}
+  .sidebar .nav-group>.nav-label{pointer-events:auto;cursor:pointer;min-height:42px;padding:12px 10px;align-items:center;font-size:11.5px;letter-spacing:.09em;color:#aab2d9}
+  .sidebar .nav-title .icon{display:block;width:16px;height:16px;color:#8f98c4}
+  .sidebar .nav-chevron{display:block;color:#8f98c4}
+  .sidebar .nav-group[open]>.nav-label{color:#fff}
+  .sidebar .nav-group[open]>.nav-label .nav-chevron{transform:rotate(180deg)}
+  .sidebar .nav-sub{gap:2px;padding:0 0 8px;margin:0 2px}
+  .sidebar .nav-sub a{position:relative;min-height:42px;padding:10px 12px 10px 28px;border-radius:9px;font-size:13.5px}
+  .sidebar .nav-sub a .icon{width:16px;height:16px;opacity:.75}
+  .sidebar .nav-sub a::before{content:"";position:absolute;left:14px;top:50%;width:5px;height:5px;border-radius:50%;background:#7781b0;transform:translateY(-50%)}
+  .sidebar .nav-sub a.active{box-shadow:none}
+  .sidebar .nav-sub a.active::before{background:#9db0ff;box-shadow:0 0 0 3px rgba(124,147,255,.18)}
+
+  .whm-top{padding:9px 12px;gap:10px;z-index:75}
+  .whm-top .menu-btn{display:inline-flex;background:#2b3b59;border-color:#41557b;color:#fff;width:38px;height:38px;flex:none}
+  .whm-brand{font-size:15.5px;gap:6px;min-width:0;overflow:hidden}
+  .whm-brand span{font-size:9px;padding:2px 5px}
+  .whm-user{gap:8px;flex:none}
+  .whm-logout{min-height:38px;padding:8px 10px;font-size:12px}
+  .whm-search,.whm-mail{display:none}
+  .whm-shell{display:block}
   .whm-side{display:none}
-  .whm-mobile-nav{display:flex}
-  .whm-main{padding:16px}
+  .js .whm-side{display:flex;position:fixed;left:0;top:0;bottom:0;width:min(318px,87vw);max-width:none;height:100%;max-height:none;min-height:0;z-index:80;transform:translateX(-105%);transition:transform .24s cubic-bezier(.22,.8,.26,1);box-shadow:16px 0 44px rgba(5,10,30,.28);border-right:0;border-radius:0 18px 18px 0;padding:14px 10px calc(14px + env(safe-area-inset-bottom));background:#fff}
+  .js .whm-side.open{transform:none}
+  .whm-side-head{display:flex}
+  .whm-side .side-close{display:grid}
+  .whm-side nav{gap:4px}
+  .whm-side nav a{min-height:44px;padding:11px 12px;border-left:0;border-radius:10px;font-size:14.5px}
+  .whm-side .nav-group{border-top:1px solid #e8ecf4;padding:2px 0}
+  .whm-side .nav-group>.nav-label{pointer-events:auto;cursor:pointer;min-height:42px;padding:12px 10px;align-items:center;font-size:11px;color:#7b89a5}
+  .whm-side .nav-title .icon{display:block;width:16px;height:16px;color:#8b98b1}
+  .whm-side .nav-chevron{display:block;color:#8b98b1}
+  .whm-side .nav-group[open]>.nav-label{color:#1d3f8f}
+  .whm-side .nav-group[open]>.nav-label .nav-chevron{transform:rotate(180deg)}
+  .whm-side .nav-sub{gap:2px;padding:0 0 8px}
+  .whm-side .nav-sub a{position:relative;min-height:42px;padding:9px 12px 9px 32px;border-radius:9px;font-size:13.5px}
+  .whm-side .nav-sub a .icon{width:15px;height:15px;flex-basis:15px}
+  .whm-side .nav-sub a::before{content:"";position:absolute;left:16px;top:50%;width:5px;height:5px;border-radius:50%;background:#9aa7bd;transform:translateY(-50%)}
+  .whm-side .nav-sub a.active{border-left-color:transparent;font-weight:600}
+  .whm-side .nav-sub a.active::before{background:#2f6fdb}
+  .whm-side-foot{padding:12px 10px 0}
+  .whm-main{padding:16px 14px calc(36px + env(safe-area-inset-bottom))}
+  .whm-heading{margin-bottom:14px}
+  .whm-heading h1{font-size:21px}
 }
 @media (max-width:700px){
   .field label{min-width:100%;flex-basis:100%}

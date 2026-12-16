@@ -257,6 +257,7 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Packages** (admin panel, system packages): install or remove software from a fixed
   catalog, and install system updates. The catalog is
   `/usr/local/share/freenetly/packages.conf`.
+- **Mobile app style**: on a phone, the user panel and the WHM area use an app-style top bar and a slide-out sidebar. The sidebar holds menu groups with submenus. Tap a group to open or close its submenu, and tap outside the sidebar to close it. The group for the open page starts open.
 - **File manager**: a dark editor workspace like VS Code. The activity bar
   opens Explorer or Search, upload, new file and new folder. The Explorer is
   a lazy folder tree with show or hide hidden files, multi-select checkboxes,
