@@ -398,7 +398,7 @@ class ApiController extends Controller
         ]], 201);
     }
 
-    public function destroyDatabase(Request $request, ManagedDatabase $database, ManagedDatabases $manager): JsonResponse
+    public function destroyDatabase(Request $request, ManagedDatabase $database, ManagedDatabases $manager, BackupService $backups): JsonResponse
     {
         $user = $request->user();
 
@@ -420,8 +420,21 @@ class ApiController extends Controller
         }
 
         $name = $database->name;
+        $ownerId = $database->user_id;
+
+        foreach ($database->backups()->get() as $backup) {
+            $backups->deleteDatabaseBackup($backup);
+        }
+
         $database->remoteHosts()->delete();
         $database->delete();
+
+        try {
+            $manager->dropPhpMyAdminCredentials($ownerId);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
         Audit::log('api.database.delete', 'Dropped database '.$name);
 
         return response()->json(['message' => 'The database '.$name.' is dropped.']);

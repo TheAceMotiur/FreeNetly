@@ -21,4 +21,9 @@ class ManagedDatabase extends Model
     {
         return $this->hasMany(DatabaseRemoteHost::class, 'managed_database_id');
     }
+
+    public function backups(): HasMany
+    {
+        return $this->hasMany(DatabaseBackup::class, 'managed_database_id');
+    }
 }

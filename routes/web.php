@@ -143,7 +143,11 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/databases/remote', [DatabaseController::class, 'remote'])->name('databases.remote');
         Route::post('/databases/remote', [DatabaseController::class, 'remoteStore'])->name('databases.remote.store');
         Route::delete('/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('databases.remote.destroy');
+        Route::post('/databases/backups/{databaseBackup}/restore', [DatabaseController::class, 'backupRestore'])->name('databases.backup.restore');
+        Route::get('/databases/backups/{databaseBackup}/download', [DatabaseController::class, 'backupDownload'])->name('databases.backup.download');
+        Route::delete('/databases/backups/{databaseBackup}', [DatabaseController::class, 'backupDestroy'])->name('databases.backup.destroy');
         Route::post('/databases', [DatabaseController::class, 'store'])->name('databases.store');
+        Route::post('/databases/{database}/backup', [DatabaseController::class, 'backup'])->name('databases.backup');
         Route::post('/databases/{database}/password', [DatabaseController::class, 'password'])->name('databases.password');
         Route::delete('/databases/{database}', [DatabaseController::class, 'destroy'])->name('databases.destroy');
 
@@ -256,7 +260,11 @@ Route::middleware(['auth', 'active', 'session.timeout', 'password.changed'])->gr
         Route::get('/admin/databases/remote', [DatabaseController::class, 'remote'])->name('admin.databases.remote');
         Route::post('/admin/databases/remote', [DatabaseController::class, 'remoteStore'])->name('admin.databases.remote.store');
         Route::delete('/admin/databases/remote/{remoteHost}', [DatabaseController::class, 'remoteDestroy'])->name('admin.databases.remote.destroy');
+        Route::post('/admin/databases/backups/{databaseBackup}/restore', [DatabaseController::class, 'backupRestore'])->name('admin.databases.backup.restore');
+        Route::get('/admin/databases/backups/{databaseBackup}/download', [DatabaseController::class, 'backupDownload'])->name('admin.databases.backup.download');
+        Route::delete('/admin/databases/backups/{databaseBackup}', [DatabaseController::class, 'backupDestroy'])->name('admin.databases.backup.destroy');
         Route::post('/admin/databases', [DatabaseController::class, 'store'])->name('admin.databases.store');
+        Route::post('/admin/databases/{database}/backup', [DatabaseController::class, 'backup'])->name('admin.databases.backup');
         Route::post('/admin/databases/{database}/password', [DatabaseController::class, 'password'])->name('admin.databases.password');
         Route::delete('/admin/databases/{database}', [DatabaseController::class, 'destroy'])->name('admin.databases.destroy');
 

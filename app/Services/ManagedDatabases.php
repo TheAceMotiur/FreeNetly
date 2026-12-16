@@ -16,6 +16,13 @@ use InvalidArgumentException;
  */
 class ManagedDatabases
 {
+    /**
+     * The database privileges granted to a remote user or a phpMyAdmin sign-on
+     * user. GRANT OPTION is not in this list, so the user cannot give access
+     * to other accounts.
+     */
+    private const DATABASE_PRIVILEGES = 'SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, REFERENCES, CREATE VIEW, SHOW VIEW, TRIGGER, EVENT, EXECUTE';
+
     public function connection(): ConnectionInterface
     {
         return DB::connection(config('panel.database_connection'));
@@ -103,11 +110,59 @@ class ManagedDatabases
             "ALTER USER {$quotedUser}@{$quotedHost} IDENTIFIED BY {$quotedPassword}"
         );
         $connection->statement(
-            "GRANT ALL PRIVILEGES ON `{$name}`.* TO {$quotedUser}@{$quotedHost}"
+            'GRANT '.self::DATABASE_PRIVILEGES." ON `{$name}`.* TO {$quotedUser}@{$quotedHost}"
         );
         $connection->statement('FLUSH PRIVILEGES');
 
         return $password;
+    }
+
+    /**
+     * Make a temporary MariaDB user for phpMyAdmin. It can open only the
+     * databases of this panel account. The user is made again at every
+     * sign-on, so old grants never stay behind.
+     *
+     * @param  list<string>  $databases
+     * @return array{username: string, password: string}
+     */
+    public function phpMyAdminCredentials(int $userId, array $databases): array
+    {
+        $username = 'pma_'.$userId;
+        $this->assertIdentifier($username);
+
+        $password = Str::password(24, symbols: false);
+        $connection = $this->connection();
+        $pdo = $connection->getPdo();
+        $quotedUser = $pdo->quote($username);
+        $quotedPassword = $pdo->quote($password);
+
+        $connection->statement("DROP USER IF EXISTS {$quotedUser}@'localhost'");
+        $connection->statement("CREATE USER {$quotedUser}@'localhost' IDENTIFIED BY {$quotedPassword}");
+
+        foreach (array_unique($databases) as $database) {
+            $this->assertIdentifier($database);
+            $connection->statement(
+                'GRANT '.self::DATABASE_PRIVILEGES." ON `{$database}`.* TO {$quotedUser}@'localhost'"
+            );
+        }
+
+        $connection->statement('FLUSH PRIVILEGES');
+
+        return ['username' => $username, 'password' => $password];
+    }
+
+    /**
+     * Remove the phpMyAdmin sign-on user of one panel account.
+     */
+    public function dropPhpMyAdminCredentials(int $userId): void
+    {
+        $username = 'pma_'.$userId;
+        $this->assertIdentifier($username);
+
+        $connection = $this->connection();
+        $quotedUser = $connection->getPdo()->quote($username);
+        $connection->statement("DROP USER IF EXISTS {$quotedUser}@'localhost'");
+        $connection->statement('FLUSH PRIVILEGES');
     }
 
     public function dropRemoteHost(string $name, string $host): void
@@ -132,8 +187,28 @@ class ManagedDatabases
 
     public function isValidRemoteHost(string $host): bool
     {
-        return preg_match('/^[A-Za-z0-9._:%-]{1,255}$/', $host) === 1
-            && ! in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+        $host = strtolower(trim($host));
+
+        // % alone means every address. Mixed wildcards are refused.
+        if ($host === '%') {
+            return true;
+        }
+
+        if ($host === '' || strlen($host) > 253) {
+            return false;
+        }
+
+        if (in_array($host, ['localhost', '::1', '0.0.0.0', '::'], true) || str_starts_with($host, '127.')) {
+            return false;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        // A host name has letters, digits, dots and hyphens only. The _ and %
+        // characters are wildcards in a MariaDB host and are not allowed here.
+        return preg_match('/^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/', $host) === 1;
     }
 
     private function assertIdentifier(string $value): void

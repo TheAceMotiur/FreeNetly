@@ -138,11 +138,21 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   password, or drop both.
 - **Database group**: the user panel and WHM sidebar have a Database group
   with phpMyAdmin, Databases, Database Wizard and Remote Database. The wizard
-  makes a database and its user in one step. Remote Database lets a database
-  user connect from a remote IP address or host name with its own password.
+  makes a database and its user in one step, then shows the details for the
+  site config file. Each database has a Backup button. A database backup holds
+  one database; restore writes it over the current tables. Account owners can
+  download, restore and delete their own database backups. Database actions
+  (create, password change, drop, remote access, backup, restore) go in the
+  activity log.
+- **Remote Database**: lets a database user connect from a remote IP address
+  or host name with its own password. The page shows the server address, the
+  port and the allowed hosts. A mixed wildcard and the `_` wildcard are
+  refused. The `%` wildcard needs a confirmation box before it works.
 - **Backups**: make a full backup (all sites and databases) or one site, then
-  download, restore or delete it. An account restores its own site backups in
-  the user panel. A daily job runs at 02:30.
+  download, restore or delete it. A site backup holds the files of one website
+  only. It does not hold databases; use a database backup for a database. An
+  account restores its own site backups in the user panel. A daily job runs at
+  02:30.
 - **Cron jobs**: add a schedule and a command. It runs as the site user, or as
   `www-data` when no site is chosen.
 - **Services**: restart Apache and MariaDB, and set the server timezone.
@@ -455,7 +465,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   database.
 - **Real sizes**: the E-mail page shows the bytes on disk for each mailbox and a
   total, with an "almost full" badge at 90% of the quota. The Databases page
-  shows the size of each database and a total (`mail:size`, `db:size`).
+  shows the size of each database and a total (`mail:size`, `db:size`,
+  `db:sizes`). The database page reads all database sizes in one helper call.
 - **Password reset without a delete**: a mailbox gets a new password from the
   E-mail page, and the mail stays. An FTP login gets a new random password from
   the FTP page (`ftp:passwd`), shown once. A database user gets a new password
@@ -474,8 +485,13 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   Accounts page, so this page cannot change their role or remove their sites.
 - **Activity log**: who changed what, with time and IP address.
 - **phpMyAdmin**: on both panel ports at `/phpmyadmin`. An admin opens it
-  with single sign-on from the admin home on port 2087; other users log in
-  with their own database user.
+  with single sign-on from the admin home on port 2087. Other users open it
+  with single sign-on too: the panel makes a temporary database user that can
+  see only the databases of that account. An account with no database gets a
+  message to create one first.
+- **WHM feature search**: the search box in the WHM top bar filters the
+  sidebar menu and the home page tiles on every WHM page. Press Enter to open
+  the first match.
 
 ## How it stays safe
 

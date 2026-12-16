@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Backup;
 use App\Models\BackupRemoteTarget;
 use App\Models\BackupSchedule;
+use App\Models\DatabaseBackup;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
 use RuntimeException;
@@ -173,6 +174,63 @@ class BackupService
         }
 
         $backup->update(['offsite_at' => now()]);
+    }
+
+    /**
+     * Dump one database to a file in the backup folder. The helper writes
+     * the file and reports its name.
+     */
+    public function createDatabaseBackup(ManagedDatabase $database): DatabaseBackup
+    {
+        $output = $this->helper->run('db:dump', $database->name);
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $output))));
+        $filename = (string) end($lines);
+
+        if (preg_match('/^db-([a-z][a-z0-9_]{1,24})-[0-9]{8}-[0-9]{6}\.sql$/', $filename, $matches) !== 1
+            || $matches[1] !== $database->name) {
+            throw new RuntimeException('The helper did not report a database backup file.');
+        }
+
+        $path = rtrim((string) config('panel.backup_dir'), '/').'/'.$filename;
+
+        if (! is_file($path)) {
+            throw new RuntimeException('The database backup file was not created.');
+        }
+
+        return DatabaseBackup::create([
+            'managed_database_id' => $database->id,
+            'filename' => $filename,
+            'size' => (int) filesize($path),
+        ]);
+    }
+
+    /**
+     * Put one database backup file back into its database.
+     */
+    public function restoreDatabaseBackup(DatabaseBackup $backup): void
+    {
+        $database = $backup->database;
+
+        if ($database === null) {
+            throw new RuntimeException('The database of this backup is gone.');
+        }
+
+        if (! is_file($backup->path())) {
+            throw new RuntimeException('The database backup file is gone.');
+        }
+
+        $this->helper->runLong('db:restore', $backup->filename, $database->name);
+    }
+
+    public function deleteDatabaseBackup(DatabaseBackup $backup): void
+    {
+        $path = $backup->path();
+
+        if (is_file($path)) {
+            unlink($path);
+        }
+
+        $backup->delete();
     }
 
     /**

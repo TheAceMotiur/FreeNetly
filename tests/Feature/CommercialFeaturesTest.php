@@ -405,6 +405,7 @@ class CommercialFeaturesTest extends TestCase
         $databases->shouldReceive('create')->once()->with('appdb')->andReturn('db-secret-1');
         $databases->shouldReceive('username')->once()->with('appdb')->andReturn('appdb_u');
         $databases->shouldReceive('drop')->once()->with('appdb', 'appdb_u');
+        $databases->shouldReceive('dropPhpMyAdminCredentials')->once();
         $this->app->instance(ManagedDatabases::class, $databases);
 
         $this->withHeaders($headers)

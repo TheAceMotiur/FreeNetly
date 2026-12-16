@@ -324,11 +324,40 @@
             return;
         }
 
-        search.addEventListener('input', function () {
+        var sidebar = document.getElementById('whmSidebar');
+
+        function filterSidebar(needle) {
+            if (!sidebar) {
+                return;
+            }
+
+            sidebar.querySelectorAll('.nav-group').forEach(function (group) {
+                var shown = 0;
+
+                group.querySelectorAll('a').forEach(function (link) {
+                    var label = (link.textContent || '') + ' ' + (link.getAttribute('title') || '');
+                    var match = needle === '' || label.toLowerCase().indexOf(needle) !== -1;
+                    link.hidden = !match;
+                    if (match) {
+                        shown++;
+                    }
+                });
+
+                group.hidden = shown === 0;
+                if (needle !== '' && shown > 0) {
+                    group.open = true;
+                }
+            });
+        }
+
+        function applySearch() {
             var needle = search.value.trim().toLowerCase();
             var visible = 0;
+            var sections = document.querySelectorAll('.tool-section');
 
-            document.querySelectorAll('.tool-section').forEach(function (section) {
+            filterSidebar(needle);
+
+            sections.forEach(function (section) {
                 var shown = 0;
 
                 section.querySelectorAll('.tool-tile').forEach(function (tile) {
@@ -348,7 +377,22 @@
 
             var empty = document.getElementById('noTools');
             if (empty) {
-                empty.style.display = visible === 0 ? '' : 'none';
+                empty.style.display = sections.length > 0 && visible === 0 ? '' : 'none';
+            }
+        }
+
+        search.addEventListener('input', applySearch);
+
+        search.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter' || !sidebar) {
+                return;
+            }
+
+            var first = sidebar.querySelector('.nav-group:not([hidden]) a:not([hidden])');
+
+            if (first) {
+                event.preventDefault();
+                first.click();
             }
         });
     })();

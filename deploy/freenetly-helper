@@ -3904,6 +3904,45 @@ EOF
         mysql -N -B -e "SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = '$db'"
         ;;
 
+    db:sizes)
+        if [ "$#" -eq 0 ]; then
+            printf '{}\n'
+            exit 0
+        fi
+
+        for db in "$@"; do
+            if [[ ! "$db" =~ $DB_RE ]]; then
+                fail "The database name is not valid."
+            fi
+        done
+
+        list=""
+        for db in "$@"; do
+            if [ -n "$list" ]; then
+                list="$list,"
+            fi
+            list="$list'$db'"
+        done
+
+        rows=$(mysql -N -B -e "SELECT table_schema, COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema IN ($list) GROUP BY table_schema" 2>/dev/null || true)
+
+        printf '{'
+        first=1
+        for db in "$@"; do
+            bytes=$(printf '%s\n' "$rows" | awk -v name="$db" '$1 == name { print $2; exit }')
+            [ -n "$bytes" ] || bytes=0
+
+            if [ "$first" -eq 1 ]; then
+                first=0
+            else
+                printf ', '
+            fi
+
+            printf '"%s": %s' "$db" "$bytes"
+        done
+        printf '}\n'
+        ;;
+
     db:copy)
         from="${1:-}"
         to="${2:-}"

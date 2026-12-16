@@ -10,6 +10,8 @@
         <div class="flash ok">
             <strong>Remote access is ready.</strong> Copy the password now: it is shown only once.
             <div style="margin-top:8px">
+                Server: <code>{{ $remote['server'] ?? $mysqlHost }}</code>
+                (port <code>{{ $remote['port'] ?? $mysqlPort }}</code>)<br>
                 Database: <code>{{ $remote['database'] }}</code><br>
                 User: <code>{{ $remote['username'] }}</code><br>
                 Host: <code>{{ $remote['host'] }}</code><br>
@@ -17,6 +19,16 @@
             </div>
         </div>
     @endif
+
+    <div class="panel">
+        <h2>Connection details</h2>
+        <p class="muted" style="font-size:13px;margin:0">
+            Remote clients connect to the server address <code>{{ $mysqlHost }}</code> on TCP port
+            <code>{{ $mysqlPort }}</code>. Use the database name, the user name and the password for the
+            allowed host. The server must listen on port <code>{{ $mysqlPort }}</code> and the firewall
+            must allow it. Ask the server administrator if the connection times out.
+        </p>
+    </div>
 
     <div class="panel">
         <h2>Allow a remote host</h2>
@@ -41,14 +53,18 @@
                     </label>
                     <label>
                         Remote host
-                        <input type="text" name="host" value="{{ old('host') }}" placeholder="203.0.113.25 or %" required>
+                        <input type="text" name="host" value="{{ old('host') }}" placeholder="203.0.113.25" required>
                     </label>
                     <button type="submit" class="btn">Allow host</button>
                 </div>
-                <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    Type one IP address or host name. Use <code>%</code> to allow every address.
+                <p class="muted" style="font-size:13px;margin:0 0 10px">
+                    Type one IP address or host name. Letters, digits, dots and hyphens are allowed.
                     The panel makes a separate password for this host. Copy it when it appears: it is shown only once.
                 </p>
+                <label style="flex-direction:row;align-items:center;gap:8px;font-size:13px">
+                    <input type="checkbox" name="confirm_wildcard" value="1" @checked(old('confirm_wildcard'))>
+                    I understand: if I type <code>%</code>, every address can try to connect.
+                </label>
             </form>
         @endif
     </div>

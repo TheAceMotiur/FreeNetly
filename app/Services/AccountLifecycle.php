@@ -146,16 +146,38 @@ class AccountLifecycle
             }
         }
 
+        $removedDatabase = false;
+
         foreach (ManagedDatabase::where('user_id', $user->id)->get() as $database) {
             try {
                 foreach ($database->remoteHosts()->pluck('host')->all() as $host) {
                     $this->databases->dropRemoteHost($database->name, $host);
                 }
                 $this->databases->drop($database->name, $database->username);
+
+                foreach ($database->backups()->get() as $backup) {
+                    $path = $backup->path();
+
+                    if (is_file($path)) {
+                        @unlink($path);
+                    }
+
+                    $backup->delete();
+                }
+
                 $database->remoteHosts()->delete();
                 $database->delete();
+                $removedDatabase = true;
             } catch (Throwable $exception) {
                 $problems[] = $exception->getMessage();
+                report($exception);
+            }
+        }
+
+        if ($removedDatabase) {
+            try {
+                $this->databases->dropPhpMyAdminCredentials($user->id);
+            } catch (Throwable $exception) {
                 report($exception);
             }
         }

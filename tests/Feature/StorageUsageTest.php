@@ -42,13 +42,26 @@ class StorageUsageTest extends TestCase
         $this->assertSame(0, app(StorageUsage::class)->databaseBytes('shop'));
     }
 
+    public function test_several_database_sizes_come_from_one_helper_call(): void
+    {
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('run')->once()->with('db:sizes', 'shop', 'blog')
+            ->andReturn('{"shop": 1024, "blog": 2048}');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->assertSame(
+            ['shop' => 1024, 'blog' => 2048],
+            app(StorageUsage::class)->databaseSizes(['shop', 'blog']),
+        );
+    }
+
     public function test_the_database_page_shows_the_size(): void
     {
         $user = User::factory()->create(['role' => 'operator']);
         ManagedDatabase::create(['name' => 'shop', 'username' => 'shop_u', 'user_id' => $user->id]);
 
         $usage = Mockery::mock(StorageUsage::class);
-        $usage->shouldReceive('databaseBytes')->once()->with('shop')->andReturn(1048576);
+        $usage->shouldReceive('databaseSizes')->once()->with(['shop'])->andReturn(['shop' => 1048576]);
         $this->app->instance(StorageUsage::class, $usage);
 
         $this->actingAs($user)

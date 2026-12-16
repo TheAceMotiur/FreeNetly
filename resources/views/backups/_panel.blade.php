@@ -169,10 +169,14 @@
     <p class="muted" style="font-size:13px;margin:0 0 14px">
         A full backup holds all website files, all databases the panel made, and the server
         data: mail folders, DNS zones, Apache sites, per-site settings, cron files and the
-        panel database. Backups are stored in <code>{{ $backupDir }}</code>. A check opens the
-        archive and counts the files and the tables. It proves that a restore can work, and it
-        does not touch the live sites. The panel checks the newest full backup every day at 03:40.
-        Restore brings the sites and their databases back. Restore the whole server brings everything back.
+        panel database. A site backup holds the files of one website only. It does not hold databases:
+        make a database backup on the
+        <a href="{{ $adminPanel ? route('admin.databases.index') : route('databases.index') }}">Databases</a> page.
+        Backups are stored in <code>{{ $backupDir }}</code>. A check opens the archive and
+        counts the files and the tables. It proves that a restore can work, and it does not
+        touch the live sites. The panel checks the newest full backup every day at 03:40.
+        A full backup restore brings the sites and their databases back. Restore the whole server
+        brings everything back.
     </p>
     <form method="POST" action="{{ route($prefix.'.store') }}"
           onsubmit="return confirm('Create a backup now?');">
@@ -191,7 +195,7 @@
                 </div>
             @endif
         @endunless
-        <button type="submit" class="btn">Create {{ $adminPanel ? 'full ' : '' }}backup</button>
+        <button type="submit" class="btn">Create {{ $adminPanel ? 'full backup' : 'site backup' }}</button>
     </form>
 </div>
 
@@ -255,7 +259,7 @@
 
                         @if ($adminPanel || ! $backup->isFull())
                             <form method="POST" action="{{ route('backups.restore', $backup) }}" class="inline"
-                                  onsubmit="return confirm('Restore {{ $backup->filename }}? Current site files and databases are overwritten. Mail, DNS and the panel database stay as they are.');">
+                                  onsubmit="return confirm('Restore {{ $backup->filename }}? @if ($backup->isFull()) Current site files and databases are overwritten. Mail, DNS and the panel database stay as they are. @else Current files of this site are overwritten. A site backup does not hold databases; use Database backups on the Databases page for a database. @endif');">
                                 @csrf
                                 <button type="submit" class="btn ghost small">Restore</button>
                             </form>

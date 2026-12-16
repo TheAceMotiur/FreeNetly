@@ -29,12 +29,37 @@ class StorageUsage
         }
     }
 
+    /**
+     * Read the size of several databases in one helper call.
+     *
+     * @param  list<string>  $names
+     * @return array<string, int>
+     */
+    public function databaseSizes(array $names): array
+    {
+        $names = array_values(array_unique(array_filter(array_map('strval', $names))));
+
+        if ($names === []) {
+            return [];
+        }
+
+        try {
+            $data = json_decode($this->helper->run('db:sizes', ...$names), true);
+        } catch (Throwable) {
+            $data = null;
+        }
+
+        $sizes = [];
+
+        foreach ($names as $name) {
+            $sizes[$name] = is_array($data) ? max(0, (int) ($data[$name] ?? 0)) : 0;
+        }
+
+        return $sizes;
+    }
+
     public function databaseBytes(string $name): int
     {
-        try {
-            return max(0, (int) $this->helper->run('db:size', $name));
-        } catch (Throwable) {
-            return 0;
-        }
+        return $this->databaseSizes([$name])[$name] ?? 0;
     }
 }

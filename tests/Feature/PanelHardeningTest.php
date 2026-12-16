@@ -276,11 +276,53 @@ class PanelHardeningTest extends TestCase
         $this->assertDatabaseCount('managed_databases', 1);
     }
 
-    public function test_phpmyadmin_signon_is_for_admins(): void
+    public function test_phpmyadmin_signon_uses_the_own_database_for_an_operator(): void
+    {
+        $user = User::factory()->create(['role' => 'operator']);
+        ManagedDatabase::create(['name' => 'shop', 'username' => 'shop_u', 'user_id' => $user->id]);
+
+        $manager = Mockery::mock(ManagedDatabases::class);
+        $manager->shouldReceive('phpMyAdminCredentials')
+            ->once()
+            ->with($user->id, ['shop'])
+            ->andReturn(['username' => 'pma_'.$user->id, 'password' => 'GeneratedPass123']);
+        $this->app->instance(ManagedDatabases::class, $manager);
+
+        $previous = ini_get('session.save_path');
+        ini_set('session.save_path', sys_get_temp_dir());
+        $file = null;
+
+        try {
+            $response = $this->actingAs($user)->get(route('phpmyadmin.signon'));
+
+            $response->assertRedirect(url('/phpmyadmin/index.php?server=2'));
+            $response->assertCookie('SignonSession');
+
+            $cookie = $response->getCookie('SignonSession', false);
+            $this->assertNotNull($cookie);
+
+            $file = rtrim(sys_get_temp_dir(), '/').'/sess_'.$cookie->getValue();
+            $this->assertFileExists($file);
+            $content = (string) file_get_contents($file);
+            $this->assertStringContainsString('PMA_single_signon_user|'.serialize('pma_'.$user->id), $content);
+            $this->assertStringContainsString('PMA_single_signon_password|'.serialize('GeneratedPass123'), $content);
+        } finally {
+            if ($file !== null) {
+                @unlink($file);
+            }
+
+            if ($previous !== false) {
+                ini_set('session.save_path', $previous);
+            }
+        }
+    }
+
+    public function test_phpmyadmin_signon_sends_an_operator_without_databases_to_the_databases_page(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'operator']))
             ->get(route('phpmyadmin.signon'))
-            ->assertForbidden();
+            ->assertRedirect(route('databases.index'))
+            ->assertSessionHas('error');
     }
 
     public function test_an_operator_cannot_open_the_panel_update_page(): void

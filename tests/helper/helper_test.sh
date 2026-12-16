@@ -112,6 +112,8 @@ refused "bad scan domain" site:scan "bad domain"
 refused "bad webmail host" webmail:install "bad host"
 refused "bad mailbox size name" mail:size other.com "../etc"
 refused "bad database size name" db:size "bad name"
+refused "bad database sizes name" db:sizes "bad name"
+works "empty database sizes list is JSON" '{}' db:sizes
 works "missing mailbox size is zero" '0' mail:size other.com nosuchbox
 refused "bad site rule" site:extras "bad domain"
 refused "bad FTP name for a password" ftp:passwd "ftp_bad; id"

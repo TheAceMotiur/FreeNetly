@@ -18,6 +18,12 @@
         </div>
     @endif
 
+    @unless ($admin)
+        <p class="muted" style="font-size:13px;margin:0 0 12px">
+            New here? Open the <a href="{{ route($routePrefix.'.wizard') }}">Database Wizard</a> for a short guide.
+        </p>
+    @endunless
+
     <div class="panel">
         <h2>Add a database</h2>
         <form method="POST" action="{{ route($routePrefix.'.store') }}">
@@ -63,6 +69,11 @@
                     <td class="muted" data-label="Created">{{ $database->created_at?->format('Y-m-d H:i') }}</td>
                     <td style="text-align:right" data-label="">
                         <div class="row-actions">
+                            <form method="POST" action="{{ route($routePrefix.'.backup', $database) }}" class="inline"
+                                  onsubmit="return confirm('Back up database {{ $database->name }}? This saves one file on the server.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Backup</button>
+                            </form>
                             <form method="POST" action="{{ route($routePrefix.'.password', $database) }}" class="inline"
                                   onsubmit="return confirm('Set a new password for {{ $database->username }}? Your site needs the new password in its config file.');">
                                 @csrf
@@ -88,5 +99,57 @@
         <p class="muted" style="font-size:12px;padding:10px 10px 0">
             All databases: {{ \App\Services\SystemInfo::formatBytes($totalBytes ?? 0) }}.
         </p>
+    </div>
+
+    <div class="panel">
+        <h2>Database backups</h2>
+        <p class="muted" style="font-size:13px;margin:0 0 14px">
+            A database backup is one file with the tables and data of one database.
+            Restore writes that file over the current data of that database.
+            A site backup holds only the files of a website. It does not hold databases.
+            New database backups are kept in the backup folder until you delete them.
+        </p>
+
+        <table>
+            <thead>
+            <tr>
+                <th>Database</th>
+                <th>File</th>
+                <th>Size</th>
+                <th>Created</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            @forelse ($backups as $backup)
+                <tr>
+                    <td data-label="Database">{{ $backup->database?->name ?? '—' }}</td>
+                    <td style="word-break:break-all" data-label="File">{{ $backup->filename }}</td>
+                    <td class="muted" data-label="Size">{{ \App\Services\SystemInfo::formatBytes((int) $backup->size) }}</td>
+                    <td class="muted" data-label="Created">{{ $backup->created_at?->format('Y-m-d H:i') }}</td>
+                    <td style="text-align:right" data-label="">
+                        <div class="row-actions">
+                            <a class="btn ghost small" href="{{ route($routePrefix.'.backup.download', $backup) }}">Download</a>
+                            <form method="POST" action="{{ route($routePrefix.'.backup.restore', $backup) }}" class="inline"
+                                  onsubmit="return confirm('Restore database {{ $backup->database?->name }} from {{ $backup->filename }}? The current tables and data of that database are overwritten.');">
+                                @csrf
+                                <button type="submit" class="btn ghost small">Restore</button>
+                            </form>
+                            <form method="POST" action="{{ route($routePrefix.'.backup.destroy', $backup) }}" class="inline"
+                                  onsubmit="return confirm('Delete database backup {{ $backup->filename }}?');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn danger small">Delete</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="5" class="muted">No database backups yet. Press Backup next to a database.</td>
+                </tr>
+            @endforelse
+            </tbody>
+        </table>
     </div>
 @endsection
