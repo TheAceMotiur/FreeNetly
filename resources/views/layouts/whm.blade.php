@@ -177,7 +177,7 @@
                 </div>
             </details>
 
-            <details class="nav-group{{ request()->routeIs('panel-update.*', 'admin.tasks.*', 'admin.logs', 'activity.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('panel-update.*', 'admin.tasks.*', 'admin.logs', 'activity.*', 'license.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="clock" /> Maintenance</span>
                     <x-icon name="chevron" class="nav-chevron" />
@@ -194,6 +194,9 @@
                     </a>
                     <a href="{{ $adminBase }}/activity" class="{{ request()->routeIs('activity.*') ? 'active' : '' }}">
                         <x-icon name="list" /> Activity log
+                    </a>
+                    <a href="{{ route('license.show') }}" class="{{ request()->routeIs('license.*') ? 'active' : '' }}">
+                        <x-icon name="lock" /> License
                     </a>
                 </div>
             </details>
