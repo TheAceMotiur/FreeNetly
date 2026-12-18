@@ -317,6 +317,7 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
         Route::post('/accounts/{account}/suspend', [AccountController::class, 'suspend'])->name('accounts.suspend');
         Route::post('/accounts/{account}/resume', [AccountController::class, 'resume'])->name('accounts.resume');
         Route::post('/accounts/{account}/password', [AccountController::class, 'password'])->name('accounts.password');
+        Route::post('/accounts/{account}/password-email', [AccountController::class, 'emailPassword'])->name('accounts.password-email');
         Route::post('/accounts/{account}/reset-link', [AccountController::class, 'resetLink'])->name('accounts.reset-link');
         Route::post('/accounts/{account}/package', [AccountController::class, 'package'])->name('accounts.package');
         Route::post('/accounts/{account}/terminate', [AccountController::class, 'terminate'])->name('accounts.terminate');

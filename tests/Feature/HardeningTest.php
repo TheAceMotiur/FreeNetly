@@ -68,6 +68,7 @@ class HardeningTest extends TestCase
             ->from('/accounts')
             ->post('/accounts', [
                 'domain' => 'parked.com',
+                'username' => 'parked_user',
                 'name' => 'Parked',
                 'email' => 'new@example.com',
                 'password' => 'secret-password1',

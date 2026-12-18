@@ -34,7 +34,7 @@ class ServerLoginTest extends TestCase
     {
         $this->get('/login')
             ->assertOk()
-            ->assertSee('Server username or email')
+            ->assertSee('Username or email')
             ->assertSee('server password');
     }
 

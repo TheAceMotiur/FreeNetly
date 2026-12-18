@@ -510,6 +510,7 @@ apt-get install -y -q \
     libapache2-mod-php \
     php-cli \
     php-mysql \
+    php-sqlite3 \
     php-mbstring \
     php-xml \
     php-curl \
@@ -700,6 +701,10 @@ PHP_DEFAULT_PREV="$(env_prev PANEL_DEFAULT_PHP)"
 GITHUB_REPO_PREV="$(env_prev PANEL_GITHUB_REPO)"
 GITHUB_REF_PREV="$(env_prev PANEL_GITHUB_REF)"
 ACME_EMAIL_PREV="$(env_prev PANEL_ACME_EMAIL)"
+MAIL_MAILER_PREV="$(env_prev MAIL_MAILER)"
+[ -n "$MAIL_MAILER_PREV" ] || MAIL_MAILER_PREV=sendmail
+MAIL_FROM_PREV="$(env_prev MAIL_FROM_ADDRESS)"
+[ -n "$MAIL_FROM_PREV" ] || MAIL_FROM_PREV="${CONTACT_EMAIL:-noreply@$MAIL_HOSTNAME}"
 [ -n "$BACKUP_KEEP_PREV" ] || BACKUP_KEEP_PREV=14
 # A new --github or --ref value wins over the value from the old .env.
 if [ "$GITHUB_REPO_WAS_SET" = "1" ]; then GITHUB_REPO_PREV="$GITHUB_REPO"; fi
@@ -759,6 +764,11 @@ BROADCAST_CONNECTION=log
 FILESYSTEM_DISK=local
 QUEUE_CONNECTION=database
 CACHE_STORE=file
+
+MAIL_MAILER=$MAIL_MAILER_PREV
+MAIL_SENDMAIL_PATH="/usr/sbin/sendmail -bs -i"
+MAIL_FROM_ADDRESS="$MAIL_FROM_PREV"
+MAIL_FROM_NAME="FreeNetly Panel"
 
 PANEL_HELPER=$HELPER
 PANEL_ACME_EMAIL=$ACME_EMAIL_PREV

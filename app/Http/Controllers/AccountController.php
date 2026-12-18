@@ -15,6 +15,7 @@ use App\Services\PackageFit;
 use App\Services\PanelPorts;
 use App\Services\ResellerLimits;
 use App\Support\Passwords;
+use App\Support\Usernames;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -73,10 +74,14 @@ class AccountController extends Controller
 
     public function store(Request $request, AccountManager $accounts, DomainGuard $guard, AccountMail $mail): RedirectResponse
     {
-        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email'))),
+            'username' => Usernames::normalize((string) $request->input('username')),
+        ]);
 
         $data = Validator::make($request->all(), [
             'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
+            'username' => Usernames::rules(),
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
             'password' => Passwords::rules(),
@@ -93,7 +98,7 @@ class AccountController extends Controller
         $package = HostingPackage::findOrFail($data['package_id']);
 
         try {
-            $user = $accounts->create($package, $domain, $data['name'], $email, $data['password']);
+            $user = $accounts->create($package, $domain, $data['name'], $email, $data['password'], null, $data['username']);
         } catch (Throwable $exception) {
             report($exception);
 
@@ -106,6 +111,7 @@ class AccountController extends Controller
             ->with('status', "The account {$domain} is ready.")
             ->with('account_login', [
                 'domain' => $user->domain,
+                'username' => $user->username,
                 'email' => $user->email,
                 'password' => $data['password'],
             ]);
@@ -127,7 +133,7 @@ class AccountController extends Controller
         return back()->with('status', 'The account '.$account->domain.' is active again.');
     }
 
-    public function password(Request $request, User $account): RedirectResponse
+    public function password(Request $request, User $account, AccountMail $mail): RedirectResponse
     {
         $this->authorizeAccount($request, $account);
 
@@ -141,9 +147,35 @@ class AccountController extends Controller
             'remember_token' => Str::random(60),
         ]);
 
+        $mail->sendPasswordReset($account, $data['password']);
+
         Audit::log('account.password', 'Set a new password for '.$account->email);
 
         return back()->with('status', 'The password of '.$account->email.' is changed.');
+    }
+
+    /**
+     * Make a new password and send it to the owner by e-mail.
+     */
+    public function emailPassword(Request $request, User $account, AccountMail $mail): RedirectResponse
+    {
+        $this->authorizeAccount($request, $account);
+
+        $password = Str::password(16, symbols: false);
+
+        $account->update([
+            'password' => $password,
+            'must_change_password' => true,
+            'remember_token' => Str::random(60),
+        ]);
+
+        $sent = $mail->sendPasswordReset($account, $password);
+
+        Audit::log('account.password', 'Set a new password for '.$account->email.' and sent it by e-mail');
+
+        return back()->with('status', $sent
+            ? 'A new password is sent to '.$account->email.'.'
+            : 'A new password is set for '.$account->email.'. Mail is not set up, so the password is: '.$password);
     }
 
     public function resetLink(Request $request, User $account): RedirectResponse

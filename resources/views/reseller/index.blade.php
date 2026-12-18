@@ -15,14 +15,18 @@
                 <tr>
                     <td>Domain</td>
                     <td>{{ $login['domain'] }}</td>
-                    <td>Email</td>
-                    <td>{{ $login['email'] }}</td>
+                    <td>Username</td>
+                    <td>{{ $login['username'] ?? '—' }}</td>
                 </tr>
                 <tr>
+                    <td>Email</td>
+                    <td>{{ $login['email'] }}</td>
                     <td>Password</td>
                     <td><code>{{ $login['password'] }}</code></td>
+                </tr>
+                <tr>
                     <td>User panel</td>
-                    <td>{{ \App\Services\PanelPorts::userBase(request()) }}</td>
+                    <td colspan="3">{{ \App\Services\PanelPorts::userBase(request()) }}</td>
                 </tr>
                 </tbody>
             </table>
@@ -99,6 +103,11 @@
                     <label>
                         Domain
                         <input type="text" name="domain" value="{{ old('domain') }}" placeholder="example.com" required>
+                    </label>
+                    <label>
+                        Username (optional)
+                        <input type="text" name="username" value="{{ old('username') }}" maxlength="32"
+                               placeholder="auto from email">
                     </label>
                     <label>
                         Account name
@@ -206,7 +215,12 @@
                                aria-label="Select {{ $account->domain }}">
                     </td>
                     <td data-label="Domain">{{ $account->domain }}</td>
-                    <td class="muted" data-label="Login">{{ $account->email }}</td>
+                    <td class="muted" data-label="Login">
+                        {{ $account->username ?: $account->email }}
+                        @if ($account->username)
+                            <div style="font-size:12px">{{ $account->email }}</div>
+                        @endif
+                    </td>
                     <td data-label="Package">{{ $account->package?->name ?? '—' }}</td>
                     <td class="muted" style="font-size:12px;line-height:1.6" data-label="Use">
                         {{ $account->websites_count }} website(s)<br>

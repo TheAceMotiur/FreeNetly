@@ -15,12 +15,14 @@
                 <tr>
                     <td>Domain</td>
                     <td>{{ $login['domain'] }}</td>
-                    <td>Email</td>
-                    <td>{{ $login['email'] }}</td>
+                    <td>Username</td>
+                    <td>{{ $login['username'] ?? '—' }}</td>
                 </tr>
                 <tr>
+                    <td>Email</td>
+                    <td>{{ $login['email'] }}</td>
                     <td>Password</td>
-                    <td colspan="3"><code>{{ $login['password'] }}</code></td>
+                    <td><code>{{ $login['password'] }}</code></td>
                 </tr>
                 </tbody>
             </table>
@@ -35,6 +37,11 @@
                 <label>
                     Domain
                     <input type="text" name="domain" value="{{ old('domain') }}" placeholder="example.com" required>
+                </label>
+                <label>
+                    Username
+                    <input type="text" name="username" value="{{ old('username') }}" required maxlength="32"
+                           placeholder="letters, numbers, - or _">
                 </label>
                 <label>
                     Account name
@@ -180,7 +187,12 @@
                             <span class="badge off">suspended</span>
                         @endif
                     </td>
-                    <td class="muted" data-label="Login">{{ $account->email }}</td>
+                    <td class="muted" data-label="Login">
+                        {{ $account->username ?: $account->email }}
+                        @if ($account->username)
+                            <div style="font-size:12px">{{ $account->email }}</div>
+                        @endif
+                    </td>
                     <td data-label="Package">{{ $account->package?->name ?? '—' }}</td>
                     <td class="muted" data-label="Reseller">{{ $account->reseller?->domain ?? '—' }}</td>
                     <td class="muted" style="font-size:12px;line-height:1.6" data-label="Use">
@@ -224,6 +236,12 @@
                                     <input type="password" name="password" placeholder="new password (12+)" minlength="12" required
                                            aria-label="New password for {{ $account->email }}">
                                     <button type="submit" class="btn ghost small">Set password</button>
+                                </form>
+
+                                <form method="POST" action="{{ route('accounts.password-email', $account) }}" class="inline"
+                                      onsubmit="return confirm('Set a new password for {{ $account->email }} and send it by e-mail?');">
+                                    @csrf
+                                    <button type="submit" class="btn ghost small">Reset and email password</button>
                                 </form>
 
                                 <form method="POST" action="{{ route('accounts.package', $account) }}" class="inline">

@@ -75,6 +75,7 @@ class AccountTest extends TestCase
         $this->actingAs($admin)
             ->post('/accounts', [
                 'domain' => 'example.com',
+                'username' => 'example_user',
                 'name' => 'Example',
                 'email' => 'owner@example.com',
                 'password' => 'secret-password1',
@@ -87,6 +88,7 @@ class AccountTest extends TestCase
 
         $this->assertSame('operator', $account->role);
         $this->assertSame('example.com', $account->domain);
+        $this->assertSame('example_user', $account->username);
         $this->assertSame($package->id, $account->package_id);
         $this->assertDatabaseHas('websites', [
             'domain' => 'example.com',

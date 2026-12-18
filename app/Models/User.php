@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'system_username', 'password', 'must_change_password', 'password_changed_at', 'last_login_at', 'last_login_ip', 'role', 'package_id', 'domain', 'reseller_id', 'is_reseller', 'reseller_max_accounts', 'reseller_disk_mb', 'reseller_bandwidth_mb', 'suspended_at', 'two_factor_secret', 'two_factor_confirmed_at'])]
+#[Fillable(['name', 'email', 'username', 'system_username', 'password', 'must_change_password', 'password_changed_at', 'last_login_at', 'last_login_ip', 'role', 'package_id', 'domain', 'reseller_id', 'is_reseller', 'reseller_max_accounts', 'reseller_disk_mb', 'reseller_bandwidth_mb', 'suspended_at', 'two_factor_secret', 'two_factor_confirmed_at'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret'])]
 class User extends Authenticatable
 {
@@ -34,7 +34,7 @@ class User extends Authenticatable
 
     public function loginName(): string
     {
-        return $this->system_username ?: (string) $this->email;
+        return $this->system_username ?: ($this->username ?: (string) $this->email);
     }
 
     public function package(): BelongsTo

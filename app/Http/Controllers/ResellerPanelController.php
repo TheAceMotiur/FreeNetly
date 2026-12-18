@@ -14,6 +14,7 @@ use App\Services\PackageFit;
 use App\Services\PanelPorts;
 use App\Services\ResellerLimits;
 use App\Support\Passwords;
+use App\Support\Usernames;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -56,10 +57,14 @@ class ResellerPanelController extends Controller
         AccountMail $mail,
     ): RedirectResponse {
         $reseller = $request->user();
-        $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email'))),
+            'username' => Usernames::normalize((string) $request->input('username')),
+        ]);
 
         $data = Validator::make($request->all(), [
             'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
+            'username' => Usernames::rules(false),
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
             'password' => Passwords::rules(),
@@ -79,7 +84,7 @@ class ResellerPanelController extends Controller
         }
 
         try {
-            $user = $accounts->create($package, $domain, $data['name'], $email, $data['password'], $reseller);
+            $user = $accounts->create($package, $domain, $data['name'], $email, $data['password'], $reseller, $data['username'] ?? null);
         } catch (Throwable $exception) {
             report($exception);
 
@@ -92,6 +97,7 @@ class ResellerPanelController extends Controller
             ->with('status', "The account {$domain} is ready. The owner logs in with {$user->email}.")
             ->with('account_login', [
                 'domain' => $user->domain,
+                'username' => $user->username,
                 'email' => $user->email,
                 'password' => $data['password'],
             ]);
@@ -119,7 +125,7 @@ class ResellerPanelController extends Controller
         return back()->with('status', 'The account '.$account->domain.' is active again.');
     }
 
-    public function password(Request $request, User $account): RedirectResponse
+    public function password(Request $request, User $account, AccountMail $mail): RedirectResponse
     {
         $reseller = $request->user();
         $this->ownSubAccount($request, $account);
@@ -133,6 +139,7 @@ class ResellerPanelController extends Controller
             'must_change_password' => true,
             'remember_token' => Str::random(60),
         ]);
+        $mail->sendPasswordReset($account, $data['password']);
         Audit::log('reseller.account.password', 'Changed the password of '.$account->email, $reseller->id);
 
         return back()->with('status', 'The password of '.$account->email.' is changed.');

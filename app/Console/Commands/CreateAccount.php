@@ -6,6 +6,7 @@ use App\Models\HostingPackage;
 use App\Models\Website;
 use App\Services\AccountManager;
 use App\Support\Passwords;
+use App\Support\Usernames;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -17,6 +18,7 @@ class CreateAccount extends Command
         {domain : Primary domain of the account, for example example.com}
         {email : Login email of the account owner}
         {--name= : Display name. Defaults to the domain}
+        {--username= : Login username. Defaults to the email name}
         {--password= : Password. One is generated when empty}
         {--package= : Package name. Defaults to the default package}';
 
@@ -28,14 +30,16 @@ class CreateAccount extends Command
         $email = strtolower(trim((string) $this->argument('email')));
         $password = (string) ($this->option('password') ?: Str::password(16, symbols: false));
         $name = (string) ($this->option('name') ?: $domain);
+        $username = Usernames::normalize((string) $this->option('username'));
 
         $validator = Validator::make(
-            ['domain' => $domain, 'email' => $email, 'password' => $password, 'name' => $name],
+            ['domain' => $domain, 'email' => $email, 'password' => $password, 'name' => $name, 'username' => $username],
             [
                 'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX, 'unique:websites,domain'],
                 'email' => ['required', 'email', 'max:190', 'unique:users,email'],
                 'password' => Passwords::rules(),
                 'name' => ['required', 'string', 'max:100'],
+                'username' => Usernames::rules(false),
             ],
         );
 
@@ -59,7 +63,7 @@ class CreateAccount extends Command
         }
 
         try {
-            $user = $accounts->create($package, $domain, $name, $email, $password);
+            $user = $accounts->create($package, $domain, $name, $email, $password, null, $username !== '' ? $username : null);
         } catch (Throwable $exception) {
             $this->error('The account could not be created: '.$exception->getMessage());
 
@@ -69,7 +73,8 @@ class CreateAccount extends Command
         $this->info('Account is ready.');
         $this->line('  Domain:   '.$user->domain);
         $this->line('  Package:  '.$package->name);
-        $this->line('  Login:    '.$user->email);
+        $this->line('  Username: '.$user->username);
+        $this->line('  Email:    '.$user->email);
         $this->line('  Password: '.$password);
 
         return self::SUCCESS;

@@ -180,7 +180,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Autoresponder**: each mailbox has a vacation message with a subject, a text
   and an optional end date. The helper writes the reply text for Dovecot.
 - **Webmail (Roundcube)**: the installer installs Roundcube with SQLite and
-  connects it to the local Dovecot IMAP and Postfix SMTP services. It serves
+  the PHP SQLite extension, then connects it to the local Dovecot IMAP and
+  Postfix SMTP services. It serves
   Roundcube at `/webmail` and saves the address for the panel. The Mail delivery
   page can install Roundcube again or set another web address by hand. When the
   apt package cannot be installed, the page shows the reason that apt gives. The
@@ -408,10 +409,13 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   server information, service state, and links to every admin task in groups.
   The user panel and WHM menus use the same groups: websites, e-mail and DNS,
   databases, backups, server, account and reseller.
-- **Password reset**: a "Forgot a hosting account password?" link sends a reset
-  link by e-mail. An admin can also make a reset link on the Accounts page and
-  send it by hand, which works before mail is set up. Server logins use the
-  server password and cannot be reset by e-mail.
+- **Login and password reset**: a hosting account logs in with its username
+  or email. The admin sets the username when the account is made. A "Forgot a
+  hosting account password?" link sends a reset link by e-mail. An admin can
+  also make a reset link on the Accounts page, or set a new password and send
+  it by e-mail with "Reset and email password". The installer sets PHP mail
+  with the local sendmail. Server logins use the server password and cannot be
+  reset by e-mail.
 - **Security**: two factor login with an authenticator app. Every new or
   changed login needs 12 characters or more, with letters and numbers. Set
   `PANEL_ADMIN_IPS` to a comma separated list of addresses or networks that

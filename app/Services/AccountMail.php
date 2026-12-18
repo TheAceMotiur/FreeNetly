@@ -15,12 +15,29 @@ class AccountMail
     {
         $body = "Your hosting account is ready.\n\n"
             .'Domain: '.$account->domain."\n"
-            .'Login: '.$account->email."\n"
+            .'Username: '.$account->loginName()."\n"
+            .'Email: '.$account->email."\n"
             .'Password: '.$password."\n"
             .'Panel: '.PanelPorts::userBase(request())."\n\n"
             .'Change the password after the first login.';
 
         $this->send($account->email, 'Your hosting account is ready', $body);
+    }
+
+    /**
+     * Send the new password after an admin reset.
+     */
+    public function sendPasswordReset(User $account, string $password): bool
+    {
+        $body = "The password of your hosting account is changed.\n\n"
+            .'Domain: '.$account->domain."\n"
+            .'Username: '.$account->loginName()."\n"
+            .'Email: '.$account->email."\n"
+            .'Password: '.$password."\n"
+            .'Panel: '.PanelPorts::userBase(request())."\n\n"
+            .'Change the password after the next login.';
+
+        return $this->send($account->email, 'Your hosting account password is changed', $body);
     }
 
     public function limitsChanged(User $reseller): void
@@ -33,18 +50,22 @@ class AccountMail
         $this->send($reseller->email, 'Your reseller limits are changed', $body);
     }
 
-    private function send(string $to, string $subject, string $body): void
+    private function send(string $to, string $subject, string $body): bool
     {
         if (config('mail.default') === 'log') {
-            return;
+            return false;
         }
 
         try {
             Mail::raw($body, function ($message) use ($to, $subject) {
                 $message->to($to)->subject($subject);
             });
+
+            return true;
         } catch (Throwable $exception) {
             report($exception);
+
+            return false;
         }
     }
 }

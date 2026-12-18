@@ -31,7 +31,7 @@
         <form method="POST" action="{{ route('login.store') }}">
             @csrf
             <label>
-                Server username or email
+                Username or email
                 <input type="text" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"
                        autocapitalize="none" autocorrect="off" spellcheck="false"
                        placeholder="{{ config('panel.admin_user') }}">
@@ -47,8 +47,9 @@
         </form>
 
         <p class="muted" style="font-size:13px;margin:14px 0 0">
-            Use your server login (for example {{ config('panel.admin_user') }} or another sudo user) and the
-            server password. Hosting accounts use their email and panel password.
+            Hosting accounts use their username or email and panel password. Server admins use a
+            server login (for example {{ config('panel.admin_user') }} or another sudo user) and the
+            server password.
         </p>
 
         <p style="font-size:13px;margin:10px 0 0"><a href="{{ route('password.request') }}">Forgot a hosting account password?</a></p>

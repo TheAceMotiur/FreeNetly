@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\HostingPackage;
 use App\Models\User;
 use App\Models\Website;
+use App\Support\Usernames;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -26,16 +27,21 @@ class AccountManager
         string $email,
         string $password,
         ?User $reseller = null,
+        ?string $username = null,
     ): User {
+        $username = $username !== null && $username !== ''
+            ? Usernames::normalize($username)
+            : $this->suggestUsername($email, $domain);
         $php = $this->phpVersion();
 
         $this->sites->create($domain, $php);
 
         try {
-            $user = DB::transaction(function () use ($package, $domain, $name, $email, $password, $php, $reseller) {
+            $user = DB::transaction(function () use ($package, $domain, $name, $email, $password, $php, $reseller, $username) {
                 $user = User::create([
                     'name' => $name,
                     'email' => $email,
+                    'username' => $username,
                     'password' => $password,
                     'must_change_password' => true,
                     'role' => 'operator',
@@ -78,6 +84,34 @@ class AccountManager
         );
 
         return $user;
+    }
+
+    /**
+     * Make a username from the email or the domain when none is given.
+     */
+    private function suggestUsername(string $email, string $domain): string
+    {
+        $local = strtolower((string) strstr($email, '@', true));
+        $base = preg_replace('/[^a-z0-9_-]/', '', $local) ?? '';
+
+        if (preg_match('/^[a-z][a-z0-9_-]{2,}$/', $base) !== 1) {
+            $base = preg_replace('/[^a-z0-9]/', '', strtolower($domain)) ?? '';
+        }
+
+        if (preg_match('/^[a-z][a-z0-9_-]{2,}$/', $base) !== 1) {
+            $base = 'user';
+        }
+
+        $base = substr($base, 0, 24);
+        $candidate = $base;
+        $number = 1;
+
+        while (User::where('username', $candidate)->orWhere('system_username', $candidate)->exists()) {
+            $number++;
+            $candidate = substr($base, 0, 24).$number;
+        }
+
+        return $candidate;
     }
 
     private function phpVersion(): string

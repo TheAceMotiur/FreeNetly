@@ -55,6 +55,30 @@ class AuthController extends Controller
             return $this->completeLogin($request, $log, $user, $remember);
         }
 
+        // A hosting account logs in with its username.
+        $username = strtolower($login);
+
+        if (User::where('username', $username)->exists()) {
+            if (! Auth::attempt([
+                'username' => $username,
+                'password' => $credentials['password'],
+            ], $remember)) {
+                return $this->failed($request, $log, 'The username or password is not correct.');
+            }
+
+            /** @var User $user */
+            $user = Auth::user();
+
+            if ($user->isSuspended()) {
+                Auth::logout();
+                $request->session()->invalidate();
+
+                return $this->failed($request, $log, 'This account is suspended.');
+            }
+
+            return $this->completeLogin($request, $log, $user, $remember);
+        }
+
         $serverUser = $systemAuth->verify($login, $credentials['password']);
 
         if ($serverUser === null) {
