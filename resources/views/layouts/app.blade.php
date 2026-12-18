@@ -190,7 +190,7 @@
                 </details>
             @endif
 
-            <details class="nav-group{{ request()->routeIs('account.*', 'api-tokens.*', 'security.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('account.*', 'api-tokens.*', 'security.*', 'license.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="users" /> Account</span>
                     <x-icon name="chevron" class="nav-chevron" />
@@ -207,6 +207,9 @@
                     </a>
                     <a href="{{ route('security.index') }}" class="{{ request()->routeIs('security.*') ? 'active' : '' }}">
                         <x-icon name="shield" /> Security
+                    </a>
+                    <a href="{{ route('license.show') }}" class="{{ request()->routeIs('license.*') ? 'active' : '' }}">
+                        <x-icon name="lock" /> License
                     </a>
                 </div>
             </details>
