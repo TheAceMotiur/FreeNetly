@@ -33,6 +33,7 @@
         <env name="PANEL_ALERTS" value="true"/>
         <env name="PANEL_GITHUB_REPO" value="TheAceMotiur/FreeNetly"/>
         <env name="PANEL_GITHUB_REF" value="main"/>
+        <env name="PANEL_LICENSE_REQUIRED" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
