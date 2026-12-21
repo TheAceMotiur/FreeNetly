@@ -98,6 +98,40 @@ class AccountTest extends TestCase
         $this->assertDatabaseHas('dns_zones', ['domain' => 'example.com']);
     }
 
+    public function test_an_admin_can_try_https_for_a_new_account(): void
+    {
+        config(['panel.acme_email' => 'owner@example.com', 'panel.dns_ip' => '']);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $package = HostingPackage::default();
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('exists')->once()->with('example.com')->andReturnFalse();
+        $sites->shouldReceive('create')->once()->with('example.com', '8.3');
+        $sites->shouldReceive('documentRoot')->with('example.com')->andReturn('/var/www/example.com/public_html');
+        $sites->shouldReceive('secure')->once()->with('example.com', 'owner@example.com');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldReceive('runInput')->once()->andReturn('The zone is saved.');
+        });
+
+        $this->actingAs($admin)
+            ->post('/accounts', [
+                'domain' => 'example.com',
+                'username' => 'example_user',
+                'name' => 'Example',
+                'email' => 'owner@example.com',
+                'password' => 'secret-password1',
+                'package_id' => $package->id,
+                'https' => '1',
+            ])
+            ->assertRedirect('/accounts')
+            ->assertSessionHas('status', fn (string $message): bool => str_contains($message, 'HTTPS is on'));
+
+        $this->assertDatabaseHas('websites', ['domain' => 'example.com', 'https' => true]);
+    }
+
     public function test_an_operator_cannot_open_the_accounts_page(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'operator']))

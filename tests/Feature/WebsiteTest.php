@@ -50,6 +50,54 @@ class WebsiteTest extends TestCase
         $this->assertDatabaseHas('dns_zones', ['domain' => 'example.com']);
     }
 
+    public function test_a_new_website_tries_https_when_the_box_is_ticked(): void
+    {
+        config(['panel.acme_email' => 'owner@example.com', 'panel.dns_ip' => '']);
+
+        $user = User::factory()->create();
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('exists')->once()->with('example.com')->andReturnFalse();
+        $sites->shouldReceive('create')->once()->with('example.com', '8.3');
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/example.com/public_html');
+        $sites->shouldReceive('secure')->once()->with('example.com', 'owner@example.com');
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runInput')->once()->andReturn('The zone example.com is saved.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($user)
+            ->post(route('websites.store'), ['domain' => 'example.com', 'php_version' => '8.3', 'https' => '1'])
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseHas('websites', ['domain' => 'example.com', 'https' => true]);
+    }
+
+    public function test_a_new_website_stays_online_when_the_https_request_fails(): void
+    {
+        config(['panel.acme_email' => 'owner@example.com', 'panel.dns_ip' => '']);
+
+        $user = User::factory()->create();
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('exists')->once()->with('example.com')->andReturnFalse();
+        $sites->shouldReceive('create')->once()->with('example.com', '8.3');
+        $sites->shouldReceive('documentRoot')->andReturn('/var/www/example.com/public_html');
+        $sites->shouldReceive('secure')->once()->andThrow(new \RuntimeException('Let\'s Encrypt refused the certificate request.'));
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runInput')->once()->andReturn('The zone example.com is saved.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($user)
+            ->post(route('websites.store'), ['domain' => 'example.com', 'php_version' => '8.3', 'https' => '1'])
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status', fn (string $message): bool => str_contains($message, 'HTTPS is not on yet'));
+
+        $this->assertDatabaseHas('websites', ['domain' => 'example.com', 'https' => false]);
+    }
+
     public function test_an_invalid_domain_is_rejected(): void
     {
         $user = User::factory()->create();

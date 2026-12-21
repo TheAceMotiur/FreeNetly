@@ -176,6 +176,35 @@ class DomainToolsTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'subdomain.create']);
     }
 
+    public function test_a_new_subdomain_tries_https_when_the_box_is_ticked(): void
+    {
+        config(['panel.acme_email' => 'owner@example.com', 'panel.dns_ip' => '']);
+
+        $user = $this->account();
+        $site = $this->site($user);
+        $this->zone();
+        $this->noApache();
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('run')->once()
+            ->with('subdomain:add', 'blog.example.com', 'example.com', 'blog')
+            ->andReturn('The subdomain blog.example.com is ready.');
+        $helper->shouldReceive('run')->once()
+            ->with('subdomain:secure', 'blog.example.com', 'example.com', 'blog', 'owner@example.com')
+            ->andReturn('HTTPS is on for blog.example.com.');
+        $helper->shouldReceive('runInput')->once()
+            ->withArgs(fn (string $input, string $action): bool => $action === 'dns:zone:sync')
+            ->andReturn('The zone example.com is saved.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $this->actingAs($user)
+            ->post(route('subdomains.store'), ['website_id' => $site->id, 'prefix' => 'blog', 'https' => '1'])
+            ->assertRedirect(route('subdomains.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseHas('subdomains', ['domain' => 'blog.example.com', 'https' => true]);
+    }
+
     public function test_a_subdomain_is_removed_and_its_dns_record_is_cleared(): void
     {
         $user = $this->account();

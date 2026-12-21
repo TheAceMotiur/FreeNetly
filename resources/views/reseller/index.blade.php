@@ -132,11 +132,16 @@
                             @endforeach
                         </select>
                     </label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding-bottom:8px">
+                        <input type="checkbox" name="https" value="1" style="width:auto" @checked(old('https', '1'))>
+                        Try HTTPS now
+                    </label>
                     <button type="submit" class="btn">Create account</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
                     The account gets its own website, Linux user and login. It uses the user
                     panel only. The package of the account uses your disk and bandwidth budget.
+                    With the ticked box the panel asks Let's Encrypt for the new site at once.
                 </p>
             </form>
         @endif

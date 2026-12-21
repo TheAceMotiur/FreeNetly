@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Services\ApacheSites;
 use App\Services\Audit;
+use App\Services\AutoSsl;
 use App\Services\BackupService;
 use App\Services\DnsZones;
 use App\Services\DomainGuard;
@@ -55,11 +56,12 @@ class WebsiteController extends Controller
         ]);
     }
 
-    public function store(Request $request, ApacheSites $sites, DnsZones $dns, DomainGuard $guard): RedirectResponse
+    public function store(Request $request, ApacheSites $sites, DnsZones $dns, DomainGuard $guard, AutoSsl $ssl): RedirectResponse
     {
         $data = Validator::make($request->all(), [
             'domain' => ['required', 'string', 'max:253', 'regex:'.Website::DOMAIN_REGEX],
             'php_version' => ['required', 'string', 'in:'.implode(',', PhpVersions::available())],
+            'https' => ['nullable', 'boolean'],
         ])->validate();
 
         $domain = strtolower(trim($data['domain']));
@@ -82,7 +84,7 @@ class WebsiteController extends Controller
             return back()->withInput()->with('error', 'Apache could not create the website: '.$exception->getMessage());
         }
 
-        Website::create([
+        $website = Website::create([
             'domain' => $domain,
             'document_root' => $sites->documentRoot($domain),
             'system_user' => SiteUser::forDomain($domain),
@@ -102,10 +104,19 @@ class WebsiteController extends Controller
             $zoneNote = ' The DNS zone could not be created; add it on the DNS zones page.';
         }
 
+        $sslNote = '';
+
+        if ($request->boolean('https')) {
+            $result = $ssl->website($website);
+            $sslNote = $result['ok']
+                ? ' HTTPS is on with a Let\'s Encrypt certificate.'
+                : ' HTTPS is not on yet. '.$result['message'].' You can press Enable HTTPS on the site later.';
+        }
+
         Audit::log('site.create', 'Created website '.$domain.' with PHP '.$data['php_version']);
 
         return redirect()->route('websites.index')
-            ->with('status', "The website {$domain} is online. Upload files to ".$sites->documentRoot($domain).'.'.$zoneNote);
+            ->with('status', "The website {$domain} is online. Upload files to ".$sites->documentRoot($domain).'.'.$zoneNote.$sslNote);
     }
 
     public function toggle(Request $request, Website $website, ApacheSites $sites): RedirectResponse
@@ -207,29 +218,15 @@ class WebsiteController extends Controller
             ->with('status', "The website {$domain} is removed.{$fileNote}".$zoneNote);
     }
 
-    public function secure(Request $request, Website $website, ApacheSites $sites): RedirectResponse
+    public function secure(Request $request, Website $website, AutoSsl $ssl): RedirectResponse
     {
         $this->authorizeSite($request, $website);
 
-        $email = $this->acmeEmail($website->domain);
+        $result = $ssl->website($website);
 
-        $dnsWarning = $this->dnsWarning($website->domain);
-
-        if ($dnsWarning !== null) {
-            return back()->with('error', $dnsWarning);
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
         }
-
-        try {
-            $sites->secure($website->domain, $email);
-        } catch (RuntimeException $exception) {
-            report($exception);
-
-            return back()->with('error', 'The certificate request failed: '.$exception->getMessage());
-        }
-
-        $website->update(['https' => true]);
-
-        Audit::log('site.https', 'Enabled HTTPS for '.$website->domain);
 
         return redirect()->route('websites.index')
             ->with('status', "HTTPS is on for {$website->domain}. The certificate renews automatically.");
@@ -877,51 +874,6 @@ class WebsiteController extends Controller
 
         return redirect()->route('backups.index')
             ->with('status', 'The backup of '.$website->domain.' is ready: '.$backup->filename);
-    }
-
-    /**
-     * Let's Encrypt rejects reserved addresses such as admin@freenetly.local.
-     * Use the site domain when the panel has no usable contact address.
-     */
-    private function acmeEmail(string $domain): string
-    {
-        $email = strtolower(trim((string) config('panel.acme_email')));
-
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-            foreach (['.local', '.localhost', '.test', '.invalid', '.example'] as $suffix) {
-                if (str_ends_with($email, $suffix)) {
-                    return 'admin@'.$domain;
-                }
-            }
-
-            return $email;
-        }
-
-        return 'admin@'.$domain;
-    }
-
-    /**
-     * Let's Encrypt reads the domain from public DNS. Stop early when the A
-     * record points somewhere else. An empty answer is not an error, because
-     * a local DNS server may still answer for the domain.
-     */
-    private function dnsWarning(string $domain): ?string
-    {
-        $expected = (string) config('panel.dns_ip');
-
-        if ($expected === '') {
-            return null;
-        }
-
-        $records = @dns_get_record($domain, DNS_A) ?: [];
-        $addresses = array_values(array_filter(array_column($records, 'ip')));
-
-        if ($addresses === [] || in_array($expected, $addresses, true)) {
-            return null;
-        }
-
-        return 'The DNS record for '.$domain.' points to '.implode(', ', $addresses)
-            .', not to '.$expected.'. Change the A record first, then try again.';
     }
 
     /**

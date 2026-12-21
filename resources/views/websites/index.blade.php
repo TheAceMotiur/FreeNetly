@@ -20,11 +20,17 @@
                         @endforeach
                     </select>
                 </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding-bottom:8px">
+                    <input type="checkbox" name="https" value="1" style="width:auto" @checked(old('https', '1'))>
+                    Try HTTPS now
+                </label>
                 <button type="submit" class="btn">Create website</button>
             </div>
             <p class="muted" style="font-size:13px;margin:0 0 12px">
                 Apache serves the site on port 80. Each site gets its own Linux user and PHP-FPM pool.
                 Files go to <code>/var/www/&lt;domain&gt;/public_html</code>. Point the DNS record to this server first.
+                With the ticked box the panel asks Let's Encrypt for a certificate at once. If the
+                request fails, the site stays online on HTTP.
             </p>
         </form>
     </div>

@@ -67,11 +67,16 @@
                         @endforeach
                     </select>
                 </label>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding-bottom:8px">
+                    <input type="checkbox" name="https" value="1" style="width:auto" @checked(old('https', '1'))>
+                    Try HTTPS now
+                </label>
                 <button type="submit" class="btn">Create account</button>
             </div>
             <p class="muted" style="font-size:13px;margin:0 0 12px">
                 This creates the website, the Linux user and the login. The account
-                uses the user panel only. It cannot open this admin panel.
+                uses the user panel only. It cannot open this admin panel. With the
+                ticked box the panel asks Let's Encrypt for the new site at once.
             </p>
         </form>
     </div>

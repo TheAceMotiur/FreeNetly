@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Subdomain;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\AutoSsl;
 use App\Services\DomainGuard;
 use App\Services\Subdomains;
 use Illuminate\Http\RedirectResponse;
@@ -29,11 +30,12 @@ class SubdomainController extends Controller
         ]);
     }
 
-    public function store(Request $request, Subdomains $subdomains, DomainGuard $guard): RedirectResponse
+    public function store(Request $request, Subdomains $subdomains, DomainGuard $guard, AutoSsl $ssl): RedirectResponse
     {
         $data = $request->validate([
             'website_id' => ['required', 'integer', 'exists:websites,id'],
             'prefix' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i'],
+            'https' => ['nullable', 'boolean'],
         ]);
 
         $website = Website::findOrFail($data['website_id']);
@@ -62,35 +64,31 @@ class SubdomainController extends Controller
             return back()->withInput()->with('error', 'The subdomain could not be created: '.$exception->getMessage());
         }
 
+        $sslNote = '';
+
+        if ($request->boolean('https')) {
+            $result = $ssl->subdomain($subdomain);
+            $sslNote = $result['ok']
+                ? ' HTTPS is on with a Let\'s Encrypt certificate.'
+                : ' HTTPS is not on yet. '.$result['message'].' You can press Enable HTTPS on the subdomain later.';
+        }
+
         Audit::log('subdomain.create', 'Created the subdomain '.$subdomain->domain.' for '.$website->domain);
 
         return redirect()->route('subdomains.index')
-            ->with('status', 'The subdomain '.$domain.' is ready. Its files are in '.$subdomain->documentRoot().'.');
+            ->with('status', 'The subdomain '.$domain.' is ready. Its files are in '.$subdomain->documentRoot().'.'.$sslNote);
     }
 
-    public function secure(Request $request, Subdomain $subdomain, Subdomains $subdomains): RedirectResponse
+    public function secure(Request $request, Subdomain $subdomain, AutoSsl $ssl): RedirectResponse
     {
         $user = $request->user();
         abort_unless($user->isAdmin() || $subdomain->user_id === $user->id, 403);
 
-        $email = strtolower(trim((string) config('panel.acme_email')));
+        $result = $ssl->subdomain($subdomain);
 
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false
-            || str_ends_with($email, '.local') || str_ends_with($email, '.localhost')
-            || str_ends_with($email, '.test') || str_ends_with($email, '.invalid')
-            || str_ends_with($email, '.example')) {
-            $email = 'admin@'.$subdomain->domain;
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
         }
-
-        try {
-            $subdomains->secure($subdomain, $email);
-        } catch (RuntimeException $exception) {
-            report($exception);
-
-            return back()->with('error', 'The certificate request failed: '.$exception->getMessage());
-        }
-
-        Audit::log('subdomain.https', 'Enabled HTTPS for '.$subdomain->domain);
 
         return redirect()->route('subdomains.index')
             ->with('status', 'HTTPS is on for '.$subdomain->domain.'. The certificate renews automatically.');

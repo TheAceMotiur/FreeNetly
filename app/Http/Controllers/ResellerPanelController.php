@@ -9,6 +9,7 @@ use App\Services\AccountLifecycle;
 use App\Services\AccountMail;
 use App\Services\AccountManager;
 use App\Services\Audit;
+use App\Services\AutoSsl;
 use App\Services\DomainGuard;
 use App\Services\PackageFit;
 use App\Services\PanelPorts;
@@ -55,6 +56,7 @@ class ResellerPanelController extends Controller
         DomainGuard $guard,
         ResellerLimits $limits,
         AccountMail $mail,
+        AutoSsl $ssl,
     ): RedirectResponse {
         $reseller = $request->user();
         $request->merge([
@@ -69,6 +71,7 @@ class ResellerPanelController extends Controller
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
             'password' => Passwords::rules(),
             'package_id' => ['required', 'integer', 'exists:hosting_packages,id'],
+            'https' => ['nullable', 'boolean'],
         ])->validate();
 
         $domain = strtolower(trim($data['domain']));
@@ -93,8 +96,17 @@ class ResellerPanelController extends Controller
 
         $mail->sendLogin($user, $data['password']);
 
+        $sslNote = '';
+
+        if ($request->boolean('https') && ($site = $user->websites()->where('domain', $domain)->first()) !== null) {
+            $result = $ssl->website($site);
+            $sslNote = $result['ok']
+                ? ' HTTPS is on with a Let\'s Encrypt certificate.'
+                : ' HTTPS is not on yet. '.$result['message'].' You can press Enable HTTPS on the site later.';
+        }
+
         return redirect()->route('reseller.index')
-            ->with('status', "The account {$domain} is ready. The owner logs in with {$user->email}.")
+            ->with('status', "The account {$domain} is ready. The owner logs in with {$user->email}.".$sslNote)
             ->with('account_login', [
                 'domain' => $user->domain,
                 'username' => $user->username,

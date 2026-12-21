@@ -24,11 +24,16 @@
                             @endforeach
                         </select>
                     </label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding-bottom:8px">
+                        <input type="checkbox" name="https" value="1" style="width:auto" @checked(old('https', '1'))>
+                        Try HTTPS now
+                    </label>
                     <button type="submit" class="btn">Create subdomain</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
                     A subdomain such as <code>blog.example.com</code> has its own folder inside the parent site:
                     <code>/var/www/&lt;parent&gt;/public_html/blog</code>. The panel adds an A record to the parent zone.
+                    With the ticked box the panel asks Let's Encrypt for a certificate at once.
                 </p>
             </form>
         @endif

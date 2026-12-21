@@ -59,9 +59,24 @@ sudo ./install.sh --ip=203.0.113.10
 
 The installer warns when the address it picked is private.
 
+At the end of the install, the panel tries to get a trusted certificate from
+Let's Encrypt for the user panel (port 2083) and the WHM panel (port 2087). One
+certificate covers both ports. Give the host name with `--panel-host=` when you
+already have it:
+
+```sh
+sudo ./install.sh --ip=203.0.113.10 --panel-host=panel.example.com
+```
+
+Without `--panel-host=`, the installer uses the server host name when its A
+record points to this server. When the DNS record is missing or Let's Encrypt
+refuses the request, the panel keeps its self-signed certificate and stays
+online. You can try again from the Panel certificate page in WHM.
+
 Environment variables `PANEL_PORT`, `PANEL_ADMIN_PORT`, `PANEL_HTTP_PORT`,
-`PANEL_ADMIN_HTTP_PORT`, `PANEL_SERVER_IP`, `PANEL_CONTACT_EMAIL` and
-`PANEL_DB_PASS` work too. `ADMIN_EMAIL` is still read as the contact address.
+`PANEL_ADMIN_HTTP_PORT`, `PANEL_SERVER_IP`, `PANEL_CONTACT_EMAIL`,
+`PANEL_SSL_HOST` and `PANEL_DB_PASS` work too. `ADMIN_EMAIL` is still read as
+the contact address.
 
 The installer writes `PANEL_GITHUB_REPO` and `PANEL_GITHUB_REF` to `.env`. For a
 fork, run it with `--github=owner/repo` and `--ref=main`. The admin panel then
@@ -135,7 +150,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   `/var/www/<domain>/public_html`. A new site starts with a welcome page that
   says the website is ready. The owner can replace it with their own site.
 - **HTTPS**: request a Let's Encrypt certificate for a site with one button.
-  certbot renews it, and a deploy hook reloads Apache.
+  When you add a website, a subdomain or an account, the form has a **Try
+  HTTPS now** box that is on by default. The panel then asks Let's Encrypt at
+  once. If the request fails, the site stays online on HTTP and the page says
+  why. certbot renews every certificate, and a deploy hook reloads Apache.
 - **Site tools**: read the access and error log, and see the disk usage.
 - **Databases**: create a MariaDB database with its own user and a generated
   password, or drop both.
@@ -642,16 +660,16 @@ sudo -u www-data php /var/www/freenetly-panel/artisan panel:backup
 
 ### Panel certificate
 
-The installer makes a self-signed certificate in `/etc/ssl/freenetly`. Browsers
-show a warning for it. For a trusted certificate, point a domain to the server
-and run:
+The user panel (port 2083) and the WHM panel (port 2087) use the same
+certificate in `/etc/ssl/freenetly/panel.crt`. The installer makes a
+self-signed certificate for both ports. Browsers show a warning for it.
 
-```sh
-sudo certbot certonly --standalone -d panel.example.com
-```
-
-Then set `SSLCertificateFile` and `SSLCertificateKeyFile` in both HTTPS blocks
-of `/etc/apache2/sites-available/freenetly-panel.conf` and reload Apache.
+The installer tries a trusted Let's Encrypt certificate at the end when a host
+name points to this server (`--panel-host=panel.example.com` or the server host
+name). To try again later, open WHM → **Panel certificate** and use **Ask
+Let's Encrypt** with a name that points to this server. The same page can read
+an uploaded certificate and key. The certificate is used by both panel ports
+and renews by itself.
 
 ### Packages
 

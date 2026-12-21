@@ -9,6 +9,7 @@ use App\Services\AccountLifecycle;
 use App\Services\AccountMail;
 use App\Services\AccountManager;
 use App\Services\Audit;
+use App\Services\AutoSsl;
 use App\Services\DiskQuota;
 use App\Services\DomainGuard;
 use App\Services\PackageFit;
@@ -72,7 +73,7 @@ class AccountController extends Controller
         ]);
     }
 
-    public function store(Request $request, AccountManager $accounts, DomainGuard $guard, AccountMail $mail): RedirectResponse
+    public function store(Request $request, AccountManager $accounts, DomainGuard $guard, AccountMail $mail, AutoSsl $ssl): RedirectResponse
     {
         $request->merge([
             'email' => strtolower(trim((string) $request->input('email'))),
@@ -86,6 +87,7 @@ class AccountController extends Controller
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
             'password' => Passwords::rules(),
             'package_id' => ['required', 'integer', 'exists:hosting_packages,id'],
+            'https' => ['nullable', 'boolean'],
         ])->validate();
 
         $domain = strtolower(trim($data['domain']));
@@ -107,8 +109,17 @@ class AccountController extends Controller
 
         $mail->sendLogin($user, $data['password']);
 
+        $sslNote = '';
+
+        if ($request->boolean('https') && ($site = $user->websites()->where('domain', $domain)->first()) !== null) {
+            $result = $ssl->website($site);
+            $sslNote = $result['ok']
+                ? ' HTTPS is on with a Let\'s Encrypt certificate.'
+                : ' HTTPS is not on yet. '.$result['message'].' You can press Enable HTTPS on the site later.';
+        }
+
         return redirect()->route('accounts.index')
-            ->with('status', "The account {$domain} is ready.")
+            ->with('status', "The account {$domain} is ready.".$sslNote)
             ->with('account_login', [
                 'domain' => $user->domain,
                 'username' => $user->username,

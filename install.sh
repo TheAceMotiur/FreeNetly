@@ -17,6 +17,7 @@
 #   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
 #   --ref=main                  Branch of that page
 #   --ip=203.0.113.10           Address for the panel URL and its certificate
+#   --panel-host=panel.example.com  Host name for a trusted panel certificate
 #   --check                     Test the server and stop. Change nothing.
 #
 # To install without a local copy, pipe this file from GitHub:
@@ -47,6 +48,7 @@ GITHUB_REF_WAS_SET=0
 GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
 GITHUB_REF="${PANEL_GITHUB_REF:-main}"
 SERVER_IP_OPTION="${PANEL_SERVER_IP:-}"
+PANEL_SSL_HOST_CHOSEN="${PANEL_SSL_HOST:-}"
 CHECK_ONLY=0
 
 PANEL_DIR="/var/www/freenetly-panel"
@@ -100,12 +102,13 @@ for argument in "$@"; do
         --github=*) GITHUB_REPO="${argument#*=}"; GITHUB_REPO_WAS_SET=1 ;;
         --ref=*) GITHUB_REF="${argument#*=}"; GITHUB_REF_WAS_SET=1 ;;
         --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
+        --panel-host=*) PANEL_SSL_HOST_CHOSEN="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
             if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
                 sed -n '2,25p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
             else
-                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --github= --ref= --ip= --check\n'
+                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --github= --ref= --ip= --panel-host= --check\n'
             fi
             exit 0
             ;;
@@ -1432,6 +1435,47 @@ chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-apache.sh
 # copies a renewed panel certificate and reloads Apache.
 systemctl enable --now certbot.timer >/dev/null 2>&1 || info "The certbot timer did not start. Check: systemctl status certbot.timer"
 
+# Try a trusted certificate for the user panel (2083) and the WHM panel (2087).
+# One certificate covers both ports. The installer uses --panel-host when it is
+# given, or the server host name when its A record points to this server. When
+# the request fails, the self-signed certificate stays in place.
+PANEL_SSL_HOST_TRIED="$PANEL_SSL_HOST_CHOSEN"
+if [ -z "$PANEL_SSL_HOST_TRIED" ]; then
+    CANDIDATE_HOST="$(hostname -f 2>/dev/null || true)"
+    case "$CANDIDATE_HOST" in
+        *.*) ;;
+        *) CANDIDATE_HOST="" ;;
+    esac
+    case "$CANDIDATE_HOST" in
+        *.local|*.localdomain|*.internal|*.localhost|*.test|*.invalid|*.example) CANDIDATE_HOST="" ;;
+    esac
+    PANEL_SSL_HOST_TRIED="$CANDIDATE_HOST"
+fi
+
+if [ -n "$PANEL_SSL_HOST_TRIED" ]; then
+    PANEL_SSL_HOST_TRIED="$(printf '%s' "$PANEL_SSL_HOST_TRIED" | tr '[:upper:]' '[:lower:]')"
+
+    if [[ ! "$PANEL_SSL_HOST_TRIED" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]; then
+        info "The panel host name is not valid: $PANEL_SSL_HOST_TRIED"
+    elif ! getent ahostsv4 "$PANEL_SSL_HOST_TRIED" 2>/dev/null | awk '{print $1}' | sort -u | grep -qx "$SERVER_IP"; then
+        info "Panel SSL: $PANEL_SSL_HOST_TRIED does not point to $SERVER_IP yet. The panel keeps its self-signed certificate. Add a DNS A record, then use the Panel certificate page in WHM."
+    else
+        PANEL_SSL_EMAIL="$CONTACT_EMAIL"
+        case "$PANEL_SSL_EMAIL" in
+            ''|*@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) PANEL_SSL_EMAIL="admin@$PANEL_SSL_HOST_TRIED" ;;
+        esac
+
+        if PANEL_SSL_RESULT="$("$HELPER" panel:cert-letsencrypt "$PANEL_SSL_HOST_TRIED" "$PANEL_SSL_EMAIL" 2>&1)"; then
+            info "Trusted certificate installed for $PANEL_SSL_HOST_TRIED. The user panel (port $PANEL_PORT) and WHM (port $PANEL_ADMIN_PORT) use it."
+        else
+            info "No trusted certificate for the panel yet. It keeps its self-signed certificate. Use the Panel certificate page in WHM to try again."
+            info "${PANEL_SSL_RESULT:-The certificate request failed.}"
+        fi
+    fi
+else
+    info "No panel host name points to this server. The panel keeps its self-signed certificate. Use the Panel certificate page in WHM to add a trusted one."
+fi
+
 # The page a site shows when its account is over the monthly bandwidth limit.
 install -d -o www-data -g www-data -m 0755 /var/www/freenetly-bandwidth
 if [ ! -f /var/www/freenetly-bandwidth/index.html ]; then
@@ -1535,6 +1579,10 @@ systemctl restart freenetly-queue >/dev/null 2>&1 || true
 runuser -u www-data -- php "$PANEL_DIR/artisan" queue:restart >/dev/null 2>&1 || true
 
 WEBMAIL_SHOWN="${WEBMAIL_URL:-$WEBMAIL_PREV}"
+PANEL_CERT_HOST=""
+if [ -r /etc/freenetly/panel-letsencrypt ]; then
+    PANEL_CERT_HOST="$(basename "$(cat /etc/freenetly/panel-letsencrypt)")"
+fi
 
 umask 077
 cat > "$CREDENTIALS_FILE" <<EOF
@@ -1552,6 +1600,12 @@ Panel DB password: $PANEL_DB_PASS
 EOF
 umask 022
 
+if [ -n "$PANEL_CERT_HOST" ]; then
+    PANEL_CERT_LINE="Let's Encrypt for $PANEL_CERT_HOST on both panel ports"
+else
+    PANEL_CERT_LINE="self-signed (the browser shows a warning). Use the Panel certificate page in WHM to add a trusted one."
+fi
+
 log "Done"
 cat <<EOF
 
@@ -1564,9 +1618,7 @@ cat <<EOF
   Login:       $INSTALL_USER (or root)
   Password:    your server password
 
-  The panel uses a self-signed certificate, so the browser shows a warning.
-  Replace /etc/ssl/freenetly/panel.crt and panel.key, or run certbot, for a
-  trusted certificate.
+  Panel certificate: $PANEL_CERT_LINE
 
   These values are also saved in $CREDENTIALS_FILE (root only).
 
