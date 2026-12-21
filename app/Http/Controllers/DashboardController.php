@@ -9,6 +9,7 @@ use App\Services\AccountUsage;
 use App\Services\OwnerAlerts;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
+use App\Services\WebmailInstaller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -195,7 +196,7 @@ class DashboardController extends Controller
             ],
         ];
 
-        $webmail = trim((string) config('panel.webmail_url'));
+        $webmail = app(WebmailInstaller::class)->url();
 
         if ($webmail !== '') {
             $sections['email']['tools'][] = [

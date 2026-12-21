@@ -367,4 +367,52 @@ class UserFeaturesTest extends TestCase
 
         $this->assertDatabaseCount('api_tokens', 0);
     }
+
+    public function test_an_account_cannot_add_a_nameserver_address(): void
+    {
+        $user = $this->account();
+        $zone = $this->zone();
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldNotReceive('runInput');
+        });
+
+        $this->actingAs($user)
+            ->from(route('dns.index'))
+            ->post(route('dns.records.store', $zone), [
+                'name' => 'ns1',
+                'type' => 'A',
+                'content' => '198.51.100.99',
+            ])
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseCount('dns_records', 0);
+    }
+
+    public function test_an_account_cannot_rename_a_record_to_a_nameserver_name(): void
+    {
+        $user = $this->account();
+        $zone = $this->zone('example.com', [
+            ['name' => 'www', 'type' => 'A', 'content' => '203.0.113.10'],
+        ]);
+        $record = $zone->records()->firstOrFail();
+
+        $this->mock(PanelHelper::class, function ($mock) {
+            $mock->shouldNotReceive('runInput');
+        });
+
+        $this->actingAs($user)
+            ->from(route('dns.index'))
+            ->put(route('dns.records.update', [$zone, $record]), [
+                'name' => 'ns2',
+                'type' => 'A',
+                'content' => '198.51.100.99',
+            ])
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('dns_records', [
+            'id' => $record->id,
+            'name' => 'www',
+        ]);
+    }
 }

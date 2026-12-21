@@ -159,17 +159,26 @@ class DnsZones
     }
 
     /**
-     * A customer may change data records, but not nameserver records or the
+     * A customer may set data records, but not nameserver records or the
      * glue A records of ns1 and ns2. Those stay with the server admin.
      */
-    public static function customerMayChange(DnsRecord $record): bool
+    public static function customerMaySet(string $type, string $name): bool
     {
-        if (! in_array($record->type, self::CUSTOMER_TYPES, true)) {
+        if (! in_array($type, self::CUSTOMER_TYPES, true)) {
             return false;
         }
 
-        return ! (in_array($record->type, ['A', 'AAAA'], true)
-            && in_array(strtolower((string) $record->name), ['ns1', 'ns2'], true));
+        return ! (in_array($type, ['A', 'AAAA'], true)
+            && in_array(strtolower(trim($name)), ['ns1', 'ns2'], true));
+    }
+
+    /**
+     * A customer may change or remove a record only when the record type and
+     * name are open to a customer.
+     */
+    public static function customerMayChange(DnsRecord $record): bool
+    {
+        return self::customerMaySet((string) $record->type, (string) $record->name);
     }
 
     /**

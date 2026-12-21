@@ -88,6 +88,17 @@ class PanelPagesTest extends TestCase
             ->assertDontSee('Packages');
     }
 
+    public function test_the_dashboard_shows_the_webmail_address_from_the_panel_setting(): void
+    {
+        config(['panel.webmail_url' => '']);
+        PanelSetting::put('webmail_url', 'https://mail.example.com/webmail');
+
+        $this->actingAs(User::factory()->create(['role' => 'operator']))
+            ->get('/')
+            ->assertOk()
+            ->assertSee('https://mail.example.com/webmail');
+    }
+
     public function test_an_admin_can_open_the_admin_panel(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']))

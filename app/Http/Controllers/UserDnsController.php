@@ -83,6 +83,10 @@ class UserDnsController extends Controller
         $type = $data['type'];
         $content = $data['content'];
 
+        if (! DnsZones::customerMaySet($type, $name)) {
+            return back()->withInput()->with('error', 'This record is managed by the server admin.');
+        }
+
         if ($zone->records()->where('name', $name)->where('type', $type)->where('content', $content)->exists()) {
             return back()->with('error', 'That record already exists.');
         }
@@ -123,6 +127,10 @@ class UserDnsController extends Controller
         $name = $data['name'];
         $type = $data['type'];
         $content = $data['content'];
+
+        if (! DnsZones::customerMaySet($type, $name)) {
+            return back()->withInput()->with('error', 'This record is managed by the server admin.');
+        }
 
         $duplicate = $zone->records()
             ->where('id', '!=', $record->id)
