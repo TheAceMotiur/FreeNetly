@@ -219,6 +219,38 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | License
+    |--------------------------------------------------------------------------
+    |
+    | The panel checks its license with the FreeNetly billing app. The
+    | license key, billing server URL and API key can also be saved on the
+    | License page. These values are the first start values.
+    |
+    */
+
+    'billing_url' => env('PANEL_BILLING_URL', ''),
+    'billing_api_key' => env('PANEL_BILLING_API_KEY', ''),
+    'license_key' => env('PANEL_LICENSE_KEY', ''),
+
+    /*
+    | When this is true, the panel needs an active license. Without one,
+    | every page goes to the License page and the API returns 403.
+    */
+    'license_required' => (bool) env('PANEL_LICENSE_REQUIRED', true),
+
+    /*
+    | Ask the billing app again after this many minutes.
+    */
+    'license_check_minutes' => (int) env('PANEL_LICENSE_CHECK_MINUTES', 60),
+
+    /*
+    | When the billing app cannot be reached, the panel still works for
+    | this many hours after the last good check. Zero locks it at once.
+    */
+    'license_grace_hours' => (int) env('PANEL_LICENSE_GRACE_HOURS', 72),
+
+    /*
+    |--------------------------------------------------------------------------
     | Services the panel may restart
     |--------------------------------------------------------------------------
     */
