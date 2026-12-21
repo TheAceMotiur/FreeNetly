@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ApiToken;
 use App\Models\PanelSetting;
 use App\Models\User;
+use App\Services\BillingLicense;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
@@ -25,6 +26,7 @@ class LicenseTest extends TestCase
             'panel.dns_ip' => $ip,
             'panel.license_check_minutes' => 60,
             'panel.license_grace_hours' => 72,
+            'panel.trial_days' => 0,
         ]);
     }
 
@@ -177,7 +179,7 @@ class LicenseTest extends TestCase
         });
 
         $this->actingAs($user)->get('/')->assertOk();
-        $this->assertSame('billing_unreachable', app(\App\Services\BillingLicense::class)->state()['reason']);
+        $this->assertSame('billing_unreachable', app(BillingLicense::class)->state()['reason']);
 
         $this->setLastValidAt(100);
 
@@ -234,5 +236,92 @@ class LicenseTest extends TestCase
 
         $this->actingAs($user)->get('/')->assertOk();
         $this->actingAs($user)->get(route('license.show'))->assertOk()->assertSee('License details');
+    }
+
+    public function test_a_new_install_uses_the_fourteen_day_trial_then_locks(): void
+    {
+        $this->requireLicense();
+        config(['panel.trial_days' => 14]);
+        $user = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($user)->get('/')
+            ->assertOk()
+            ->assertSee('Trial: 14 days left.');
+
+        $state = app(BillingLicense::class)->state();
+        $this->assertTrue($state['allowed']);
+        $this->assertTrue($state['trial']['active']);
+        $this->assertSame(14, $state['trial']['days_left']);
+        $this->assertNotNull(PanelSetting::get('license.trial_started_at'));
+
+        $this->actingAs($user)->get(route('license.show'))
+            ->assertOk()
+            ->assertSee('Trial')
+            ->assertSee('days left');
+
+        PanelSetting::put('license.trial_started_at', now()->subDays(15)->toIso8601String());
+
+        $this->actingAs($user)->get('/')
+            ->assertRedirect(route('license.show'))
+            ->assertSessionHas('error', 'The 14-day trial has ended. Enter a license key to use the panel.');
+
+        $this->assertSame('trial_expired', app(BillingLicense::class)->state()['reason']);
+    }
+
+    public function test_the_trial_locks_the_api_after_it_ends(): void
+    {
+        $this->requireLicense();
+        config(['panel.trial_days' => 14]);
+        PanelSetting::put('license.trial_started_at', now()->subDays(15)->toIso8601String());
+        $admin = User::factory()->create(['role' => 'admin']);
+        [, $plain] = ApiToken::issue($admin, 'test');
+
+        $this->withHeader('Authorization', 'Bearer '.$plain)
+            ->getJson('/api/v1/sites')
+            ->assertForbidden()
+            ->assertJsonPath('reason', 'trial_expired');
+    }
+
+    public function test_the_trial_command_starts_the_clock_only_once(): void
+    {
+        config(['panel.license_required' => true, 'panel.trial_days' => 14, 'panel.license_key' => '']);
+
+        $this->artisan('panel:trial-start')->assertSuccessful();
+        $first = (string) PanelSetting::get('license.trial_started_at');
+        $this->assertNotSame('', $first);
+
+        $this->artisan('panel:trial-start')->assertSuccessful();
+        $this->assertSame($first, (string) PanelSetting::get('license.trial_started_at'));
+
+        $this->artisan('panel:trial-start', ['--restart' => true])->assertSuccessful();
+        $this->assertNotSame('', (string) PanelSetting::get('license.trial_started_at'));
+    }
+
+    public function test_a_license_key_is_checked_before_the_trial(): void
+    {
+        $this->requireLicense();
+        config(['panel.trial_days' => 14]);
+        $user = User::factory()->create(['role' => 'admin']);
+        PanelSetting::put('license.key', 'FNET-WRONG-0001');
+        PanelSetting::put('license.billing_url', self::BILLING_URL);
+
+        Http::fake([
+            self::BILLING_URL.'/api/v1/licenses/validate' => Http::response(['valid' => false, 'reason' => 'not_found']),
+        ]);
+
+        $this->actingAs($user)->get('/')->assertRedirect(route('license.show'));
+        $this->assertSame('not_found', app(BillingLicense::class)->state()['reason']);
+    }
+
+    public function test_the_installer_writes_the_license_and_trial_settings(): void
+    {
+        $script = (string) file_get_contents(base_path('install.sh'));
+
+        $this->assertStringContainsString('PANEL_TRIAL_DAYS', $script);
+        $this->assertStringContainsString('PANEL_LICENSE_REQUIRED', $script);
+        $this->assertStringContainsString('PANEL_BILLING_URL', $script);
+        $this->assertStringContainsString('PANEL_BILLING_API_KEY', $script);
+        $this->assertStringContainsString('PANEL_LICENSE_KEY', $script);
+        $this->assertStringContainsString('panel:trial-start', $script);
     }
 }

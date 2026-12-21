@@ -18,6 +18,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -37,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(PanelUrl::class);
         $middleware->prepend(TrustPanelProxy::class);
         $middleware->append(SecurityHeaders::class);
-        $middleware->web(append: [\Illuminate\Session\Middleware\AuthenticateSession::class, EnsureLicenseIsValid::class]);
+        $middleware->web(append: [AuthenticateSession::class, EnsureLicenseIsValid::class]);
 
         // phpMyAdmin reads this cookie as a plain PHP session id.
         $middleware->encryptCookies(except: ['SignonSession']);

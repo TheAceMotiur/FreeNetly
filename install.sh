@@ -695,6 +695,13 @@ ACTIVITY_KEEP_PREV="$(env_prev PANEL_ACTIVITY_KEEP_DAYS)"
 TRUSTED_PROXIES_PREV="$(env_prev PANEL_TRUSTED_PROXIES)"
 PUBLIC_URL_PREV="$(env_prev PANEL_PUBLIC_URL)"
 FORCE_HTTPS_PREV="$(env_prev PANEL_FORCE_HTTPS)"
+TRIAL_DAYS_PREV="$(env_prev PANEL_TRIAL_DAYS)"
+LICENSE_REQUIRED_PREV="$(env_prev PANEL_LICENSE_REQUIRED)"
+BILLING_URL_PREV="$(env_prev PANEL_BILLING_URL)"
+BILLING_API_KEY_PREV="$(env_prev PANEL_BILLING_API_KEY)"
+LICENSE_KEY_PREV="$(env_prev PANEL_LICENSE_KEY)"
+[ -n "$TRIAL_DAYS_PREV" ] || TRIAL_DAYS_PREV=14
+[ -n "$LICENSE_REQUIRED_PREV" ] || LICENSE_REQUIRED_PREV=true
 [ -n "$ACTIVITY_KEEP_PREV" ] || ACTIVITY_KEEP_PREV=90
 [ -n "$FORCE_HTTPS_PREV" ] || FORCE_HTTPS_PREV=false
 PHP_DEFAULT_PREV="$(env_prev PANEL_DEFAULT_PHP)"
@@ -804,6 +811,13 @@ PANEL_ADMIN_PORT=$PANEL_ADMIN_PORT
 PANEL_HTTP_PORT=$PANEL_HTTP_PORT
 PANEL_ADMIN_HTTP_PORT=$PANEL_ADMIN_HTTP_PORT
 PANEL_ENFORCE_PORTS=true
+
+# License check. A new install works for PANEL_TRIAL_DAYS days without a key.
+PANEL_LICENSE_REQUIRED=$LICENSE_REQUIRED_PREV
+PANEL_TRIAL_DAYS=$TRIAL_DAYS_PREV
+PANEL_BILLING_URL="$BILLING_URL_PREV"
+PANEL_BILLING_API_KEY="$BILLING_API_KEY_PREV"
+PANEL_LICENSE_KEY="$LICENSE_KEY_PREV"
 EOF
 
 chown -R www-data:www-data "$PANEL_DIR"
@@ -818,6 +832,8 @@ if [ -z "$APP_KEY_PREV" ]; then
     runuser -u www-data -- php "$PANEL_DIR/artisan" key:generate --force >/dev/null
 fi
 runuser -u www-data -- php "$PANEL_DIR/artisan" migrate --force --no-interaction
+# Start the trial clock on the first install. A saved start date stays.
+runuser -u www-data -- php "$PANEL_DIR/artisan" panel:trial-start >/dev/null 2>&1 || true
 info "Panel login: server user $INSTALL_USER (or root) with the server password. No panel password is generated."
 
 log "Step 7 of 8: install the privileged helper"

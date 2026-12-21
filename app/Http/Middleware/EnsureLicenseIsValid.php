@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\BillingLicense;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -28,6 +29,10 @@ class EnsureLicenseIsValid
         }
 
         $state = app(BillingLicense::class)->state();
+
+        if (! $api) {
+            View::share('licenseNotice', $state['warning'] ?? null);
+        }
 
         if ($state['allowed']) {
             return $next($request);

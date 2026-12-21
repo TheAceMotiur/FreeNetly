@@ -213,6 +213,10 @@
             <div>@yield('actions')</div>
         </div>
 
+        @if (! empty($licenseNotice))
+            <div class="notice">{{ $licenseNotice }}</div>
+        @endif
+
         @if (session('status'))
             <div class="flash ok">{{ session('status') }}</div>
         @endif

@@ -2,14 +2,27 @@
 
 The panel checks its license and server IP with the FreeNetly billing app
 (`PANEL_BILLING_URL`). When `PANEL_LICENSE_REQUIRED=true` (the default), the
-panel needs an active license:
+panel needs an active license or an active trial:
 
-- Every signed-in page goes to the **License** page when there is no key, the
-  key is wrong, the license is expired or revoked, or this server IP is not
-  activated on the license.
-- The API under `/api/v1` answers `403` with a `reason` value.
+- A new install gets a **14-day trial**. The start date is saved once in the
+  `panel_settings` table (`license.trial_started_at`). `install.sh` starts the
+  clock with `php artisan panel:trial-start`. An update from an older version
+  also starts the trial once, on the first check.
+- During the trial every page works, and a notice shows the days left. The
+  License page shows the trial end date.
+- After the trial ends, every signed-in page goes to the **License** page when
+  there is no key, the key is wrong, the license is expired or revoked, or
+  this server IP is not activated on the license.
+- The API under `/api/v1` answers `403` with a `reason` value (`trial_expired`
+  after the trial, `no_key` when the trial is off).
 - Login, logout and the License page stay open, so the license can always be
   fixed.
+- When a license key is saved, the panel checks the key and the trial is not
+  used.
+
+To start the trial again from today (for example on a test server), run
+`php artisan panel:trial-start --restart` as the `www-data` user. Set
+`PANEL_TRIAL_DAYS=0` to turn the trial off.
 
 ## Activate
 
@@ -47,6 +60,7 @@ and saves them in the `panel_settings` table (`license.key`,
 | `PANEL_BILLING_API_KEY` | empty | `X-API-Key` value from the billing app settings |
 | `PANEL_LICENSE_KEY` | empty | First license key to use |
 | `PANEL_LICENSE_REQUIRED` | `true` | Set to `false` to turn the check off (for local work) |
+| `PANEL_TRIAL_DAYS` | `14` | Days a new install works without a key. `0` turns the trial off |
 | `PANEL_LICENSE_CHECK_MINUTES` | `60` | Minutes between license checks |
 | `PANEL_LICENSE_GRACE_HOURS` | `72` | Hours the panel works without the billing app after a good check |
 

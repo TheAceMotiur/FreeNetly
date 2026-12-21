@@ -250,6 +250,13 @@ return [
     'license_grace_hours' => (int) env('PANEL_LICENSE_GRACE_HOURS', 72),
 
     /*
+    | A new install works for this many days without a license key. The
+    | start date is saved once, so an update keeps the same end date.
+    | Zero turns the trial off.
+    */
+    'trial_days' => (int) env('PANEL_TRIAL_DAYS', 14),
+
+    /*
     |--------------------------------------------------------------------------
     | Services the panel may restart
     |--------------------------------------------------------------------------

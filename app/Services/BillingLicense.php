@@ -24,6 +24,8 @@ class BillingLicense
 
     private const KEY_STATUS = 'license.status';
 
+    private const KEY_TRIAL = 'license.trial_started_at';
+
     public function required(): bool
     {
         return (bool) config('panel.license_required', true);
@@ -107,9 +109,116 @@ class BillingLicense
     /**
      * The state for a request: may the panel be used, and if not, why.
      *
-     * @return array{required: bool, allowed: bool, reason: ?string, message: ?string, warning: ?string, status: array, grace_until: ?string}
+     * @return array{required: bool, allowed: bool, reason: ?string, message: ?string, warning: ?string, status: array, grace_until: ?string, trial: array}
      */
     public function state(bool $force = false): array
+    {
+        $state = $this->evaluate($force);
+        $state['trial'] = $this->trial();
+
+        return $state;
+    }
+
+    /**
+     * The trial clock. A new install works for panel.trial_days days without
+     * a license key. The start date is saved once, so an update keeps it.
+     *
+     * @return array{enabled: bool, active: bool, expired: bool, started_at: ?string, ends_at: ?string, ends_label: ?string, days: int, days_left: int}
+     */
+    public function trial(): array
+    {
+        $days = max(0, (int) config('panel.trial_days', 14));
+        $start = $this->trialStart($days > 0);
+        $trial = [
+            'enabled' => $days > 0,
+            'active' => false,
+            'expired' => false,
+            'started_at' => $start?->toIso8601String(),
+            'ends_at' => null,
+            'ends_label' => null,
+            'days' => $days,
+            'days_left' => 0,
+        ];
+
+        if ($days === 0 || $start === null) {
+            return $trial;
+        }
+
+        $ends = $start->copy()->addDays($days);
+        $trial['ends_at'] = $ends->toIso8601String();
+        $trial['ends_label'] = $ends->toDayDateTimeString();
+        $trial['active'] = $ends->isFuture();
+        $trial['expired'] = ! $trial['active'];
+        $trial['days_left'] = $trial['active']
+            ? max(1, (int) ceil(now()->diffInSeconds($ends, false) / 86400))
+            : 0;
+
+        return $trial;
+    }
+
+    /**
+     * Start the trial clock when it has not started yet. The installer runs
+     * this once. With restart, the trial starts again from today.
+     *
+     * @return array{enabled: bool, started: bool, restarted: bool, ends_label: ?string, trial: array}
+     */
+    public function startTrial(bool $restart = false): array
+    {
+        $days = max(0, (int) config('panel.trial_days', 14));
+
+        if ($days === 0) {
+            return [
+                'enabled' => false,
+                'started' => false,
+                'restarted' => false,
+                'ends_label' => null,
+                'trial' => $this->trial(),
+            ];
+        }
+
+        $existing = trim((string) PanelSetting::get(self::KEY_TRIAL, ''));
+        $started = $existing === '';
+        $restarted = false;
+
+        if ($started || $restart) {
+            PanelSetting::put(self::KEY_TRIAL, now()->toIso8601String());
+            $restarted = $restart && ! $started;
+        }
+
+        $trial = $this->trial();
+
+        return [
+            'enabled' => true,
+            'started' => $started,
+            'restarted' => $restarted,
+            'ends_label' => $trial['ends_label'],
+            'trial' => $trial,
+        ];
+    }
+
+    private function trialStart(bool $create): ?Carbon
+    {
+        $raw = trim((string) PanelSetting::get(self::KEY_TRIAL, ''));
+
+        if ($raw !== '') {
+            try {
+                return Carbon::parse($raw);
+            } catch (Throwable) {
+                // A bad value starts the trial again below.
+            }
+        }
+
+        if (! $create) {
+            return null;
+        }
+
+        $now = now();
+        PanelSetting::put(self::KEY_TRIAL, $now->toIso8601String());
+
+        return $now;
+    }
+
+    private function evaluate(bool $force = false): array
     {
         if (! $this->required()) {
             return [
@@ -124,7 +233,23 @@ class BillingLicense
         }
 
         if ($this->licenseKey() === '') {
-            return $this->result(false, 'no_key', $this->status());
+            $trial = $this->trial();
+
+            if ($trial['active']) {
+                $days = $trial['days_left'];
+
+                return [
+                    'required' => true,
+                    'allowed' => true,
+                    'reason' => null,
+                    'message' => null,
+                    'warning' => 'Trial: '.$days.' '.($days === 1 ? 'day' : 'days').' left. The trial ends on '.$trial['ends_label'].'. Add a license key before then.',
+                    'status' => $this->status(),
+                    'grace_until' => null,
+                ];
+            }
+
+            return $this->result(false, $trial['expired'] ? 'trial_expired' : 'no_key', $this->status());
         }
 
         $status = $this->check($force);
@@ -161,6 +286,7 @@ class BillingLicense
     {
         return match ($reason) {
             'no_key' => 'Enter a license key to use the panel.',
+            'trial_expired' => 'The '.(int) config('panel.trial_days', 14).'-day trial has ended. Enter a license key to use the panel.',
             'not_found' => 'No license has this key. Check the key and try again.',
             'revoked' => 'This license is revoked. Contact support or buy a new plan.',
             'expired' => 'This license has expired. Renew it on the billing website.',

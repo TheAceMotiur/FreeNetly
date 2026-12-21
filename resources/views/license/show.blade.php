@@ -9,8 +9,10 @@
         $expires = ! empty($status['expires_at']) ? \Illuminate\Support\Carbon::parse($status['expires_at'])->toDayDateTimeString() : null;
         $checked = ! empty($status['checked_at']) ? \Illuminate\Support\Carbon::parse($status['checked_at'])->diffForHumans() : 'Never';
         $hasKey = $licenseKey !== '';
+        $trial = $state['trial'] ?? ['enabled' => false, 'active' => false, 'expired' => false, 'days' => 0, 'days_left' => 0, 'started_at' => null, 'ends_label' => null];
+        $onTrial = $allowed && ! $hasKey && $trial['active'];
         $badge = $allowed ? 'ok' : 'off';
-        $label = $allowed ? ($state['warning'] ? 'Active (offline)' : 'Active') : 'Locked';
+        $label = $allowed ? ($onTrial ? 'Trial' : ($state['warning'] ? 'Active (offline)' : 'Active')) : 'Locked';
     @endphp
 
     @if ($state['warning'])
@@ -28,7 +30,9 @@
             <div class="label">Status</div>
             <div class="value"><span class="badge {{ $badge }}">{{ $label }}</span></div>
             <div class="sub">
-                @if ($allowed)
+                @if ($onTrial)
+                    The {{ $trial['days'] }}-day trial is active. It ends on {{ $trial['ends_label'] }} ({{ $trial['days_left'] }} {{ $trial['days_left'] === 1 ? 'day' : 'days' }} left).
+                @elseif ($allowed)
                     This server IP is allowed to use the panel.
                 @else
                     {{ $state['message'] }}
@@ -85,6 +89,20 @@
                 <tr>
                     <th>API key</th>
                     <td>{{ $hasApiKey ? 'Saved' : 'Not set' }}</td>
+                </tr>
+                <tr>
+                    <th>Trial</th>
+                    <td>
+                        @if ($trial['enabled'] && $trial['started_at'])
+                            Started {{ \Illuminate\Support\Carbon::parse($trial['started_at'])->toDayDateTimeString() }}
+                            · ends {{ $trial['ends_label'] }}
+                            @if ($trial['expired'])
+                                <span class="badge off">ended</span>
+                            @endif
+                        @else
+                            <span class="muted">{{ $trial['enabled'] ? 'Not started' : 'Off' }}</span>
+                        @endif
+                    </td>
                 </tr>
                 <tr>
                     <th>Activated IPs</th>
