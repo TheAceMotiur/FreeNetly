@@ -138,6 +138,20 @@ class RunPanelTask implements ShouldQueue
             throw new RuntimeException('The WordPress table prefix is not valid.');
         }
 
+        // Check the database limit again here. The page checked it when the
+        // task was queued, but the account can use its slots in the meantime.
+        $owner = $website->user;
+
+        if ($owner !== null && ! $owner->isAdmin() && $owner->package !== null) {
+            $limit = (int) $owner->package->mysql_databases;
+            $used = ManagedDatabase::where('user_id', $owner->id)->count();
+
+            if ($used >= $limit) {
+                throw new RuntimeException('The package '.$owner->package->name.' allows '.$limit.' MySQL '
+                    .($limit === 1 ? 'database' : 'databases').'. Remove one first.');
+            }
+        }
+
         $dbPassword = $databases->create($name);
 
         try {

@@ -151,6 +151,90 @@ else
     bad "user panel does not answer on port 2083"
 fi
 
+PANEL_DIR="/var/www/freenetly-panel"
+
+env_value() {
+    grep -m1 "^$1=" "$PANEL_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d '"'
+}
+
+echo
+echo "Panel settings"
+
+if [ "$(env_value APP_DEBUG)" = "false" ]; then
+    ok "APP_DEBUG is false"
+else
+    bad "APP_DEBUG is not false"
+fi
+
+if [ "$(env_value SESSION_SECURE_COOKIE)" = "true" ]; then
+    ok "panel cookies use HTTPS only"
+else
+    bad "SESSION_SECURE_COOKIE is not true"
+fi
+
+MAILER="$(env_value MAIL_MAILER)"
+if [ -n "$MAILER" ] && [ "$MAILER" != "log" ]; then
+    ok "panel mail uses $MAILER"
+else
+    bad "panel mail is not set for sending" "set MAIL_MAILER in .env and run install.sh again"
+fi
+
+if [ -n "$(env_value PANEL_LICENSE_REQUIRED)" ]; then
+    ok "license setting is in .env"
+else
+    bad "PANEL_LICENSE_REQUIRED is missing" "run install.sh again"
+fi
+
+if [ -n "$(env_value PANEL_TRIAL_DAYS)" ]; then
+    ok "trial setting is in .env"
+else
+    bad "PANEL_TRIAL_DAYS is missing" "run install.sh again"
+fi
+
+DB_NAME="$(env_value DB_DATABASE)"
+if command -v mysql >/dev/null 2>&1 && [ -n "$DB_NAME" ]; then
+    if mysql -N -e "SHOW COLUMNS FROM \`$DB_NAME\`.users LIKE 'username'" 2>/dev/null | grep -q '^username'; then
+        ok "panel database has the username column"
+    else
+        bad "panel database has no username column" "run php artisan migrate --force"
+    fi
+
+    if mysql -N -e "SHOW COLUMNS FROM \`$DB_NAME\`.hosting_packages LIKE 'backups'" 2>/dev/null | grep -q '^backups'; then
+        ok "panel database has the package backup limit"
+    else
+        bad "panel database has no backups column" "run php artisan migrate --force"
+    fi
+
+    WEBMAIL_URL="$(mysql -N -e "SELECT value FROM \`$DB_NAME\`.panel_settings WHERE \`key\`='webmail_url'" 2>/dev/null | head -n1)"
+    if [ -n "$WEBMAIL_URL" ]; then
+        ok "webmail address is saved in the panel"
+    else
+        printf '  note the webmail address is not saved yet (set it on the Mail delivery page)\n'
+    fi
+else
+    bad "cannot read the panel database name from .env"
+fi
+
+if grep -q 'class freenetly_autologin' /etc/freenetly/webmail-autologin.php 2>/dev/null; then
+    ok "webmail sign-on plugin file is present"
+else
+    bad "webmail sign-on plugin file is missing" "run webmail:install again from the Mail delivery page"
+fi
+
+WEBMAIL_PLUGIN=""
+for candidate in /etc/roundcube/config.inc.php /var/lib/roundcube/config/config.inc.php /usr/share/roundcube/config/config.inc.php; do
+    if [ -f "$candidate" ] && grep -q 'freenetly_autologin' "$candidate"; then
+        WEBMAIL_PLUGIN="$candidate"
+        break
+    fi
+done
+
+if [ -n "$WEBMAIL_PLUGIN" ]; then
+    ok "Roundcube loads the FreeNetly sign-on plugin"
+else
+    bad "Roundcube does not load the FreeNetly sign-on plugin" "run webmail:install again from the Mail delivery page"
+fi
+
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

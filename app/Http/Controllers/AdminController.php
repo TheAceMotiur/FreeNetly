@@ -5,15 +5,25 @@ namespace App\Http\Controllers;
 use App\Models\DnsZone;
 use App\Models\Mailbox;
 use App\Models\User;
+use App\Services\DiskQuota;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
 use App\Services\WebmailInstaller;
 use Illuminate\View\View;
+use Throwable;
 
 class AdminController extends Controller
 {
-    public function index(SystemInfo $system, WebmailInstaller $webmail): View
+    public function index(SystemInfo $system, WebmailInstaller $webmail, DiskQuota $quota): View
     {
+        $quotaActive = false;
+
+        try {
+            $quotaActive = (bool) ($quota->status()['active'] ?? false);
+        } catch (Throwable) {
+            $quotaActive = false;
+        }
+
         $overview = $system->overview();
         $services = $system->services();
         $webmailUrl = $webmail->url();
@@ -143,6 +153,7 @@ class AdminController extends Controller
             'resellerAccounts' => $resellerAccounts,
             'dnsCount' => $dnsCount,
             'mailboxCount' => $mailboxCount,
+            'quotaActive' => $quotaActive,
         ]);
     }
 }

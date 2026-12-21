@@ -275,6 +275,47 @@ class WordPressInstallTest extends TestCase
         $this->assertStringContainsString('admin user', (string) $task->fresh()->message);
     }
 
+    public function test_the_job_checks_the_database_limit_again(): void
+    {
+        [$user, $site] = $this->owner();
+        $package = HostingPackage::default();
+        $package->update(['mysql_databases' => 1]);
+        $user->update(['package_id' => $package->id]);
+
+        ManagedDatabase::create([
+            'name' => 'existing_db',
+            'username' => 'existing_db_u',
+            'user_id' => $user->id,
+        ]);
+
+        $task = PanelTask::create([
+            'user_id' => $user->id,
+            'type' => 'wordpress',
+            'status' => 'queued',
+            'payload' => [
+                'website_id' => $site->id,
+                'title' => 'Example site',
+                'email' => 'owner@example.com',
+                'name' => 'wp_example_ab12',
+                'admin_password' => 'WordPressPass1',
+            ],
+        ]);
+
+        $databases = Mockery::mock(ManagedDatabases::class);
+        $databases->shouldNotReceive('create');
+        $this->app->instance(ManagedDatabases::class, $databases);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldNotReceive('runLong');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        (new RunPanelTask($task->id))->handle($helper, $databases);
+
+        $this->assertSame('failed', $task->fresh()->status);
+        $this->assertStringContainsString('allows 1 MySQL database', (string) $task->fresh()->message);
+        $this->assertDatabaseMissing('managed_databases', ['name' => 'wp_example_ab12']);
+    }
+
     public function test_an_installed_wordpress_shows_an_uninstall_button(): void
     {
         [$user, $site] = $this->owner();

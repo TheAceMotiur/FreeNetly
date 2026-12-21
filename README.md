@@ -3,7 +3,9 @@
 A small web control panel for a Debian or Ubuntu server. It manages Apache
 websites and MariaDB databases from one page.
 
-The panel has no billing, no invoices and no payment record.
+The panel has no billing pages, no invoices and no payment record. A new
+install gets a 14-day trial. After the trial the panel needs a license key.
+See [License and trial](#license-and-trial).
 
 ## Install
 
@@ -94,9 +96,10 @@ Both areas share one login and one session. The ports are set in `.env` as
 ## Hosting packages and accounts
 
 A **hosting package** holds the limits: disk, bandwidth, FTP accounts, MySQL
-databases, addon domains and parked domains. The installer adds a **Default**
-package with 1 GB disk, 50 GB bandwidth, 3 FTP accounts, 5 MySQL databases,
-5 addon domains and 6 parked domains.
+databases, addon domains, parked domains, mailboxes, mail aliases and site
+backups. The installer adds a **Default** package with 1 GB disk, 50 GB
+bandwidth, 3 FTP accounts, 5 MySQL databases, 5 addon domains, 6 parked
+domains, 10 mailboxes, 10 mail aliases and 10 site backups.
 
 An **account** is a domain plus a package plus a login for the user panel. The
 admin creates accounts on port 2087. The account login is an operator, so it
@@ -187,11 +190,12 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   apt package cannot be installed, the page shows the reason that apt gives. The
   E-mail page, dashboard and WHM home show the Roundcube link.
 - **Webmail sign-on**: each mailbox on the E-mail page has a Webmail button.
-  The button sends the browser to Roundcube with a signed token, so the mailbox
-  is signed in without the password. The token works for two minutes. Roundcube
-  reads the token with its `freenetly_autologin` plugin and the key in
-  `/etc/freenetly/webmail-sso.key`. A mailbox made before this update needs a
-  new password once before the button can sign it in.
+  The button sends the browser to Roundcube with a short one-time code, so the
+  mailbox is signed in without the password. The helper writes the mailbox and
+  the password to a file in `/etc/freenetly/webmail-tokens`, and the
+  `freenetly_autologin` plugin reads the file once and deletes it. The code
+  works for two minutes. A mailbox made before this update needs a new
+  password once before the button can sign it in.
 - **E-mail tool pages**: the E-mail section has the pages of cPanel: Email
   Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Mailing
   Lists, Track Delivery, Global Email Filters, Email Filters, Email
@@ -535,6 +539,54 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **API token scopes and streaming downloads**: a token is read only or read
   and write. A read only token is refused on write routes. File manager
   downloads stream the file in parts instead of loading it into memory.
+- **Backup limit**: each hosting package sets the number of site backups an
+  account can keep. The Backups page shows the limit and refuses a new backup
+  at the limit. The prune job also removes site backups above the limit.
+- **Staging cleanup**: a staging copy shows a Staging copy badge, the days
+  until removal and a Remove staging copy button. The daily job
+  `panel:staging-prune` removes copies older than `PANEL_STAGING_KEEP_DAYS`
+  (14 days by default). The live site stays.
+- **Account removal cleanup**: terminating an account also removes its mail
+  filters, mail domains, list members, spam rules, protections and calendar
+  shares, and rebuilds the calendar rights file.
+- **Calendar sharing**: a customer shares a calendar only with a mailbox of
+  the same account. An admin can share across accounts.
+- **DNS record checks**: the panel refuses a CNAME record next to another
+  record with the same name, and refuses another record next to a CNAME. A
+  second A or AAAA record with another address is saved with a note.
+- **Password reset answer**: the forgot password page gives the same answer
+  for every address, so it does not show if an account exists.
+- **Admin two factor notice**: the WHM server home warns while the signed-in
+  admin has two factor login off.
+- **Disk quota notice**: the WHM server home warns while the disk quota is off.
+
+## License and trial
+
+A new install works for 14 days without a license key. The installer writes the
+license settings to `.env` and starts the trial clock with
+`php artisan panel:trial-start`. The start date is saved once, so an update
+keeps the same end date. During the trial a notice shows the days left, and the
+License page shows the trial end date.
+
+After the trial the panel needs an active license from the FreeNetly billing
+app: every signed-in page goes to the License page, and the API answers `403`.
+A saved license key is checked before the trial. To start the trial again on a
+test server, run `php artisan panel:trial-start --restart` as `www-data`. Set
+`PANEL_TRIAL_DAYS=0` to turn the trial off, or `PANEL_LICENSE_REQUIRED=false`
+to turn the whole license check off. Read `docs/license.md` for the steps and
+the full list of settings.
+
+## After install on a real server
+
+1. Run `sudo /usr/local/share/freenetly/server-smoke-test.sh` and fix every
+   `FAIL` line.
+2. Turn on the disk quota: WHM, Accounts page, **Turn on the disk quota**. Then
+   click **Apply the limits** once. The panel runs `panel:quota` each hour.
+3. Save an off-site backup target: WHM, Backups, **Off-site target**. Use an S3
+   or Backblaze B2 bucket. A backup on the same disk is not a safe copy.
+4. Follow `docs/test-checklist.md`: all user panel pages and WHM pages on a
+   phone and on a desktop, mail send and receive, backup restore, staging
+   cleanup, one panel update and one rollback.
 
 ## How it stays safe
 
@@ -676,6 +728,8 @@ sudo systemctl status freenetly-queue
 
 ## More documents
 
+- `docs/test-checklist.md`: the test list for a real server after each release.
+- `docs/license.md`: license activation, offline grace and the 14-day trial.
 - `docs/disk-quota-plan.md`: how to enforce the disk limit on the file system.
 - `docs/dns-and-email.md`: what DNS zones and e-mail mailboxes need.
 
@@ -683,6 +737,9 @@ sudo systemctl status freenetly-queue
 
 - Run `sudo /usr/local/share/freenetly/server-smoke-test.sh` on the real
   server and fix every FAIL line before you open the panel to the internet.
+- Do the list in `docs/test-checklist.md` on the real server.
+- Turn on the disk quota and save an off-site backup target (see "After install
+  on a real server").
 - Replace the self-signed panel certificate with a trusted one.
 - Review the sudoers rule and the helper script yourself.
 - Keep `APP_DEBUG=false` (the installer sets it).

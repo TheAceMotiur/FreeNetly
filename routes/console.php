@@ -19,3 +19,6 @@ Schedule::command('panel:activity-prune --days='.(int) config('panel.activity_ke
 Schedule::command('panel:usage-snapshot')
     ->dailyAt('23:50')
     ->withoutOverlapping();
+Schedule::command('panel:staging-prune')
+    ->dailyAt('04:30')
+    ->withoutOverlapping();

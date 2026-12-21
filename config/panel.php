@@ -257,6 +257,12 @@ return [
     'trial_days' => (int) env('PANEL_TRIAL_DAYS', 14),
 
     /*
+    | Staging copies are removed after this many days by the daily job.
+    | Zero keeps them until a person removes them.
+    */
+    'staging_keep_days' => (int) env('PANEL_STAGING_KEEP_DAYS', 14),
+
+    /*
     |--------------------------------------------------------------------------
     | Services the panel may restart
     |--------------------------------------------------------------------------

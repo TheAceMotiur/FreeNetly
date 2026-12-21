@@ -13,10 +13,14 @@ use App\Models\MailFilter;
 use App\Models\MailFilterRule;
 use App\Models\MailingList;
 use App\Models\MailProtection;
+use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AccountLifecycle;
+use App\Services\ApacheSites;
 use App\Services\BackupService;
+use App\Services\DiskQuota;
+use App\Services\ManagedDatabases;
 use App\Services\PanelHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
@@ -386,6 +390,107 @@ class ProductionReadinessTest extends TestCase
 
         $this->assertDatabaseMissing('dns_records', ['name' => 'www', 'type' => 'CNAME']);
         $this->assertNotNull($site);
+    }
+
+    public function test_a_staging_copy_is_removed_with_its_database_and_the_live_site_stays(): void
+    {
+        $user = $this->account();
+        $source = $this->site($user);
+        $copy = Website::create([
+            'domain' => 'staging.example.com',
+            'document_root' => '/var/www/staging.example.com/public_html',
+            'user_id' => $user->id,
+            'staging_source_id' => $source->id,
+            'staging_database' => 'stg_example_ab12',
+        ]);
+        ManagedDatabase::create([
+            'name' => 'stg_example_ab12',
+            'username' => 'stg_example_ab12_u',
+            'user_id' => $user->id,
+        ]);
+
+        $other = $this->account('other.test');
+
+        $this->actingAs($other)
+            ->post(route('websites.staging.remove', $copy))
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->from(route('websites.index'))
+            ->post(route('websites.staging.remove', $source))
+            ->assertSessionHas('error');
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('delete')->once()->with('staging.example.com', false);
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $databases = Mockery::mock(ManagedDatabases::class);
+        $databases->shouldReceive('drop')->once()->with('stg_example_ab12', 'stg_example_ab12_u');
+        $this->app->instance(ManagedDatabases::class, $databases);
+
+        $this->actingAs($user)
+            ->post(route('websites.staging.remove', $copy))
+            ->assertRedirect(route('websites.index'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseMissing('websites', ['id' => $copy->id]);
+        $this->assertDatabaseMissing('managed_databases', ['name' => 'stg_example_ab12']);
+        $this->assertDatabaseHas('websites', ['id' => $source->id]);
+    }
+
+    public function test_old_staging_copies_are_removed_by_the_daily_job(): void
+    {
+        $user = $this->account();
+        $source = $this->site($user);
+        $old = Website::create([
+            'domain' => 'old.example.com',
+            'document_root' => '/var/www/old.example.com/public_html',
+            'user_id' => $user->id,
+            'staging_source_id' => $source->id,
+        ]);
+        $old->forceFill(['created_at' => now()->subDays(20)])->save();
+
+        $fresh = Website::create([
+            'domain' => 'new.example.com',
+            'document_root' => '/var/www/new.example.com/public_html',
+            'user_id' => $user->id,
+            'staging_source_id' => $source->id,
+        ]);
+
+        $sites = Mockery::mock(ApacheSites::class);
+        $sites->shouldReceive('delete')->once()->with('old.example.com', false);
+        $this->app->instance(ApacheSites::class, $sites);
+
+        $databases = Mockery::mock(ManagedDatabases::class);
+        $databases->shouldNotReceive('drop');
+        $this->app->instance(ManagedDatabases::class, $databases);
+
+        $this->artisan('panel:staging-prune')->assertSuccessful();
+
+        $this->assertDatabaseMissing('websites', ['id' => $old->id]);
+        $this->assertDatabaseHas('websites', ['id' => $fresh->id]);
+    }
+
+    public function test_the_server_home_warns_when_disk_quota_is_off(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $quota = Mockery::mock(DiskQuota::class);
+        $quota->shouldReceive('status')->twice()->andReturn(
+            ['active' => false, 'mounted' => true, 'tools' => true, 'fstype' => 'ext4'],
+            ['active' => true, 'mounted' => true, 'tools' => true, 'fstype' => 'ext4'],
+        );
+        $this->app->instance(DiskQuota::class, $quota);
+
+        $this->actingAs($admin)
+            ->get('/admin')
+            ->assertOk()
+            ->assertSee('Disk quota is off.');
+
+        $this->actingAs($admin)
+            ->get('/admin')
+            ->assertOk()
+            ->assertDontSee('Disk quota is off.');
     }
 
     public function test_the_helper_saves_and_removes_webmail_one_time_tokens(): void

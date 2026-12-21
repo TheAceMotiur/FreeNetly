@@ -139,6 +139,7 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
         Route::get('/websites/{website}/logs', [WebsiteController::class, 'logs'])->name('websites.logs');
         Route::post('/websites/{website}/backup', [WebsiteController::class, 'backup'])->name('websites.backup');
         Route::post('/websites/{website}/staging', [WebsiteController::class, 'staging'])->name('websites.staging');
+        Route::post('/websites/{website}/staging/remove', [WebsiteController::class, 'removeStaging'])->name('websites.staging.remove');
         Route::post('/websites/{website}/push', [WebsiteController::class, 'push'])->name('websites.push');
         Route::post('/websites/{website}/rollback', [WebsiteController::class, 'rollback'])->name('websites.rollback');
         Route::get('/websites/{website}/tools', [WebsiteController::class, 'toolsForm'])->name('websites.tools');

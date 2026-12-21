@@ -10,6 +10,13 @@
         </div>
     @endunless
 
+    @unless ($quotaActive ?? false)
+        <div class="notice">
+            Disk quota is off. One site can use the whole disk until you turn it on.
+            <a href="{{ route('accounts.index') }}">Turn it on on the Accounts page</a>.
+        </div>
+    @endunless
+
     @include('partials.alerts', ['alerts' => $alerts])
 
     <div class="whm-home-layout">

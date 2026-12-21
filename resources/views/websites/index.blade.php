@@ -155,14 +155,22 @@
 
                             @if ($website->staging_source_id)
                                 <div class="muted" style="font-size:12px;margin-top:2px">
-                                    Staging copy
+                                    <span class="badge off">Staging copy</span>
                                     @if ($website->staging_database)
                                         · database {{ $website->staging_database }}
                                     @endif
                                     @if ($website->last_push_at)
                                         · last push {{ $website->last_push_at->format('Y-m-d H:i') }}
                                     @endif
+                                    @if ((int) config('panel.staging_keep_days', 14) > 0)
+                                        · removed after {{ (int) config('panel.staging_keep_days', 14) }} days
+                                    @endif
                                 </div>
+                                <form method="POST" action="{{ route('websites.staging.remove', $website) }}" class="inline"
+                                      onsubmit="return confirm('Remove the staging copy {{ $website->domain }}? Its files, staging database and backups are removed. The live site stays.');">
+                                    @csrf
+                                    <button type="submit" class="btn danger small">Remove staging copy</button>
+                                </form>
                             @endif
 
                             @if ($website->last_push_at)

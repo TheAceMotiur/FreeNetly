@@ -26,6 +26,7 @@ use App\Services\SiteCheck;
 use App\Services\SiteRules;
 use App\Services\SiteSecurity;
 use App\Services\SiteUser;
+use App\Services\Staging;
 use App\Services\Subdomains;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -711,6 +712,33 @@ class WebsiteController extends Controller
 
         return redirect()->route('websites.index')
             ->with('status', "The staging copy {$domain} is ready.".$note);
+    }
+
+    /**
+     * Remove a staging copy: the site, its files, its staging database and
+     * its backups. The live site stays as it is.
+     */
+    public function removeStaging(Request $request, Website $website, Staging $staging): RedirectResponse
+    {
+        $this->authorizeSite($request, $website);
+
+        if ($website->staging_source_id === null) {
+            return back()->with('error', 'This website is not a staging copy of another site.');
+        }
+
+        try {
+            $problems = $staging->remove($website, $request->boolean('delete_files'));
+        } catch (RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $message = 'The staging copy '.$website->domain.' is removed. The live site stays.';
+
+        if ($problems !== []) {
+            $message .= ' Some steps failed: '.implode(' ', $problems);
+        }
+
+        return redirect()->route('websites.index')->with('status', $message);
     }
 
     /**
