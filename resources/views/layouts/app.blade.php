@@ -143,7 +143,7 @@
                 </div>
             </details>
 
-            <details class="nav-group{{ request()->routeIs('websites.*', 'wordpress.*', 'php-selector.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('websites.*', 'ssl.*', 'wordpress.*', 'php-selector.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="document" /> Websites</span>
                     <x-icon name="chevron" class="nav-chevron" />
@@ -151,6 +151,9 @@
                 <div class="nav-sub">
                     <a href="{{ route('websites.index') }}" class="{{ request()->routeIs('websites.*') ? 'active' : '' }}">
                         <x-icon name="globe" /> Websites and HTTPS
+                    </a>
+                    <a href="{{ route('ssl.index') }}" class="{{ request()->routeIs('ssl.*') ? 'active' : '' }}">
+                        <x-icon name="lock" /> SSL / HTTPS
                     </a>
                     <a href="{{ route('git.index') }}" class="{{ request()->routeIs('git.*') ? 'active' : '' }}">
                         <x-icon name="server" /> Git deployment

@@ -156,7 +156,7 @@
                 </div>
             </details>
 
-            <details class="nav-group{{ request()->routeIs('admin.security.*', 'admin.firewall.*', 'admin.certificate.*', 'admin.api.*') ? ' is-active' : '' }}" open>
+            <details class="nav-group{{ request()->routeIs('admin.security.*', 'admin.firewall.*', 'admin.certificate.*', 'admin.ssl.*', 'admin.api.*') ? ' is-active' : '' }}" open>
                 <summary class="nav-label">
                     <span class="nav-title"><x-icon name="shield" /> Security</span>
                     <x-icon name="chevron" class="nav-chevron" />
@@ -167,6 +167,9 @@
                     </a>
                     <a href="{{ $adminBase }}/admin/firewall" class="{{ request()->routeIs('admin.firewall.*') ? 'active' : '' }}">
                         <x-icon name="shield" /> Firewall and bans
+                    </a>
+                    <a href="{{ $adminBase }}/admin/ssl" class="{{ request()->routeIs('admin.ssl.*') ? 'active' : '' }}">
+                        <x-icon name="lock" /> SSL / HTTPS
                     </a>
                     <a href="{{ $adminBase }}/admin/certificate" class="{{ request()->routeIs('admin.certificate.*') ? 'active' : '' }}">
                         <x-icon name="lock" /> Panel certificate

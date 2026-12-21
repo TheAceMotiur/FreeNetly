@@ -154,6 +154,12 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   HTTPS now** box that is on by default. The panel then asks Let's Encrypt at
   once. If the request fails, the site stays online on HTTP and the page says
   why. certbot renews every certificate, and a deploy hook reloads Apache.
+- **SSL / HTTPS page**: the user panel and WHM each have an **SSL / HTTPS**
+  page. It lists every website and subdomain with its HTTPS state, certificate
+  file, end date and days left. A site or subdomain gets an Enable HTTPS button
+  there, and a site with HTTPS gets the HTTPS only switch. In WHM the page also
+  shows the panel certificate of ports 2083 and 2087 and has a renew button.
+  The Accounts page has an Enable HTTPS button on each account row.
 - **Site tools**: read the access and error log, and see the disk usage.
 - **Databases**: create a MariaDB database with its own user and a generated
   password, or drop both.

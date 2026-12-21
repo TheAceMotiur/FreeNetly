@@ -39,6 +39,7 @@ use App\Http\Controllers\ResellerPanelController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SlowTasksController;
+use App\Http\Controllers\SslController;
 use App\Http\Controllers\SubdomainController;
 use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TwoFactorChallengeController;
@@ -122,6 +123,11 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
 
     // User panel, port 2083.
     Route::middleware('user.port')->group(function () use ($emailToolRoutes) {
+        Route::get('/ssl', [SslController::class, 'index'])->name('ssl.index');
+        Route::post('/ssl/websites/{website}/secure', [SslController::class, 'secureWebsite'])->name('ssl.websites.secure');
+        Route::post('/ssl/websites/{website}/https-only', [SslController::class, 'httpsOnly'])->name('ssl.websites.https-only');
+        Route::post('/ssl/subdomains/{subdomain}/secure', [SslController::class, 'secureSubdomain'])->name('ssl.subdomains.secure');
+
         Route::get('/websites', [WebsiteController::class, 'index'])->name('websites.index');
         Route::post('/websites', [WebsiteController::class, 'store'])->name('websites.store');
         Route::post('/websites/{website}/toggle', [WebsiteController::class, 'toggle'])->name('websites.toggle');
@@ -296,6 +302,12 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
     Route::middleware(['admin', 'admin.port', 'admin.ip'])->group(function () use ($emailToolRoutes) {
         Route::get('/admin', [AdminController::class, 'index'])->name('admin.index');
         Route::get('/logs', [AdminLogsController::class, 'index'])->name('admin.logs');
+
+        Route::get('/admin/ssl', [SslController::class, 'adminIndex'])->name('admin.ssl.index');
+        Route::post('/admin/ssl/websites/{website}/secure', [SslController::class, 'secureWebsite'])->name('admin.ssl.websites.secure');
+        Route::post('/admin/ssl/websites/{website}/https-only', [SslController::class, 'httpsOnly'])->name('admin.ssl.websites.https-only');
+        Route::post('/admin/ssl/subdomains/{subdomain}/secure', [SslController::class, 'secureSubdomain'])->name('admin.ssl.subdomains.secure');
+        Route::post('/admin/ssl/renew', [SslController::class, 'renew'])->name('admin.ssl.renew');
 
         Route::get('/admin/databases', [DatabaseController::class, 'index'])->name('admin.databases.index');
         Route::get('/admin/databases/wizard', [DatabaseController::class, 'wizard'])->name('admin.databases.wizard');

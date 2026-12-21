@@ -43,7 +43,7 @@ class AccountController extends Controller
         $resellerFilter = (string) $request->query('reseller', '');
         $search = trim((string) $request->query('q', ''));
 
-        $accounts = User::with(['package', 'reseller'])
+        $accounts = User::with(['package', 'reseller', 'websites'])
             ->whereNotNull('domain')
             ->withCount(['websites', 'databases', 'ftpAccounts', 'parkedDomains', 'subAccounts']);
 

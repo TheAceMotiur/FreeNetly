@@ -101,6 +101,7 @@ class AdminController extends Controller
                 'tools' => [
                     ['label' => 'Administrator security', 'url' => route('admin.security.index'), 'icon' => 'shield'],
                     ['label' => 'Firewall and bans', 'url' => route('admin.firewall.index'), 'icon' => 'shield'],
+                    ['label' => 'SSL / HTTPS', 'url' => route('admin.ssl.index'), 'icon' => 'lock'],
                     ['label' => 'Panel certificate', 'url' => route('admin.certificate.index'), 'icon' => 'lock'],
                     ['label' => 'API tokens', 'url' => route('admin.api.index'), 'icon' => 'lock'],
                 ],

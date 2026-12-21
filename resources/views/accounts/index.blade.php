@@ -207,6 +207,19 @@
                         {{ $account->parked_domains_count }}/{{ $account->package?->parked_domains ?? '—' }} parked
                     </td>
                     <td class="account-actions">
+                        @php($mainSite = $account->websites->firstWhere('domain', $account->domain))
+                        @if ($mainSite)
+                            @if ($mainSite->https)
+                                <span class="badge ok">HTTPS on</span>
+                            @else
+                                <form method="POST" action="{{ route('admin.ssl.websites.secure', $mainSite) }}" class="inline"
+                                      onsubmit="return confirm('Request a Let\'s Encrypt certificate for {{ $account->domain }}? The domain must point to this server.');">
+                                    @csrf
+                                    <button type="submit" class="btn ghost small">Enable HTTPS</button>
+                                </form>
+                            @endif
+                        @endif
+                        <a class="btn ghost small" href="{{ route('admin.ssl.index') }}">SSL / HTTPS</a>
                         <details class="more">
                             <summary class="btn ghost small">Manage</summary>
                             <div class="more-box">
