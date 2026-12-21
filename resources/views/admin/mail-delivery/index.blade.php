@@ -177,5 +177,15 @@
             Leave the address empty to hide the webmail link. Users can read their mail
             with any mail app too: use the server name and port 993 for IMAP, and port 587 for SMTP.
         </p>
+
+        <form method="POST" action="{{ route('admin.mail-delivery.webmail.repair') }}" class="field" style="margin-top:12px"
+              onsubmit="return confirm('Rewrite the Roundcube settings, the sign-on plugin and the Apache handler, then reload Apache?');">
+            @csrf
+            <button type="submit" class="btn small">Repair webmail</button>
+        </form>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">
+            Use Repair webmail if <code>/webmail</code> shows PHP code instead of the login page,
+            or if the Webmail button does not sign the mailbox in. It shows the reason when the repair fails.
+        </p>
     </div>
 @endsection

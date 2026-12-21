@@ -41,6 +41,15 @@ class WebmailInstaller
         return ['url' => $url, 'output' => trim($output)];
     }
 
+    /**
+     * Rewrite the Roundcube settings, the sign-on plugin and the Apache
+     * handler without a package install.
+     */
+    public function refresh(): string
+    {
+        return trim($this->helper->runLong('webmail:refresh'));
+    }
+
     public function saveUrl(?string $url): void
     {
         $url = trim((string) $url);

@@ -5620,6 +5620,11 @@ Alias /webmail $webroot
         SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
     </FilesMatch>
 </Directory>
+# The alias can hide the real folder from Directory matching on some Apache
+# builds. Match the /webmail URL as well, so PHP always runs.
+<LocationMatch "^/webmail(/.*)?\.php\$">
+    SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
+</LocationMatch>
 EOF
         a2enmod proxy_fcgi >/dev/null 2>&1 || true
         a2enconf freenetly-webmail >/dev/null 2>&1 || true
@@ -5629,6 +5634,18 @@ EOF
         fi
 
         reload_apache
+
+        # Read the webmail page from Apache. Send the clear reason when Apache
+        # still gives the PHP source instead of the login page.
+        if command -v curl >/dev/null 2>&1; then
+            webmail_probe=$(curl -sSL --max-time 8 http://127.0.0.1/webmail/ 2>/dev/null | head -c 600 || true)
+
+            case "$webmail_probe" in
+                *'<?php'*)
+                    fail "Apache still sends the PHP code of Roundcube as text. Check that /etc/apache2/conf-enabled/freenetly-webmail.conf is present, mod_proxy_fcgi is on and /run/php/freenetly-panel.sock exists."
+                    ;;
+            esac
+        fi
 
         if [ -n "$host" ]; then
             case "$host" in

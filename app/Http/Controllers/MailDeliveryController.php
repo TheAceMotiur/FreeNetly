@@ -60,6 +60,27 @@ class MailDeliveryController extends Controller
         return back()->with('status', 'Webmail is ready at '.$result['url'].'.');
     }
 
+    /**
+     * Write the Roundcube configuration, Apache handler and sign-on plugin
+     * again. Use it when /webmail shows PHP code or the sign-on fails.
+     */
+    public function webmailRepair(WebmailInstaller $webmail): RedirectResponse
+    {
+        try {
+            $output = $webmail->refresh();
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return back()->with('error', 'Webmail was not repaired: '.$exception->getMessage());
+        }
+
+        Audit::log('mail.webmail.repair', 'Refreshed the Roundcube webmail setup');
+
+        $first = trim((string) strtok($output, "\n"));
+
+        return back()->with('status', 'Webmail setup is refreshed. '.($first !== '' ? $first : 'Open webmail again with Ctrl+F5.'));
+    }
+
     public function webmailUrl(Request $request, WebmailInstaller $webmail): RedirectResponse
     {
         $data = $request->validate([

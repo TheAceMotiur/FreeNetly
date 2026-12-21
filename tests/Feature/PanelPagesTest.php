@@ -8,6 +8,7 @@ use App\Models\ParkedDomain;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\PanelHelper;
+use App\Services\WebmailInstaller;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -140,8 +141,34 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString("smtp_server'] = 'tls://localhost:587'", $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
+        $this->assertStringContainsString('<LocationMatch "^/webmail(/.*)?\\.php\\$">', $helper);
+        $this->assertStringContainsString('Apache still sends the PHP code of Roundcube as text', $helper);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
+    }
+
+    public function test_an_admin_can_repair_webmail_from_mail_delivery(): void
+    {
+        $this->mock(WebmailInstaller::class, function ($mock) {
+            $mock->shouldReceive('refresh')->once()->andReturn('Roundcube is ready in /usr/share/roundcube.');
+        });
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.mail-delivery.webmail.repair'))
+            ->assertRedirect()
+            ->assertSessionHas('status', 'Webmail setup is refreshed. Roundcube is ready in /usr/share/roundcube.');
+    }
+
+    public function test_a_failed_webmail_repair_shows_the_reason(): void
+    {
+        $this->mock(WebmailInstaller::class, function ($mock) {
+            $mock->shouldReceive('refresh')->once()->andThrow(new \RuntimeException('Apache rejected the configuration.'));
+        });
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.mail-delivery.webmail.repair'))
+            ->assertRedirect()
+            ->assertSessionHas('error', 'Webmail was not repaired: Apache rejected the configuration.');
     }
 
     public function test_a_panel_update_refreshes_the_webmail_sign_on_plugin(): void

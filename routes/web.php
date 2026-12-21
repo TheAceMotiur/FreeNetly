@@ -425,6 +425,7 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
         Route::post('/admin/mail-delivery/dns', [MailDeliveryController::class, 'dnsRecords'])->name('admin.mail-delivery.dns');
         Route::post('/admin/mail-delivery/webmail/install', [MailDeliveryController::class, 'webmailInstall'])->name('admin.mail-delivery.webmail.install');
         Route::post('/admin/mail-delivery/webmail/url', [MailDeliveryController::class, 'webmailUrl'])->name('admin.mail-delivery.webmail.url');
+        Route::post('/admin/mail-delivery/webmail/repair', [MailDeliveryController::class, 'webmailRepair'])->name('admin.mail-delivery.webmail.repair');
         Route::post('/admin/mail-delivery/test', [MailDeliveryController::class, 'test'])->name('admin.mail-delivery.test');
 
         Route::get('/admin/dns', [DnsZoneController::class, 'index'])->name('admin.dns.index');
