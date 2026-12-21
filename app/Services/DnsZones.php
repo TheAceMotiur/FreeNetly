@@ -182,6 +182,79 @@ class DnsZones
     }
 
     /**
+     * Records that cannot sit next to each other at the same name. A CNAME
+     * owns its name alone, and one name has only one CNAME.
+     *
+     * @param  iterable<int, DnsRecord>  $records
+     */
+    public static function conflict(iterable $records, string $type, string $name, ?int $ignoreId = null): ?string
+    {
+        $type = strtoupper($type);
+        $name = strtolower(trim($name));
+        $same = [];
+
+        foreach ($records as $record) {
+            if ($ignoreId !== null && (int) $record->id === $ignoreId) {
+                continue;
+            }
+
+            if (strtolower((string) $record->name) === $name) {
+                $same[] = $record;
+            }
+        }
+
+        if ($same === []) {
+            return null;
+        }
+
+        if ($type === 'CNAME') {
+            return 'A CNAME record needs the name '.$name.' for itself. Remove the other records with this name first.';
+        }
+
+        foreach ($same as $record) {
+            if (strtoupper((string) $record->type) === 'CNAME') {
+                return 'The name '.$name.' already has a CNAME record. Remove it before you add another record.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A note when an address record joins other address records of the same
+     * name. This is valid DNS, but the visitor goes to one of the addresses.
+     *
+     * @param  iterable<int, DnsRecord>  $records
+     */
+    public static function addressWarning(iterable $records, string $type, string $name, string $content, ?int $ignoreId = null): ?string
+    {
+        if (! in_array($type, ['A', 'AAAA'], true)) {
+            return null;
+        }
+
+        $name = strtolower(trim($name));
+        $count = 1;
+
+        foreach ($records as $record) {
+            if ($ignoreId !== null && (int) $record->id === $ignoreId) {
+                continue;
+            }
+
+            if (strtolower((string) $record->name) === $name
+                && strtoupper((string) $record->type) === $type
+                && trim((string) $record->content) !== $content) {
+                $count++;
+            }
+        }
+
+        if ($count < 2) {
+            return null;
+        }
+
+        return 'Note: '.$name.' now has '.$count.' '.$type.' records. Browsers use one of the addresses.';
+    }
+
+    /**
      * Check the value for a record type before it goes into the zone file.
      *
      * @throws ValidationException

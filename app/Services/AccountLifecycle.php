@@ -3,10 +3,16 @@
 namespace App\Services;
 
 use App\Models\CronJob;
+use App\Models\DavShare;
 use App\Models\DnsZone;
 use App\Models\FtpAccount;
 use App\Models\MailAlias;
 use App\Models\Mailbox;
+use App\Models\MailDomain;
+use App\Models\MailFilter;
+use App\Models\MailFilterRule;
+use App\Models\MailingList;
+use App\Models\MailProtection;
 use App\Models\ManagedDatabase;
 use App\Models\ParkedDomain;
 use App\Models\Subdomain;
@@ -26,6 +32,7 @@ class AccountLifecycle
         private readonly MailAccounts $mail,
         private readonly DnsZones $dns,
         private readonly BackupService $backups,
+        private readonly DavRights $dav,
     ) {}
 
     public function suspend(User $user): void
@@ -104,6 +111,8 @@ class AccountLifecycle
         $mailboxes = Mailbox::where('user_id', $user->id)
             ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
             ->get();
+        $emails = $mailboxes->pluck('email')->all();
+        $mailboxIds = $mailboxes->pluck('id')->all();
 
         foreach ($mailboxes as $mailbox) {
             try {
@@ -126,6 +135,42 @@ class AccountLifecycle
                 report($exception);
             }
         }
+
+        // Rows that point at the account or its websites without a cascade.
+        // Remove them too, so no filter, share or list stays behind.
+        MailFilter::where('user_id', $user->id)
+            ->when($mailboxIds !== [], fn ($query) => $query->orWhereIn('mailbox_id', $mailboxIds))
+            ->delete();
+
+        DavShare::where('user_id', $user->id)
+            ->when($emails !== [], function ($query) use ($emails) {
+                $query->orWhereIn('owner_email', $emails);
+                $query->orWhereIn('grantee', $emails);
+            })
+            ->delete();
+
+        MailDomain::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->delete();
+
+        MailFilterRule::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->delete();
+
+        if ($siteIds !== []) {
+            MailProtection::whereIn('website_id', $siteIds)->delete();
+        }
+
+        foreach (MailingList::where('user_id', $user->id)
+            ->when($siteIds !== [], fn ($query) => $query->orWhereIn('website_id', $siteIds))
+            ->get() as $list) {
+            $list->members()->delete();
+            $list->delete();
+        }
+
+        // The calendar rights file must forget the removed mailboxes. This
+        // also removes shares that pointed at them from other accounts.
+        $this->dav->sync();
 
         foreach (FtpAccount::where('user_id', $user->id)->get() as $ftp) {
             try {

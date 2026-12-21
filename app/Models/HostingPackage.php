@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
     'reseller_allowed',
     'mailboxes',
     'mail_aliases',
+    'backups',
 ])]
 class HostingPackage extends Model
 {
@@ -35,6 +36,7 @@ class HostingPackage extends Model
             'parked_domains' => 'integer',
             'mailboxes' => 'integer',
             'mail_aliases' => 'integer',
+            'backups' => 'integer',
         ];
     }
 

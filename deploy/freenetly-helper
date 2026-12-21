@@ -5489,9 +5489,9 @@ EOF
 /**
  * FreeNetly webmail sign-on.
  *
- * The panel puts a short-lived signed token in the webmail link. This plugin
- * checks the token and signs the mailbox in. Without a valid token the normal
- * login page is shown.
+ * The panel puts a one-time code in the webmail link. This plugin reads the
+ * token file that the helper wrote, deletes it, and signs the mailbox in.
+ * Without a valid code the normal login page is shown.
  */
 class freenetly_autologin extends rcube_plugin
 {
@@ -5540,33 +5540,32 @@ class freenetly_autologin extends rcube_plugin
 
     private function token()
     {
-        $token = isset($_GET['_freenetly']) ? (string) $_GET['_freenetly'] : '';
+        $code = isset($_GET['_freenetly']) ? strtolower((string) $_GET['_freenetly']) : '';
 
-        if ($token === '' || substr_count($token, '.') !== 1) {
+        if (preg_match('/^[a-f0-9]{48}$/', $code) !== 1) {
             return null;
         }
 
-        $key_file = '/etc/freenetly/webmail-sso.key';
-        $key = is_readable($key_file) ? trim((string) file_get_contents($key_file)) : '';
+        $file = '/etc/freenetly/webmail-tokens/'.$code;
 
-        if ($key === '') {
+        if (!is_readable($file)) {
             return null;
         }
 
-        [$payload, $mac] = explode('.', $token, 2);
+        $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        @unlink($file);
 
-        if (!hash_equals(hash_hmac('sha256', $payload, $key), $mac)) {
+        if (!is_array($lines) || count($lines) < 3) {
             return null;
         }
 
-        $json = base64_decode(strtr($payload, '-_', '+/'), true);
-        $data = $json === false ? null : json_decode($json, true);
+        [$user, $pass, $expires] = $lines;
 
-        if (!is_array($data) || empty($data['u']) || empty($data['p']) || (int) ($data['e'] ?? 0) < time()) {
+        if ($user === '' || $pass === '' || (int) $expires < time()) {
             return null;
         }
 
-        return $data;
+        return ['u' => $user, 'p' => $pass];
     }
 }
 PHP
@@ -5633,6 +5632,35 @@ EOF
         fi
 
         echo "Roundcube is ready in $webroot."
+        ;;
+
+    webmail:token)
+        code="${1:-}"
+
+        if [[ ! "$code" =~ ^[a-f0-9]{48}$ ]]; then
+            fail "The webmail token is not valid."
+        fi
+
+        token_dir="/etc/freenetly/webmail-tokens"
+        install -d -o root -g root -m 0750 "$token_dir"
+
+        # A code lives for two minutes. Remove old files so the folder stays small.
+        find "$token_dir" -type f -mmin +5 -delete 2>/dev/null || true
+
+        mapfile -t lines <<< "$(cat)"
+        email="${lines[0]:-}"
+        password="${lines[1]:-}"
+        expires="${lines[2]:-}"
+
+        if [[ ! "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || [ -z "$password" ] || [[ ! "$expires" =~ ^[0-9]{9,11}$ ]]; then
+            fail "The webmail token data is not valid."
+        fi
+
+        token_file="$token_dir/$code"
+        ( umask 027; printf '%s\n%s\n%s\n' "$email" "$password" "$expires" > "$token_file" )
+        chown root:www-data "$token_file"
+        chmod 0640 "$token_file"
+        echo "The webmail token is saved."
         ;;
 
     webmail:sso-key)

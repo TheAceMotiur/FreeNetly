@@ -44,6 +44,7 @@ class AdminToolsTest extends TestCase
             'parked_domains' => 5,
             'mailboxes' => 10,
             'mail_aliases' => 10,
+            'backups' => 10,
         ];
     }
 
@@ -451,6 +452,7 @@ class AdminToolsTest extends TestCase
         $helper = Mockery::mock(PanelHelper::class);
         $helper->shouldReceive('run')->once()->with('mail:delete', 'info@gone.test')->andReturn('');
         $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test', 'delete')->andReturn('');
+        $helper->shouldReceive('runInput')->once()->with(Mockery::type('string'), 'dav:access')->andReturn('ok');
         $this->app->instance(PanelHelper::class, $helper);
 
         try {
@@ -480,6 +482,7 @@ class AdminToolsTest extends TestCase
         $helper = Mockery::mock(PanelHelper::class);
         $helper->shouldReceive('run')->once()->with('site:delete', 'gone.test', 'archive')->andReturn('');
         $helper->shouldReceive('run')->once()->with('dns:zone:delete', 'gone.test')->andReturn('');
+        $helper->shouldReceive('runInput')->once()->with(Mockery::type('string'), 'dav:access')->andReturn('ok');
         $this->app->instance(PanelHelper::class, $helper);
 
         $this->actingAs($admin)

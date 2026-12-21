@@ -95,6 +95,10 @@ class DnsZoneController extends Controller
         $type = $data['type'];
         $content = DnsZones::content($type, trim($data['content']));
 
+        if ($conflict = DnsZones::conflict($zone->records()->get(), $type, $name)) {
+            return back()->withInput()->with('error', $conflict);
+        }
+
         if ($zone->records()->where('name', $name)->where('type', $type)->where('content', $content)->exists()) {
             return back()->with('error', 'That record already exists.');
         }
@@ -118,8 +122,10 @@ class DnsZoneController extends Controller
 
         Audit::log('dns.record.create', 'Added '.$type.' '.$name.' to the zone '.$zone->domain);
 
+        $warning = DnsZones::addressWarning($zone->records()->get(), $type, $name, $content);
+
         return redirect()->route('admin.dns.index')
-            ->with('status', 'The record '.$name.' '.$type.' is added to '.$zone->domain.'.');
+            ->with('status', 'The record '.$name.' '.$type.' is added to '.$zone->domain.'.'.($warning ? ' '.$warning : ''));
     }
 
     public function recordUpdate(Request $request, DnsZone $zone, DnsRecord $record, DnsZones $dns): RedirectResponse
@@ -137,6 +143,10 @@ class DnsZoneController extends Controller
         $name = strtolower(trim($data['name']));
         $type = $data['type'];
         $content = DnsZones::content($type, trim($data['content']));
+
+        if ($conflict = DnsZones::conflict($zone->records()->get(), $type, $name, $record->id)) {
+            return back()->withInput()->with('error', $conflict);
+        }
 
         $duplicate = $zone->records()
             ->where('id', '!=', $record->id)
@@ -170,8 +180,10 @@ class DnsZoneController extends Controller
 
         Audit::log('dns.record.update', 'Changed '.$type.' '.$name.' in the zone '.$zone->domain);
 
+        $warning = DnsZones::addressWarning($zone->records()->get(), $type, $name, $content, $record->id);
+
         return redirect()->route('admin.dns.index')
-            ->with('status', 'The record '.$name.' '.$type.' is updated in '.$zone->domain.'.');
+            ->with('status', 'The record '.$name.' '.$type.' is updated in '.$zone->domain.'.'.($warning ? ' '.$warning : ''));
     }
 
     public function recordDestroy(DnsZone $zone, DnsRecord $record, DnsZones $dns): RedirectResponse

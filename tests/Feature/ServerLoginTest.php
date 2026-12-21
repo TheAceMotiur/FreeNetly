@@ -173,7 +173,20 @@ class ServerLoginTest extends TestCase
         $this->from(route('password.request'))
             ->post(route('password.email'), ['email' => $user->email])
             ->assertRedirect(route('password.request'))
-            ->assertSessionHasErrors('email');
+            ->assertSessionHas('status', 'If an account uses this address, a reset link is sent. Check the mailbox.');
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_the_password_reset_page_gives_the_same_answer_for_an_unknown_address(): void
+    {
+        Notification::fake();
+
+        $this->from(route('password.request'))
+            ->post(route('password.email'), ['email' => 'nobody@example.com'])
+            ->assertRedirect(route('password.request'))
+            ->assertSessionHas('status', 'If an account uses this address, a reset link is sent. Check the mailbox.')
+            ->assertSessionHasNoErrors();
 
         Notification::assertNothingSent();
     }

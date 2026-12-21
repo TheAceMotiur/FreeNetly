@@ -27,17 +27,18 @@ class PasswordResetController extends Controller
         $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
         $request->validate(['email' => ['required', 'string', 'email']]);
 
-        if (User::where('email', $request->input('email'))->whereNotNull('system_username')->exists()) {
-            return back()->withInput()->withErrors([
-                'email' => 'This login uses the server password. Change it on the server, not here.',
-            ]);
+        $email = (string) $request->input('email');
+
+        // Server logins use the server password. No mail is sent for them.
+        $system = User::where('email', $email)->whereNotNull('system_username')->exists();
+
+        if (! $system) {
+            Password::sendResetLink($request->only('email'));
         }
 
-        $status = Password::sendResetLink($request->only('email'));
-
-        return $status === Password::RESET_LINK_SENT
-            ? back()->with('status', 'The reset link is sent. Check the mailbox of the account.')
-            : back()->withInput()->withErrors(['email' => 'No account uses this address.']);
+        // The same answer for every address, so this page does not tell
+        // anyone if an account exists.
+        return back()->with('status', 'If an account uses this address, a reset link is sent. Check the mailbox.');
     }
 
     public function reset(Request $request, string $token): View

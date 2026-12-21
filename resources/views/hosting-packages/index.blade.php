@@ -38,6 +38,10 @@
                     <td>Mail aliases</td>
                     <td>{{ $default->mail_aliases }}</td>
                 </tr>
+                <tr>
+                    <td>Site backups</td>
+                    <td colspan="3">{{ $default->backups }} per account</td>
+                </tr>
                 </tbody>
             </table>
         @else
@@ -86,6 +90,10 @@
                     Aliases
                     <input type="number" name="mail_aliases" value="{{ old('mail_aliases', 10) }}" min="0" required>
                 </label>
+                <label style="max-width:110px">
+                    Backups
+                    <input type="number" name="backups" value="{{ old('backups', 10) }}" min="0" required>
+                </label>
                 <label style="max-width:none;display:flex;align-items:center;gap:6px;font-size:13px">
                     <input type="checkbox" name="is_default" value="1" style="width:auto;margin:0">
                     Make this the default
@@ -116,6 +124,7 @@
                 <th>Addon</th>
                 <th>Parked</th>
                 <th>Mail</th>
+                <th>Backups</th>
                 <th>Resellers</th>
                 <th></th>
             </tr>
@@ -136,6 +145,7 @@
                     <td data-label="Addon">{{ $package->addon_domains }}</td>
                     <td data-label="Parked">{{ $package->parked_domains }}</td>
                     <td data-label="Mail">{{ $package->mailboxes }} / {{ $package->mail_aliases }}</td>
+                    <td data-label="Backups">{{ $package->backups }}</td>
                     <td data-label="Resellers">
                         @if ($package->reseller_allowed)
                             <span class="badge ok">yes</span>
@@ -186,6 +196,10 @@
                                             Mail aliases
                                             <input type="number" name="mail_aliases" value="{{ $package->mail_aliases }}" min="0" required>
                                         </label>
+                                        <label>
+                                            Site backups
+                                            <input type="number" name="backups" value="{{ $package->backups }}" min="0" required>
+                                        </label>
                                         <label style="flex-direction:row;align-items:center;gap:6px;font-size:13px">
                                             <input type="checkbox" name="is_default" value="1" @checked($package->is_default) style="width:auto;margin:0">
                                             Default package
@@ -217,7 +231,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="10" class="muted hosting-package-empty">No package exists. Add one above.</td>
+                    <td colspan="11" class="muted hosting-package-empty">No package exists. Add one above.</td>
                 </tr>
             @endforelse
             </tbody>

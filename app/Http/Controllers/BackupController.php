@@ -177,6 +177,10 @@ class BackupController extends Controller
                     return back()->with('error', 'You have no website to back up yet.');
                 }
 
+                if ($problem = $backups->accountLimitError($user)) {
+                    return back()->with('error', $problem);
+                }
+
                 $backup = $backups->createSite($website);
             }
         } catch (RuntimeException $exception) {

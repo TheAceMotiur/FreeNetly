@@ -264,6 +264,7 @@ class TwelveFeaturesTest extends TestCase
         $site = $this->site($user);
 
         $backups = Mockery::mock(BackupService::class);
+        $backups->shouldReceive('accountLimitError')->once()->andReturnNull();
         $backups->shouldReceive('createSite')->once()->andThrow(new RuntimeException('Disk is full.'));
         $this->app->instance(BackupService::class, $backups);
 

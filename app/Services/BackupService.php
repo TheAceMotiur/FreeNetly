@@ -7,6 +7,7 @@ use App\Models\BackupRemoteTarget;
 use App\Models\BackupSchedule;
 use App\Models\DatabaseBackup;
 use App\Models\ManagedDatabase;
+use App\Models\User;
 use App\Models\Website;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -351,6 +352,7 @@ class BackupService
     public function prune(): int
     {
         $removed = $this->pruneOrphanedSiteBackups();
+        $removed += $this->pruneExtraSiteBackups();
         $days = (int) BackupSchedule::current()->keep_days;
 
         if ($days <= 0) {
@@ -383,6 +385,58 @@ class BackupService
         foreach (Backup::where('kind', 'site')->whereNull('website_id')->get() as $backup) {
             $this->delete($backup);
             $removed++;
+        }
+
+        return $removed;
+    }
+
+    /**
+     * An account may keep only as many site backups as its package allows.
+     */
+    public function accountLimitError(User $user): ?string
+    {
+        if ($user->isAdmin()) {
+            return null;
+        }
+
+        $package = $user->package;
+
+        if ($package === null) {
+            return null;
+        }
+
+        $limit = (int) $package->backups;
+        $count = Backup::where('kind', 'site')
+            ->whereHas('website', fn ($query) => $query->where('user_id', $user->id))
+            ->count();
+
+        if ($count >= $limit) {
+            return 'Your package allows '.$limit.' site '.($limit === 1 ? 'backup' : 'backups')
+                .'. Delete an old backup first.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Remove the oldest site backups of an account above its package limit.
+     */
+    public function pruneExtraSiteBackups(): int
+    {
+        $removed = 0;
+
+        foreach (User::whereNotNull('package_id')->with('package')->get() as $user) {
+            $limit = (int) ($user->package?->backups ?? 0);
+            $backups = Backup::where('kind', 'site')
+                ->whereHas('website', fn ($query) => $query->where('user_id', $user->id))
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($backups->slice($limit) as $backup) {
+                $this->delete($backup);
+                $removed++;
+            }
         }
 
         return $removed;

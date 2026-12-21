@@ -189,6 +189,7 @@ class LoginAndListTest extends TestCase
         $second = $this->site($user, 'two.example.com');
 
         $service = Mockery::mock(BackupService::class);
+        $service->shouldReceive('accountLimitError')->once()->andReturnNull();
         $service->shouldReceive('createSite')->once()
             ->withArgs(fn ($row) => $row->id === $second->id)
             ->andReturn(Backup::create([

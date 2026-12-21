@@ -10,7 +10,6 @@ use App\Models\User;
 use App\Models\Website;
 use App\Services\PanelHelper;
 use App\Services\WebmailInstaller;
-use App\Services\WebmailLogin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -206,10 +205,17 @@ class MailExtrasTest extends TestCase
         PanelSetting::put(WebmailInstaller::SETTING, 'https://mail.example.com/webmail');
 
         $this->mock(PanelHelper::class, function ($mock) {
-            $mock->shouldReceive('run')
+            $mock->shouldReceive('runInput')
                 ->once()
-                ->with('webmail:sso-key', Mockery::type('string'))
-                ->andReturn('The webmail key is saved.');
+                ->with(Mockery::on(function (string $input): bool {
+                    $lines = explode("\n", $input);
+
+                    return $lines[0] === 'info@example.com'
+                        && $lines[1] === 'Secret123456'
+                        && isset($lines[2]) && ctype_digit($lines[2])
+                        && (int) $lines[2] > time();
+                }), 'webmail:token', Mockery::pattern('/^[a-f0-9]{48}$/'))
+                ->andReturn('The webmail token is saved.');
         });
 
         $response = $this->actingAs($user)->get(route('mail.webmail', $mailbox));
@@ -223,15 +229,12 @@ class MailExtrasTest extends TestCase
         );
 
         parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
-        [$payload, $mac] = explode('.', (string) $query['_freenetly'], 2);
-        $key = (string) PanelSetting::get(WebmailLogin::KEY_SETTING);
+        $code = (string) $query['_freenetly'];
 
-        $this->assertSame(hash_hmac('sha256', $payload, $key), $mac);
-
-        $data = json_decode((string) base64_decode(strtr($payload, '-_', '+/')), true);
-        $this->assertSame('info@example.com', $data['u']);
-        $this->assertSame('Secret123456', $data['p']);
-        $this->assertGreaterThan(time(), $data['e']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{48}$/', $code);
+        $this->assertStringNotContainsString('Secret123456', $target);
+        $this->assertStringNotContainsString('info%40example.com', $target);
+        $this->assertStringNotContainsString('info@example.com', $target);
 
         $this->assertDatabaseHas('activity_logs', ['action' => 'mail.webmail']);
     }

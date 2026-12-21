@@ -285,6 +285,11 @@ class ApiController extends Controller
         }
 
         $content = DnsZones::content($type, trim($data['content']));
+        $records = $zone->records()->get();
+
+        if ($conflict = DnsZones::conflict($records, $type, $name)) {
+            return response()->json(['message' => $conflict], 422);
+        }
 
         if ($zone->records()->where('name', $name)->where('type', $type)->where('content', $content)->exists()) {
             return response()->json(['message' => 'That record already exists.'], 422);
@@ -309,7 +314,14 @@ class ApiController extends Controller
 
         Audit::log('api.dns.record.create', 'Added '.$type.' '.$name.' to '.$zone->domain);
 
-        return response()->json(['data' => $record->only(['id', 'name', 'type', 'content', 'ttl', 'priority'])], 201);
+        $body = ['data' => $record->only(['id', 'name', 'type', 'content', 'ttl', 'priority'])];
+        $warning = DnsZones::addressWarning($records, $type, $name, $content);
+
+        if ($warning !== null) {
+            $body['warning'] = $warning;
+        }
+
+        return response()->json($body, 201);
     }
 
     public function destroyZoneRecord(Request $request, DnsZone $zone, DnsRecord $record, DnsZones $dns): JsonResponse

@@ -16,6 +16,7 @@ use App\Models\PanelSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\Audit;
+use App\Services\DavRights;
 use App\Services\MailAccounts;
 use App\Services\MailFilters;
 use App\Services\PanelHelper;
@@ -703,7 +704,7 @@ class EmailToolsController extends Controller
         return back()->with('status', 'The calendar and contacts service is ready at '.rtrim($url, '/').'.');
     }
 
-    public function calendarsPassword(Request $request, Mailbox $mailbox, PanelHelper $helper): RedirectResponse
+    public function calendarsPassword(Request $request, Mailbox $mailbox, PanelHelper $helper, DavRights $dav): RedirectResponse
     {
         $this->authorizeMailbox($request, $mailbox);
 
@@ -724,7 +725,7 @@ class EmailToolsController extends Controller
         }
 
         $mailbox->update(['dav_password' => $data['password']]);
-        $this->syncDav($helper);
+        $dav->sync();
 
         Audit::log('mail.dav.password', 'Set the calendar password of '.$mailbox->email);
 
@@ -751,7 +752,7 @@ class EmailToolsController extends Controller
         ]);
     }
 
-    public function calendarsShareStore(Request $request, PanelHelper $helper): RedirectResponse
+    public function calendarsShareStore(Request $request, DavRights $dav): RedirectResponse
     {
         $request->merge([
             'owner_email' => strtolower(trim((string) $request->input('owner_email'))),
@@ -778,26 +779,30 @@ class EmailToolsController extends Controller
             return back()->withInput()->with('error', 'The mailbox '.$data['grantee'].' does not exist.');
         }
 
+        if (! $request->user()->isAdmin() && $ownerMail->user_id !== $owner->user_id) {
+            return back()->withInput()->with('error', 'Choose a mailbox of this account.');
+        }
+
         DavShare::updateOrCreate(
             ['owner_email' => $data['owner_email'], 'collection' => $data['collection'], 'grantee' => $data['grantee']],
             ['user_id' => $owner->user_id, 'access' => $data['access']],
         );
 
-        $this->syncDav($helper);
+        $dav->sync();
 
         Audit::log('mail.dav.share', 'Shared the '.$data['collection'].' of '.$data['owner_email'].' with '.$data['grantee']);
 
         return back()->with('status', 'The '.$data['collection'].' of '.$data['owner_email'].' is shared with '.$data['grantee'].'.');
     }
 
-    public function calendarsShareDestroy(Request $request, DavShare $share, PanelHelper $helper): RedirectResponse
+    public function calendarsShareDestroy(Request $request, DavShare $share, DavRights $dav): RedirectResponse
     {
         $owner = Mailbox::where('email', $share->owner_email)->first();
         abort_unless($request->user()->isAdmin() || $owner?->user_id === $request->user()->id, 403);
 
         $text = $share->collection.' of '.$share->owner_email.' with '.$share->grantee;
         $share->delete();
-        $this->syncDav($helper);
+        $dav->sync();
 
         Audit::log('mail.dav.share.delete', 'Stopped sharing the '.$text);
 
@@ -905,29 +910,5 @@ class EmailToolsController extends Controller
         }
 
         return $rows;
-    }
-
-    /**
-     * Write the Radicale rights file: every mailbox with a calendar password
-     * owns its collections, and each share opens one collection to one mailbox.
-     */
-    private function syncDav(PanelHelper $helper): void
-    {
-        $owners = Mailbox::whereNotNull('dav_password')->orderBy('email')->pluck('email');
-        $lines = [];
-
-        foreach ($owners as $email) {
-            $lines[] = 'own|'.$email;
-        }
-
-        foreach (DavShare::whereIn('owner_email', $owners->isEmpty() ? [''] : $owners->all())->orderBy('id')->get() as $share) {
-            $lines[] = 'share|'.$share->owner_email.'|'.$share->collection.'|'.$share->grantee.'|'.$share->access;
-        }
-
-        try {
-            $helper->runInput(implode("\n", $lines)."\n", 'dav:access');
-        } catch (RuntimeException $exception) {
-            report($exception);
-        }
     }
 }

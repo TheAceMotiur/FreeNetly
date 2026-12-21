@@ -3,19 +3,17 @@
 namespace App\Services;
 
 use App\Models\Mailbox;
-use App\Models\PanelSetting;
 use RuntimeException;
 
 /**
- * Makes the webmail link that signs one mailbox in. Roundcube checks the
- * signed token with its freenetly_autologin plugin.
+ * Makes the webmail link that signs one mailbox in. The link holds a
+ * one-time code only. The helper writes the mailbox and the password to a
+ * token file, and the Roundcube plugin reads the file and deletes it.
  */
 class WebmailLogin
 {
-    public const KEY_SETTING = 'webmail_sso_key';
-
     /**
-     * The link works for two minutes. A copied link is useless after that.
+     * The code works for two minutes. A copied link is useless after that.
      */
     private const LIFETIME = 120;
 
@@ -28,7 +26,7 @@ class WebmailLogin
      * Null when webmail is not installed, the mailbox is off, or the panel
      * does not know the password of the mailbox.
      *
-     * @throws RuntimeException when the shared key cannot be saved
+     * @throws RuntimeException when the helper cannot save the token
      */
     public function link(Mailbox $mailbox): ?string
     {
@@ -39,43 +37,15 @@ class WebmailLogin
             return null;
         }
 
-        $payload = self::encode([
-            'u' => $mailbox->email,
-            'p' => $password,
-            'e' => time() + self::LIFETIME,
-        ]);
+        $code = bin2hex(random_bytes(24));
 
-        $token = $payload.'.'.hash_hmac('sha256', $payload, $this->key());
+        // The password goes on stdin, so it is not in the process list.
+        $this->helper->runInput(
+            $mailbox->email."\n".$password."\n".(string) (time() + self::LIFETIME)."\n",
+            'webmail:token',
+            $code,
+        );
 
-        return $base.'/?_task=login&_freenetly='.rawurlencode($token);
-    }
-
-    /**
-     * The key is shared with Roundcube through the helper. It is made once.
-     *
-     * @throws RuntimeException
-     */
-    public function key(): string
-    {
-        $key = trim((string) PanelSetting::get(self::KEY_SETTING, ''));
-
-        if ($key !== '') {
-            return $key;
-        }
-
-        $key = bin2hex(random_bytes(32));
-
-        $this->helper->run('webmail:sso-key', $key);
-        PanelSetting::put(self::KEY_SETTING, $key);
-
-        return $key;
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    private static function encode(array $data): string
-    {
-        return rtrim(strtr(base64_encode(json_encode($data, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+        return $base.'/?_task=login&_freenetly='.rawurlencode($code);
     }
 }

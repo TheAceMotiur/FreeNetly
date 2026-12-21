@@ -3,6 +3,13 @@
 @section('title', 'Server home')
 
 @section('content')
+    @unless (auth()->user()->hasTwoFactor())
+        <div class="notice">
+            Two factor login is off for this admin account.
+            <a href="{{ route('admin.security.index') }}">Turn it on in Administrator security</a>.
+        </div>
+    @endunless
+
     @include('partials.alerts', ['alerts' => $alerts])
 
     <div class="whm-home-layout">

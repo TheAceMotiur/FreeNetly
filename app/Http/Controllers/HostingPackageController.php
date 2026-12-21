@@ -127,6 +127,7 @@ class HostingPackageController extends Controller
             'parked_domains' => ['required', 'integer', 'min:0', 'max:1000'],
             'mailboxes' => ['required', 'integer', 'min:0', 'max:1000'],
             'mail_aliases' => ['required', 'integer', 'min:0', 'max:1000'],
+            'backups' => ['required', 'integer', 'min:0', 'max:1000'],
         ]);
     }
 }

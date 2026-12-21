@@ -170,7 +170,7 @@ class MailController extends Controller
     }
 
     /**
-     * Open Roundcube as this mailbox. The link holds a signed token that
+     * Open Roundcube as this mailbox. The link holds a one-time code that
      * works for two minutes, so the visitor does not type a password.
      */
     public function webmail(

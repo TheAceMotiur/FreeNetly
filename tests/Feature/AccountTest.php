@@ -52,6 +52,7 @@ class AccountTest extends TestCase
                 'parked_domains' => 4,
                 'mailboxes' => 5,
                 'mail_aliases' => 5,
+                'backups' => 5,
             ])
             ->assertRedirect('/hosting-packages');
 
