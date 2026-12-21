@@ -5383,7 +5383,7 @@ EOF
     webmail:install|webmail:refresh)
         # webmail:refresh rewrites the Roundcube settings and the sign-on
         # plugin without a package install. The panel update runs it.
-        if [ "${1:-}" = "refresh" ]; then
+        if [ "$action" = "webmail:refresh" ]; then
             host=""
         else
             host=$(require_host "${1:-}")
@@ -5448,7 +5448,7 @@ EOF
         done
 
         if [ -z "$webroot" ]; then
-            if [ "${1:-}" = "refresh" ]; then
+            if [ "$action" = "webmail:refresh" ]; then
                 echo "Roundcube is not installed."
                 exit 0
             fi
@@ -5465,7 +5465,7 @@ EOF
         done
 
         if [ -z "$config_file" ]; then
-            if [ "${1:-}" = "refresh" ]; then
+            if [ "$action" = "webmail:refresh" ]; then
                 echo "Roundcube is not configured."
                 exit 0
             fi

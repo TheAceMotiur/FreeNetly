@@ -148,6 +148,8 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('PHP-FPM cannot find the Roundcube index file', $helper);
         $this->assertStringContainsString('RewriteRule ^$ index.php', $helper);
         $this->assertStringContainsString('/var/lib/roundcube/plugins', $helper);
+        $this->assertStringContainsString('if [ "$action" = "webmail:refresh" ]; then', $helper);
+        $this->assertStringNotContainsString('if [ "${1:-}" = "refresh" ]; then', $helper);
         $this->assertStringContainsString('/var/lib/roundcube/public_html/index.php', $installer);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
