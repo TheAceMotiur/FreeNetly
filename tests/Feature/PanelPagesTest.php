@@ -143,6 +143,12 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
         $this->assertStringContainsString('<LocationMatch "^/webmail(/.*)?\\.php\\$">', $helper);
         $this->assertStringContainsString('Apache still sends the PHP code of Roundcube as text', $helper);
+        $this->assertStringContainsString('/var/lib/roundcube/public_html', $helper);
+        $this->assertStringContainsString('a2disconf roundcube', $helper);
+        $this->assertStringContainsString('PHP-FPM cannot find the Roundcube index file', $helper);
+        $this->assertStringContainsString('RewriteRule ^$ index.php', $helper);
+        $this->assertStringContainsString('/var/lib/roundcube/plugins', $helper);
+        $this->assertStringContainsString('/var/lib/roundcube/public_html/index.php', $installer);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
     }

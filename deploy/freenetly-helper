@@ -5436,8 +5436,11 @@ EOF
             rm -f "$apt_log"
         fi
 
+        # Debian and Ubuntu publish Roundcube from public_html. Older and
+        # other packages use the folder above it. Check public_html first,
+        # because Apache must serve the folder that holds the real index.php.
         webroot=""
-        for candidate in /usr/share/roundcube /var/lib/roundcube; do
+        for candidate in /var/lib/roundcube/public_html /usr/share/roundcube/public_html /var/lib/roundcube /usr/share/roundcube; do
             if [ -f "$candidate/index.php" ]; then
                 webroot="$candidate"
                 break
@@ -5572,7 +5575,7 @@ PHP
         chmod 0644 /etc/freenetly/webmail-autologin.php
 
         plugin_ready=0
-        for plugin_root in "$webroot/plugins" /usr/share/roundcube/plugins; do
+        for plugin_root in "$webroot/plugins" /usr/share/roundcube/plugins /var/lib/roundcube/plugins; do
             if [ -d "$plugin_root" ]; then
                 install -d -o root -g root -m 0755 "$plugin_root/freenetly_autologin"
                 install -o root -g root -m 0644 /etc/freenetly/webmail-autologin.php \
@@ -5600,8 +5603,10 @@ PHP
             printf '%s\n' '# END FreeNetly webmail'
         } >> "$config_file"
 
+        # The package config adds its own /roundcube alias and can conflict
+        # with our /webmail alias. Use one webmail config only.
         if [ -f /etc/apache2/conf-available/roundcube.conf ]; then
-            a2enconf roundcube >/dev/null 2>&1 || true
+            a2disconf roundcube >/dev/null 2>&1 || true
         fi
 
         # Always serve Roundcube at /webmail, also when the package uses /roundcube.
@@ -5616,17 +5621,25 @@ Alias /webmail $webroot
     Require all granted
     DirectoryIndex index.php
 
+    # Send /webmail/ straight to index.php. Some Apache builds pass the
+    # folder to PHP-FPM instead of the file, which gives "No input file".
+    <IfModule mod_rewrite.c>
+        RewriteEngine On
+        RewriteBase /webmail/
+        RewriteRule ^$ index.php [L,QSA]
+    </IfModule>
+
     <FilesMatch \.php\$>
         SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
     </FilesMatch>
 </Directory>
-# The alias can hide the real folder from Directory matching on some Apache
-# builds. Match the /webmail URL as well, so PHP always runs.
+# Match the /webmail URL as well, so the panel PHP-FPM pool always handles
+# the file even inside a site virtual host on port 443.
 <LocationMatch "^/webmail(/.*)?\.php\$">
     SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"
 </LocationMatch>
 EOF
-        a2enmod proxy_fcgi >/dev/null 2>&1 || true
+        a2enmod proxy_fcgi rewrite >/dev/null 2>&1 || true
         a2enconf freenetly-webmail >/dev/null 2>&1 || true
 
         if ! apache2ctl configtest >/dev/null 2>&1; then
@@ -5643,6 +5656,9 @@ EOF
             case "$webmail_probe" in
                 *'<?php'*)
                     fail "Apache still sends the PHP code of Roundcube as text. Check that /etc/apache2/conf-enabled/freenetly-webmail.conf is present, mod_proxy_fcgi is on and /run/php/freenetly-panel.sock exists."
+                    ;;
+                *'No input file specified'*|*'File not found'*)
+                    fail "PHP-FPM cannot find the Roundcube index file under $webroot. Check that $webroot/index.php exists and that the panel PHP-FPM pool runs."
                     ;;
             esac
         fi

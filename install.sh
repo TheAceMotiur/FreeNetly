@@ -1096,7 +1096,7 @@ fi
 
 log "Step 7d of 8: configure Roundcube webmail"
 WEBMAIL_URL=""
-if [ -f /usr/share/roundcube/index.php ] || [ -f /var/lib/roundcube/index.php ]; then
+if [ -f /var/lib/roundcube/public_html/index.php ] || [ -f /usr/share/roundcube/public_html/index.php ] || [ -f /usr/share/roundcube/index.php ] || [ -f /var/lib/roundcube/index.php ]; then
     if WEBMAIL_RESULT="$("$HELPER" webmail:install "$SERVER_IP" 2>/dev/null)"; then
         WEBMAIL_URL="$(printf '%s\n' "$WEBMAIL_RESULT" | head -n1)"
         if [ -n "$WEBMAIL_URL" ] && [ -z "$WEBMAIL_PREV" ]; then
