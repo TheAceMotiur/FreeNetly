@@ -235,6 +235,23 @@ else
     bad "Roundcube does not load the FreeNetly sign-on plugin" "run webmail:install again from the Mail delivery page"
 fi
 
+if grep -q 'SetHandler' /etc/apache2/conf-enabled/freenetly-webmail.conf 2>/dev/null; then
+    ok "webmail has the PHP handler"
+else
+    bad "webmail has no PHP handler" "run webmail:install again from the Mail delivery page"
+fi
+
+WEBMAIL_JAR="$(mktemp /tmp/freenetly-webmail-check-XXXXXX)"
+WEBMAIL_CODE="$(curl -sS --max-time 8 -o "$WEBMAIL_JAR" -w '%{http_code}' http://127.0.0.1/webmail/ 2>/dev/null || true)"
+if grep -q '<?php' "$WEBMAIL_JAR" 2>/dev/null; then
+    bad "webmail sends PHP source code to the browser" "run webmail:install again and reload Apache"
+elif [ "$WEBMAIL_CODE" = "200" ]; then
+    ok "webmail serves its login page"
+else
+    bad "webmail did not answer with a page (HTTP ${WEBMAIL_CODE:-none})" "check /var/log/apache2/error.log"
+fi
+rm -f "$WEBMAIL_JAR"
+
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

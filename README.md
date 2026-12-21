@@ -187,8 +187,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   Postfix SMTP services. It serves
   Roundcube at `/webmail` and saves the address for the panel. The Mail delivery
   page can install Roundcube again or set another web address by hand. When the
-  apt package cannot be installed, the page shows the reason that apt gives. The
-  E-mail page, dashboard and WHM home show the Roundcube link.
+  apt package cannot be installed, the page shows the reason that apt gives.
+  Apache sends `/webmail` through the panel PHP-FPM pool. If `/webmail` shows PHP
+  source code, run `webmail:install` again (or Panel update) to write the PHP
+  handler and reload Apache. The E-mail page, dashboard and WHM home show the
+  Roundcube link.
 - **Webmail sign-on**: each mailbox on the E-mail page has a Webmail button.
   The button sends the browser to Roundcube with a short one-time code, so the
   mailbox is signed in without the password. The helper writes the mailbox and

@@ -139,6 +139,7 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString("default_host'] = 'ssl://localhost:993'", $helper);
         $this->assertStringContainsString("smtp_server'] = 'tls://localhost:587'", $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
+        $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
     }
