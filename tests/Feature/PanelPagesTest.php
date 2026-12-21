@@ -150,6 +150,10 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('/var/lib/roundcube/plugins', $helper);
         $this->assertStringContainsString('if [ "$action" = "webmail:refresh" ]; then', $helper);
         $this->assertStringNotContainsString('if [ "${1:-}" = "refresh" ]; then', $helper);
+        $this->assertStringContainsString("function_exists('array_first')", $helper);
+        $this->assertStringContainsString('~E_STRICT', $helper);
+        $this->assertStringContainsString('Roundcube returned HTTP', $helper);
+        $this->assertStringContainsString('/var/log/apache2/error.log', $helper);
         $this->assertStringContainsString('/var/lib/roundcube/public_html/index.php', $installer);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);

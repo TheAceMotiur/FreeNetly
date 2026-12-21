@@ -5603,6 +5603,43 @@ PHP
             printf '%s\n' '# END FreeNetly webmail'
         } >> "$config_file"
 
+        # Roundcube 1.6.11 and older break on PHP 8.4 and 8.5. PHP 8.4
+        # deprecates E_STRICT and PHP 8.5 adds array_first(). Guard both
+        # the same way Roundcube 1.6.12 does, so the login page can load.
+        for rc_file in /usr/share/roundcube/program/lib/Roundcube/bootstrap.php /var/lib/roundcube/program/lib/Roundcube/bootstrap.php; do
+            [ -f "$rc_file" ] || continue
+            rc_file=$(readlink -f "$rc_file")
+
+            if ! grep -qE "^function array_first\(|'error_reporting' => E_ALL & ~E_NOTICE & ~E_STRICT" "$rc_file"; then
+                continue
+            fi
+
+            rc_patch=$(mktemp /tmp/freenetly-roundcube-patch-XXXXXX)
+            rc_fixed=$(mktemp /tmp/freenetly-roundcube-fixed-XXXXXX)
+
+            cat > "$rc_patch" <<'PHP'
+<?php
+$file = $argv[1];
+$out = $argv[2];
+$code = file_get_contents($file);
+if ($code === false) {
+    exit(1);
+}
+$code = preg_replace("/^[ \\t]*'error_reporting'\\s*=>\\s*E_ALL\\s*&\\s*~E_NOTICE\\s*&\\s*~E_STRICT,[ \\t]*\\r?\\n/m", "", $code, 1);
+if (preg_match("/^function array_first\\(.*?^\\}\\s*$/ms", $code, $match)) {
+    $wrapped = "if (!function_exists('array_first')) {\n" . preg_replace("/^/m", "    ", $match[0]) . "\n}";
+    $code = str_replace($match[0], $wrapped, $code);
+}
+file_put_contents($out, $code);
+PHP
+            if php "$rc_patch" "$rc_file" "$rc_fixed" >/dev/null 2>&1 \
+                && php -l "$rc_fixed" >/dev/null 2>&1; then
+                cat "$rc_fixed" > "$rc_file"
+            fi
+
+            rm -f "$rc_patch" "$rc_fixed"
+        done
+
         # The package config adds its own /roundcube alias and can conflict
         # with our /webmail alias. Use one webmail config only.
         if [ -f /etc/apache2/conf-available/roundcube.conf ]; then
@@ -5651,7 +5688,10 @@ EOF
         # Read the webmail page from Apache. Send the clear reason when Apache
         # still gives the PHP source instead of the login page.
         if command -v curl >/dev/null 2>&1; then
-            webmail_probe=$(curl -sSL --max-time 8 http://127.0.0.1/webmail/ 2>/dev/null | head -c 600 || true)
+            probe_body=$(mktemp /tmp/freenetly-webmail-probe-XXXXXX)
+            webmail_status=$(curl -sSL --max-time 8 -o "$probe_body" -w '%{http_code}' http://127.0.0.1/webmail/ 2>/dev/null || true)
+            webmail_probe=$(head -c 20000 "$probe_body" 2>/dev/null || true)
+            rm -f "$probe_body"
 
             case "$webmail_probe" in
                 *'<?php'*)
@@ -5661,6 +5701,24 @@ EOF
                     fail "PHP-FPM cannot find the Roundcube index file under $webroot. Check that $webroot/index.php exists and that the panel PHP-FPM pool runs."
                     ;;
             esac
+
+            if [ "${webmail_status:-000}" -ge 500 ] 2>/dev/null; then
+                webmail_detail=""
+                for logfile in /var/log/apache2/error.log /var/log/roundcube/errors.log; do
+                    if [ -r "$logfile" ]; then
+                        line=$(grep -E 'PHP (Fatal|Parse) error|array_first|E_STRICT|roundcube' "$logfile" 2>/dev/null | tail -n 1 | cut -c1-300 || true)
+                        if [ -n "$line" ]; then
+                            webmail_detail="${webmail_detail:+$webmail_detail }$line"
+                        fi
+                    fi
+                done
+
+                if [ -z "$webmail_detail" ]; then
+                    webmail_detail=$(printf '%s' "$webmail_probe" | tr '\n' ' ' | sed 's/<[^>]*>/ /g' | tr -s ' ' | cut -c1-240 || true)
+                fi
+
+                fail "Roundcube returned HTTP $webmail_status.${webmail_detail:+ Log says: $webmail_detail}"
+            fi
         fi
 
         if [ -n "$host" ]; then
