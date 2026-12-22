@@ -1239,6 +1239,7 @@ EOF
 # panel update run this, so a stopped Dovecot does not stop mailbox sign-in.
 repair_mail_server() {
     local apt_log aliases_maps detail mail_hostname reason ssl_cert ssl_key
+    local domain_dir home_dir local_dir test_email
     local maildir="/etc/postfix/freenetly"
     local dbname dbuser dbpass
 
@@ -1284,6 +1285,20 @@ repair_mail_server() {
 
     install -d -o 5000 -g 5000 -m 0700 /var/mail/vhosts \
         || fail "The mail folder /var/mail/vhosts could not be made."
+
+    install -d -o 5000 -g 5000 -m 0700 /var/mail/homes \
+        || fail "The mail home folder /var/mail/homes could not be made."
+
+    # Every mailbox gets a home folder apart from its Maildir folder.
+    for domain_dir in /var/mail/vhosts/*; do
+        [ -d "$domain_dir" ] || continue
+
+        for local_dir in "$domain_dir"/*; do
+            [ -d "$local_dir" ] || continue
+            home_dir="/var/mail/homes/$(basename "$domain_dir")/$(basename "$local_dir")"
+            install -d -o 5000 -g 5000 -m 0700 "$home_dir" 2>/dev/null || true
+        done
+    done
 
     install -d -o root -g postfix -m 0750 "$maildir" \
         || fail "The Postfix mail folder could not be made."
@@ -1385,11 +1400,11 @@ passdb sql {
 }
 
 userdb sql {
-  query = SELECT 5000 AS uid, 5000 AS gid, CONCAT('/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS home, CONCAT(quota_mb, 'M') AS quota_storage_size FROM mailboxes WHERE email = '%{user}' AND active = 1 AND suspended = 0
+  query = SELECT 5000 AS uid, 5000 AS gid, CONCAT('/var/mail/homes/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS home, quota_mb * 1048576 AS quota_storage_size FROM mailboxes WHERE email = '%{user}' AND active = 1 AND suspended = 0
 }
 
 mail_driver = maildir
-mail_home = /var/mail/vhosts/%{user | domain}/%{user | username}
+mail_home = /var/mail/homes/%{user | domain}/%{user | username}
 mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}
 mail_uid = 5000
 mail_gid = 5000
@@ -1539,6 +1554,32 @@ EOF
         fi
 
         fail "Dovecot did not start.${detail:+ It said: $detail}"
+    fi
+
+    # Try the same user and INBOX lookup that webmail uses. This shows the
+    # real Dovecot error when a mailbox cannot open.
+    test_email=""
+
+    for domain_dir in /var/mail/vhosts/*; do
+        [ -d "$domain_dir" ] || continue
+
+        for local_dir in "$domain_dir"/*; do
+            [ -d "$local_dir" ] || continue
+            test_email="$(basename "$local_dir")@$(basename "$domain_dir")"
+            break 2
+        done
+    done
+
+    if [ -n "$test_email" ] && command -v doveadm >/dev/null 2>&1; then
+        if ! detail=$(doveadm user "$test_email" 2>&1); then
+            detail=$(printf '%s' "$detail" | tail -n 2 | tr '\n' ' ')
+            fail "Dovecot cannot read the user $test_email.${detail:+ It said: $detail}"
+        fi
+
+        if ! detail=$(doveadm mailbox status -u "$test_email" messages INBOX 2>&1); then
+            detail=$(printf '%s' "$detail" | tail -n 2 | tr '\n' ' ')
+            fail "Dovecot cannot open the INBOX of $test_email.${detail:+ It said: $detail}"
+        fi
     fi
 }
 
@@ -3918,6 +3959,7 @@ EOF
         domain=${email#*@}
         local=${email%@*}
         dir="/var/mail/vhosts/$domain/$local"
+        home_dir="/var/mail/homes/$domain/$local"
 
         if [ ! -d /var/mail/vhosts ]; then
             fail "The mail folder /var/mail/vhosts is missing. Run install.sh again."
@@ -3926,6 +3968,12 @@ EOF
         mkdir -p "$dir/cur" "$dir/new" "$dir/tmp"
         chown -R 5000:5000 "/var/mail/vhosts/$domain"
         chmod 0700 "$dir"
+
+        install -d -o 5000 -g 5000 -m 0700 /var/mail/homes
+        mkdir -p "$home_dir"
+        chown -R 5000:5000 "/var/mail/homes/$domain"
+        chmod 0700 "$home_dir"
+
         echo "The mailbox $email is ready."
         ;;
 

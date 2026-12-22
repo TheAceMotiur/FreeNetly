@@ -154,6 +154,11 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('auth_username_format = %{user | lower}', $helper);
         $this->assertStringContainsString('ssl_server_cert_file = %s', $helper);
         $this->assertStringContainsString('mail_driver = maildir', $helper);
+        $this->assertStringContainsString('mail_home = /var/mail/homes/%{user | domain}/%{user | username}', $helper);
+        $this->assertStringContainsString('mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}', $helper);
+        $this->assertStringContainsString('quota_mb * 1048576 AS quota_storage_size', $helper);
+        $this->assertStringContainsString('doveadm mailbox status -u', $helper);
+        $this->assertStringContainsString('Dovecot cannot open the INBOX of', $helper);
         $this->assertStringContainsString('sieve_script freenetly', $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
