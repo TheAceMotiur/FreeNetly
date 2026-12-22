@@ -15,14 +15,12 @@ class LicenseTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const BILLING_URL = 'https://billing.test';
+    private const BILLING_URL = 'https://freenetly.com';
 
     private function requireLicense(string $ip = '203.0.113.10'): void
     {
         config([
             'panel.license_required' => true,
-            'panel.billing_url' => self::BILLING_URL,
-            'panel.billing_api_key' => 'test-api-key',
             'panel.dns_ip' => $ip,
             'panel.license_check_minutes' => 60,
             'panel.license_grace_hours' => 72,
@@ -41,6 +39,8 @@ class LicenseTest extends TestCase
             'plan_slug' => 'pro',
             'expires_at' => now()->addMonth()->toIso8601String(),
             'max_ips' => 5,
+            'allows_api' => true,
+            'allows_reseller' => true,
             'activated_ips' => ['203.0.113.10'],
             'activations' => [],
             'features' => [],
@@ -56,8 +56,6 @@ class LicenseTest extends TestCase
         $this->actingAs($user)
             ->post('/license', [
                 'license_key' => 'FNET-TEST-0001',
-                'billing_url' => self::BILLING_URL,
-                'api_key' => 'test-api-key',
             ])
             ->assertRedirect(route('dashboard'));
     }
@@ -105,19 +103,15 @@ class LicenseTest extends TestCase
         $this->actingAs($user)
             ->post('/license', [
                 'license_key' => 'FNET-TEST-0001',
-                'billing_url' => self::BILLING_URL,
-                'api_key' => 'secret-key',
             ])
             ->assertRedirect(route('dashboard'))
             ->assertSessionHas('status');
 
         Http::assertSent(fn ($request) => $request->url() === self::BILLING_URL.'/api/v1/licenses/activate'
             && $request['license_key'] === 'FNET-TEST-0001'
-            && $request['ip'] === '203.0.113.10'
-            && $request->hasHeader('X-API-Key', 'secret-key'));
+            && $request['ip'] === '203.0.113.10');
 
         $this->assertDatabaseHas('panel_settings', ['key' => 'license.key', 'value' => 'FNET-TEST-0001']);
-        $this->assertDatabaseHas('panel_settings', ['key' => 'license.api_key', 'value' => 'secret-key']);
 
         $this->actingAs($user)->get('/')->assertOk();
         $this->actingAs($user)->get('/licenses-not-a-page')->assertNotFound();
@@ -137,8 +131,6 @@ class LicenseTest extends TestCase
             ->from('/license')
             ->post('/license', [
                 'license_key' => 'FNET-WRONG-0000',
-                'billing_url' => self::BILLING_URL,
-                'api_key' => 'test-api-key',
             ])
             ->assertRedirect('/license')
             ->assertSessionHas('error', 'No license has this key. Check the key and try again.');
@@ -204,6 +196,56 @@ class LicenseTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$plain)
             ->getJson('/api/v1/sites')
             ->assertOk();
+    }
+
+    public function test_the_api_and_reseller_need_the_pro_plan(): void
+    {
+        $this->requireLicense();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [, $plain] = ApiToken::issue($admin, 'test');
+
+        Http::fake([
+            self::BILLING_URL.'/api/v1/licenses/activate' => Http::response($this->activatedResponse([
+                'plan' => 'Free',
+                'plan_slug' => 'free',
+                'max_ips' => 1,
+                'allows_api' => false,
+                'allows_reseller' => false,
+            ])),
+        ]);
+
+        $this->actingAs($admin)
+            ->post('/license', ['license_key' => 'FNET-FREE-0001'])
+            ->assertRedirect(route('dashboard'));
+
+        $this->withHeader('Authorization', 'Bearer '.$plain)
+            ->getJson('/api/v1/sites')
+            ->assertForbidden()
+            ->assertJsonPath('reason', 'pro_required');
+
+        $this->actingAs($admin)->get('/api-tokens')->assertForbidden();
+        $this->actingAs($admin)->get('/admin/api')->assertForbidden();
+        $this->actingAs($admin)->get('/admin/resellers')->assertForbidden();
+
+        $this->actingAs($admin)->get(route('license.show'))
+            ->assertOk()
+            ->assertSee('Free')
+            ->assertSee('Pro plan only')
+            ->assertSee('See the Pro plan');
+    }
+
+    public function test_a_pro_license_opens_the_api_and_reseller_routes(): void
+    {
+        $this->requireLicense();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->activate($admin);
+
+        $this->actingAs($admin)->get('/api-tokens')->assertOk();
+        $this->actingAs($admin)->get('/admin/api')->assertOk();
+        $this->actingAs($admin)->get('/admin/resellers')->assertOk();
+        $this->actingAs($admin)->get(route('license.show'))
+            ->assertOk()
+            ->assertSee('Included');
     }
 
     public function test_the_license_page_can_refresh_the_check(): void
@@ -303,7 +345,6 @@ class LicenseTest extends TestCase
         config(['panel.trial_days' => 14]);
         $user = User::factory()->create(['role' => 'admin']);
         PanelSetting::put('license.key', 'FNET-WRONG-0001');
-        PanelSetting::put('license.billing_url', self::BILLING_URL);
 
         Http::fake([
             self::BILLING_URL.'/api/v1/licenses/validate' => Http::response(['valid' => false, 'reason' => 'not_found']),
@@ -319,8 +360,6 @@ class LicenseTest extends TestCase
 
         $this->assertStringContainsString('PANEL_TRIAL_DAYS', $script);
         $this->assertStringContainsString('PANEL_LICENSE_REQUIRED', $script);
-        $this->assertStringContainsString('PANEL_BILLING_URL', $script);
-        $this->assertStringContainsString('PANEL_BILLING_API_KEY', $script);
         $this->assertStringContainsString('PANEL_LICENSE_KEY', $script);
         $this->assertStringContainsString('panel:trial-start', $script);
     }

@@ -1,7 +1,7 @@
 # Panel license
 
 The panel checks its license and server IP with the FreeNetly billing app
-(`PANEL_BILLING_URL`). When `PANEL_LICENSE_REQUIRED=true` (the default), the
+(`https://freenetly.com`). When `PANEL_LICENSE_REQUIRED=true` (the default), the
 panel needs an active license or an active trial:
 
 - A new install gets a **14-day trial**. The start date is saved once in the
@@ -30,12 +30,24 @@ To start the trial again from today (for example on a test server), run
    page.
 2. Open the License page in the panel (Account → License, admin menu →
    Maintenance → License, or `https://your-server:2083/license`).
-3. Enter the license key, the billing server URL (for example
-   `https://billing.example.com`) and the API key from the billing website
-   (Admin → Settings). Save. The panel sends its public IP (`PANEL_DNS_IP`) to
-   `POST /api/v1/licenses/activate`.
+3. Enter the license key and save. The panel sends its public IP
+   (`PANEL_DNS_IP`) to `https://freenetly.com/api/v1/licenses/activate`.
 4. When the server moves to a new IP, change the IP on the billing website
    under **My License**, then click **Check now** on the License page.
+
+## Plans and features
+
+The billing website sells two plans:
+
+- **Free** ($0): for your own server. Personal use only. No hosting resale.
+- **Pro** ($20/month or $216/year): adds API access and the reseller system,
+  so you can sell hosting.
+
+The panel gets `allows_api` and `allows_reseller` with the license answer.
+When one is false, the panel returns 403 for the API and reseller routes
+(`reason: pro_required`). Web pages show an upgrade page with a link to the
+Pro plan on `freenetly.com/pricing`. The License page shows the feature as Pro
+only. When `PANEL_LICENSE_REQUIRED=false`, all features are open.
 
 ## Checks and offline grace
 
@@ -50,14 +62,12 @@ When the billing app is unreachable during the grace period, the panel shows
 
 ## Settings
 
-Values in `.env` are the first start values. The License page overrides them
-and saves them in the `panel_settings` table (`license.key`,
-`license.billing_url`, `license.api_key`, `license.status`).
+The license page saves the key in the `panel_settings` table
+(`license.key`, `license.status`). The billing server URL is always
+`https://freenetly.com`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PANEL_BILLING_URL` | empty | Address of the FreeNetly billing app |
-| `PANEL_BILLING_API_KEY` | empty | `X-API-Key` value from the billing app settings |
 | `PANEL_LICENSE_KEY` | empty | First license key to use |
 | `PANEL_LICENSE_REQUIRED` | `true` | Set to `false` to turn the check off (for local work) |
 | `PANEL_TRIAL_DAYS` | `14` | Days a new install works without a key. `0` turns the trial off |
@@ -73,8 +83,9 @@ the server). When it is empty, the panel uses the address of the request
 - `app/Services/BillingLicense.php`: the license check, activation and saved
   state.
 - `app/Http/Middleware/EnsureLicenseIsValid.php`: blocks signed-in pages and
-  the API when the license is not active. It is added to the `web` group in
-  `bootstrap/app.php`.
+  the API when the license is not active. It also blocks the API and the
+  reseller routes when the license is not Pro. It is added to the `web` group
+  in `bootstrap/app.php`.
 - `app/Http/Controllers/LicenseController.php` and
   `resources/views/license/show.blade.php`: the License page.
 - `routes/license.php`: the `/license` routes. They are loaded in
@@ -83,9 +94,9 @@ the server). When it is empty, the panel uses the address of the request
 
 ## Billing API used
 
-- `POST {billing_url}/api/v1/licenses/activate` with `license_key`, `ip` and
-  `domain`.
-- `POST {billing_url}/api/v1/licenses/validate` with `license_key` and `ip`.
-- Header `X-API-Key` when an API key is set.
+- `POST https://freenetly.com/api/v1/licenses/activate` with `license_key`, `ip`
+  and `domain`.
+- `POST https://freenetly.com/api/v1/licenses/validate` with `license_key` and
+  `ip`.
 
 See `docs` in the billing app (`/docs/api`) for the full response format.
