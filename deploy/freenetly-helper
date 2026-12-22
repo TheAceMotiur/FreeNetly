@@ -1240,6 +1240,7 @@ EOF
 repair_mail_server() {
     local apt_log aliases_maps detail mail_hostname reason ssl_cert ssl_key
     local domain_dir domain_home home_dir local_dir local_home test_email
+    local delivery_ok mail_port probe_domain probe_host probe_local probe_maildir sieve_conf step use_lmtp
     local maildir="/etc/postfix/freenetly"
     local dbname dbuser dbpass
 
@@ -1311,6 +1312,7 @@ repair_mail_server() {
             install -d -o 5000 -g 5000 -m 0755 "$domain_home" 2>/dev/null || true
             chown 5000:5000 "$domain_home" 2>/dev/null || true
             install -d -o 5000 -g 5000 -m 0700 "$local_home" 2>/dev/null || true
+            install -d -o root -g root -m 0755 "/etc/freenetly/sieve/$(basename "$domain_dir")/$(basename "$local_dir")" 2>/dev/null || true
         done
     done
 
@@ -1391,6 +1393,17 @@ SQL
     postconf -e "smtpd_recipient_restrictions = permit_sasl_authenticated, permit_mynetworks, reject_unauth_destination" || fail "Postfix refused the relay rules."
     postconf -M submission/inet="submission inet n - y - - smtpd" >/dev/null 2>&1 || true
     postconf -P "submission/inet/smtpd_sasl_auth_enable=yes" >/dev/null 2>&1 || true
+
+    # Postfix must answer other mail servers on port 25.
+    if ! postconf -M 2>/dev/null | grep -qE '^smtp[[:space:]]+inet[[:space:]]'; then
+        postconf -M "smtp/inet=smtp inet n - y - - smtpd" >/dev/null 2>&1 || true
+    fi
+
+    case "$(postconf -h inet_interfaces 2>/dev/null || true)" in
+        loopback-only|localhost|127.0.0.1)
+            postconf -e "inet_interfaces = all" >/dev/null 2>&1 || true
+            ;;
+    esac
 
     if dovecot_is_24; then
         rm -f /etc/dovecot/dovecot-sql.conf.ext
@@ -1604,6 +1617,131 @@ EOF
             detail=$(printf '%s' "$detail" | tail -n 2 | tr '\n' ' ')
             fail "Dovecot cannot open the INBOX of $test_email.${detail:+ It said: $detail}"
         fi
+    fi
+
+    # Incoming mail must reach the mailbox. Use Dovecot LMTP with the panel
+    # filters only when the LMTP socket exists. Other servers get the mail
+    # with the plain virtual delivery of Postfix.
+    sieve_conf="/etc/dovecot/conf.d/91-freenetly-sieve.conf"
+    use_lmtp=""
+
+    if [ -f "$sieve_conf" ]; then
+        for step in 1 2 3 4 5; do
+            [ -S /var/spool/postfix/private/dovecot-lmtp ] && break
+            sleep 1
+        done
+    fi
+
+    if [ -f "$sieve_conf" ] && [ -S /var/spool/postfix/private/dovecot-lmtp ] \
+        && postconf -e "virtual_transport = lmtp:unix:private/dovecot-lmtp" >/dev/null 2>&1 \
+        && postfix check >/dev/null 2>&1; then
+        use_lmtp=1
+    fi
+
+    if [ -z "$use_lmtp" ]; then
+        postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
+    fi
+
+    systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true
+
+    # An active firewall must let other mail servers in on the mail ports.
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -n 1 | grep -q "Status: active"; then
+        for mail_port in 25/tcp 587/tcp 993/tcp 995/tcp; do
+            ufw allow "$mail_port" >/dev/null 2>&1 || true
+        done
+    fi
+
+    if [ -z "$test_email" ] || { ! command -v curl >/dev/null 2>&1 && ! command -v sendmail >/dev/null 2>&1; }; then
+        return 0
+    fi
+
+    probe_domain="${test_email#*@}"
+    probe_local="${test_email%@*}"
+    probe_maildir="/var/mail/vhosts/$probe_domain/$probe_local"
+    probe_host=$(hostname -f 2>/dev/null || hostname)
+
+    # Send one small test message through the local mail server. Delete it
+    # from the mailbox after it arrives, so the mailbox stays empty.
+    probe_delivery() {
+        local id file found attempt
+        id="freenetly-probe-$(date +%s)-$RANDOM@$probe_domain"
+        file=$(mktemp /tmp/freenetly-mail-probe-XXXXXX)
+
+        printf 'From: FreeNetly test <freenetly@%s>\nTo: %s\nSubject: FreeNetly delivery test\nDate: %s\nMessage-ID: <%s>\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\nThis is a test message from the FreeNetly control panel. Incoming mail works when you can read this message.\n' \
+            "$probe_host" "$test_email" "$(date -R)" "$id" > "$file"
+
+        if command -v curl >/dev/null 2>&1; then
+            curl -sS --max-time 15 --url "smtp://127.0.0.1:25" \
+                --mail-from "freenetly@$probe_host" --mail-rcpt "$test_email" \
+                --upload-file "$file" >/dev/null 2>&1 || true
+        elif command -v sendmail >/dev/null 2>&1; then
+            sendmail -f "freenetly@$probe_host" -i "$test_email" < "$file" >/dev/null 2>&1 || true
+        fi
+
+        rm -f "$file"
+
+        for attempt in 1 2 3 4 5 6 7 8; do
+            found=$(grep -rlF "$id" "$probe_maildir" 2>/dev/null || true)
+
+            if [ -n "$found" ]; then
+                while IFS= read -r file; do
+                    [ -n "$file" ] && rm -f "$file"
+                done <<< "$found"
+                return 0
+            fi
+
+            sleep 1
+        done
+
+        return 1
+    }
+
+    probe_clean_queue() {
+        local ids id
+
+        ids=$(postqueue -p 2>/dev/null | awk -v from="<freenetly@$probe_host>" -v to="$test_email" '
+            /^[0-9A-Fa-f]+[!*]?[[:space:]]/ { id=$1; sub(/[!*]$/, "", id); probe=(index($0, from) > 0); next }
+            probe && index($0, to) { print id }
+        ' | sort -u || true)
+
+        for id in $ids; do
+            postsuper -d "$id" >/dev/null 2>&1 || true
+        done
+    }
+
+    delivery_ok=""
+
+    if probe_delivery; then
+        delivery_ok=1
+    elif [ -n "$use_lmtp" ]; then
+        # LMTP or a filter blocks the mail. Deliver straight to the mailbox
+        # and try again.
+        probe_clean_queue
+        postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
+        systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true
+        sleep 1
+
+        if probe_delivery; then
+            delivery_ok=1
+        fi
+    fi
+
+    if [ -z "$delivery_ok" ]; then
+        probe_clean_queue
+        detail=$( {
+            if [ -r /var/log/mail.log ]; then
+                tail -n 120 /var/log/mail.log 2>/dev/null || true
+            fi
+            if command -v journalctl >/dev/null 2>&1; then
+                journalctl -u postfix -u dovecot --since "3 min ago" --no-pager -o cat 2>/dev/null || true
+            fi
+        } | grep -Ei "($test_email|lmtp|virtual|status=|reject|fatal|error|permission|refused)" | tail -n 2 | tr '\n' ' ' || true )
+
+        if [ -z "$detail" ]; then
+            detail=$(postqueue -p 2>/dev/null | tail -n 3 | tr '\n' ' ' || true)
+        fi
+
+        fail "Incoming mail to $test_email does not arrive.${detail:+ The mail log said: $detail}"
     fi
 }
 
@@ -3997,6 +4135,7 @@ EOF
         mkdir -p "$home_dir"
         chown -R 5000:5000 "/var/mail/homes/$domain"
         chmod 0700 "$home_dir"
+        install -d -o root -g root -m 0755 "/etc/freenetly/sieve/$domain/$local" 2>/dev/null || true
 
         echo "The mailbox $email is ready."
         ;;
@@ -4407,12 +4546,13 @@ EOF
         fi
 
         for spec in "$ssh_port"/tcp 80/tcp 443/tcp 21/tcp 30000:30100/tcp \
-            2082/tcp 2083/tcp 2086/tcp 2087/tcp; do
+            2082/tcp 2083/tcp 2086/tcp 2087/tcp \
+            25/tcp 587/tcp 993/tcp 995/tcp; do
             ufw allow "$spec" >/dev/null || fail "ufw rejected the rule for $spec."
         done
 
         ufw --force enable >/dev/null || fail "The firewall could not start."
-        echo "The firewall is on. SSH port $ssh_port and the panel ports stay open."
+        echo "The firewall is on. SSH port $ssh_port, the panel ports and the mail ports stay open."
         ;;
 
     firewall:disable)
@@ -5571,21 +5711,27 @@ EOF
             rm -f "$sieve_conf"
         fi
 
-        if command -v postconf >/dev/null 2>&1; then
-            if [ -f "$sieve_conf" ]; then
-                postconf -e "virtual_transport = lmtp:unix:private/dovecot-lmtp" >/dev/null 2>&1 || true
+        systemctl restart dovecot >/dev/null 2>&1 || true
 
-                if ! postfix check >/dev/null 2>&1; then
-                    postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
-                    rm -f "$sieve_conf"
-                fi
+        # Use LMTP with the filters only when Dovecot made the LMTP socket.
+        # Other servers get the mail with the plain virtual delivery.
+        if [ -f "$sieve_conf" ]; then
+            for step in 1 2 3 4 5; do
+                [ -S /var/spool/postfix/private/dovecot-lmtp ] && break
+                sleep 1
+            done
+        fi
+
+        if command -v postconf >/dev/null 2>&1; then
+            if [ -f "$sieve_conf" ] && [ -S /var/spool/postfix/private/dovecot-lmtp ] \
+                && postconf -e "virtual_transport = lmtp:unix:private/dovecot-lmtp" >/dev/null 2>&1 \
+                && postfix check >/dev/null 2>&1; then
+                :
             else
-                # No Sieve module: deliver straight to the mailbox as before.
+                # No Sieve module or no LMTP socket: deliver straight to the mailbox.
                 postconf -e "virtual_transport = virtual" >/dev/null 2>&1 || true
             fi
         fi
-
-        systemctl restart dovecot >/dev/null 2>&1 || true
 
         if command -v postfix >/dev/null 2>&1; then
             systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true

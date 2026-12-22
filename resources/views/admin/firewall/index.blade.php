@@ -22,7 +22,7 @@
                         @if ($status['active'])
                             Incoming traffic is blocked, except for the rules below.
                         @else
-                            Every port is open. Turn the firewall on to close all ports except SSH and the panel.
+                            Every port is open. Turn the firewall on to close all ports except SSH, the panel and the mail ports.
                         @endif
                     </div>
                 </div>
@@ -35,7 +35,7 @@
                     </form>
                 @else
                     <form method="POST" action="{{ route('admin.firewall.enable') }}" class="inline"
-                          onsubmit="return confirm('Turn the firewall on? SSH (port {{ 22 }}) and the panel ports stay open.');">
+                          onsubmit="return confirm('Turn the firewall on? SSH (port {{ 22 }}), the panel ports and the mail ports stay open.');">
                         @csrf
                         <button type="submit" class="btn small">Turn on</button>
                     </form>

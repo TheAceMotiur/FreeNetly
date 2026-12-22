@@ -79,7 +79,7 @@ class FirewallController extends Controller
             fn () => $firewall->enable(),
             'firewall.enable',
             'Turned the firewall on.',
-            'The firewall is on. SSH and the panel ports stay open.',
+            'The firewall is on. SSH, the panel ports and the mail ports stay open.',
             route('admin.firewall.index'),
         );
     }

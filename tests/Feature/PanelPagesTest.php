@@ -161,6 +161,14 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('quota_mb * 1048576 AS quota_storage_size', $helper);
         $this->assertStringContainsString('doveadm mailbox status -u', $helper);
         $this->assertStringContainsString('Dovecot cannot open the INBOX of', $helper);
+        $this->assertStringContainsString('[ -S /var/spool/postfix/private/dovecot-lmtp ]', $helper);
+        $this->assertStringContainsString('postconf -e "virtual_transport = virtual"', $helper);
+        $this->assertStringContainsString('postconf -M "smtp/inet=smtp inet n - y - - smtpd"', $helper);
+        $this->assertStringContainsString('inet_interfaces = all', $helper);
+        $this->assertStringContainsString('probe_delivery()', $helper);
+        $this->assertStringContainsString('Incoming mail to $test_email does not arrive.', $helper);
+        $this->assertStringContainsString('ufw allow "$mail_port"', $helper);
+        $this->assertStringContainsString('25/tcp 587/tcp 993/tcp 995/tcp; do', $helper);
         $this->assertStringContainsString('chown -R 5000:5000 /var/mail/vhosts /var/mail/homes', $helper);
         $this->assertStringContainsString('mkdir -p "$local_dir/cur" "$local_dir/new" "$local_dir/tmp"', $helper);
         $this->assertStringContainsString('rm -rf "/var/mail/homes/$domain/$local"', $helper);
@@ -186,6 +194,8 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('mail:repair)', $helper);
         $this->assertStringContainsString('"$HELPER" mail:repair', $installer);
         $this->assertStringContainsString('The mail server did not start', $installer);
+        $this->assertStringContainsString('ufw allow 25/tcp', $installer);
+        $this->assertStringContainsString('ufw allow 587/tcp', $installer);
     }
 
     public function test_an_admin_can_repair_webmail_from_mail_delivery(): void

@@ -1453,6 +1453,10 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: a
     done
     ufw allow 21/tcp >/dev/null
     ufw allow 30000:30100/tcp >/dev/null
+    ufw allow 25/tcp >/dev/null
+    ufw allow 587/tcp >/dev/null
+    ufw allow 993/tcp >/dev/null
+    ufw allow 995/tcp >/dev/null
 fi
 
 runuser -u www-data -- php "$PANEL_DIR/artisan" optimize >/dev/null
