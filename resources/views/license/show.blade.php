@@ -101,6 +101,26 @@
                     </td>
                 </tr>
                 <tr>
+                    <th>API access</th>
+                    <td>
+                        @if ($canUseApi)
+                            <span class="badge ok">Included</span>
+                        @else
+                            <span class="muted">Pro plan only</span>
+                        @endif
+                    </td>
+                </tr>
+                <tr>
+                    <th>Reseller system (sell hosting)</th>
+                    <td>
+                        @if ($canUseReseller)
+                            <span class="badge ok">Included</span>
+                        @else
+                            <span class="muted">Pro plan only</span>
+                        @endif
+                    </td>
+                </tr>
+                <tr>
                     <th>Activated IPs</th>
                     <td>
                         @forelse ($status['activated_ips'] as $ip)
@@ -132,6 +152,15 @@
             @endif
         </div>
     </div>
+
+    @if ($allowed && $hasKey && (! $canUseApi || ! $canUseReseller))
+        <div class="notice">
+            This plan is for your own server. Free plans cannot sell hosting, and API access and the reseller system need the Pro plan ($20/month or $216/year).
+            @if ($pricingUrl)
+                <a href="{{ $pricingUrl }}" target="_blank" rel="noopener">See the Pro plan</a>
+            @endif
+        </div>
+    @endif
 
     <div class="panel">
         <h2>Activate a license</h2>

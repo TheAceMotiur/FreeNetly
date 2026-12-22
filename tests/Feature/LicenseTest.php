@@ -39,6 +39,8 @@ class LicenseTest extends TestCase
             'plan_slug' => 'pro',
             'expires_at' => now()->addMonth()->toIso8601String(),
             'max_ips' => 5,
+            'allows_api' => true,
+            'allows_reseller' => true,
             'activated_ips' => ['203.0.113.10'],
             'activations' => [],
             'features' => [],
@@ -194,6 +196,56 @@ class LicenseTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$plain)
             ->getJson('/api/v1/sites')
             ->assertOk();
+    }
+
+    public function test_the_api_and_reseller_need_the_pro_plan(): void
+    {
+        $this->requireLicense();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [, $plain] = ApiToken::issue($admin, 'test');
+
+        Http::fake([
+            self::BILLING_URL.'/api/v1/licenses/activate' => Http::response($this->activatedResponse([
+                'plan' => 'Free',
+                'plan_slug' => 'free',
+                'max_ips' => 1,
+                'allows_api' => false,
+                'allows_reseller' => false,
+            ])),
+        ]);
+
+        $this->actingAs($admin)
+            ->post('/license', ['license_key' => 'FNET-FREE-0001'])
+            ->assertRedirect(route('dashboard'));
+
+        $this->withHeader('Authorization', 'Bearer '.$plain)
+            ->getJson('/api/v1/sites')
+            ->assertForbidden()
+            ->assertJsonPath('reason', 'pro_required');
+
+        $this->actingAs($admin)->get('/api-tokens')->assertForbidden();
+        $this->actingAs($admin)->get('/admin/api')->assertForbidden();
+        $this->actingAs($admin)->get('/admin/resellers')->assertForbidden();
+
+        $this->actingAs($admin)->get(route('license.show'))
+            ->assertOk()
+            ->assertSee('Free')
+            ->assertSee('Pro plan only')
+            ->assertSee('See the Pro plan');
+    }
+
+    public function test_a_pro_license_opens_the_api_and_reseller_routes(): void
+    {
+        $this->requireLicense();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->activate($admin);
+
+        $this->actingAs($admin)->get('/api-tokens')->assertOk();
+        $this->actingAs($admin)->get('/admin/api')->assertOk();
+        $this->actingAs($admin)->get('/admin/resellers')->assertOk();
+        $this->actingAs($admin)->get(route('license.show'))
+            ->assertOk()
+            ->assertSee('Included');
     }
 
     public function test_the_license_page_can_refresh_the_check(): void
