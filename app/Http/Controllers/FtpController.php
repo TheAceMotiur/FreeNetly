@@ -132,7 +132,7 @@ class FtpController extends Controller
             ->with('ftp_login', [
                 'username' => $account->username,
                 'password' => $account->getAttribute('password'),
-                'host' => $website->domain,
+                'host' => $this->host($request),
             ]);
     }
 
@@ -162,7 +162,7 @@ class FtpController extends Controller
             ->with('ftp_login', [
                 'username' => $ftpAccount->username,
                 'password' => $password,
-                'host' => $ftpAccount->website?->domain ?? 'this server',
+                'host' => $this->host($request),
             ]);
     }
 
@@ -228,5 +228,20 @@ class FtpController extends Controller
 
         return redirect()->route('ftp.connections')
             ->with('status', 'The FTP connection of '.$login.' is closed.');
+    }
+
+    /**
+     * The server address for the FTP login box. Use the IP address, not a
+     * domain, so the login works before the DNS record is ready.
+     */
+    private function host(Request $request): string
+    {
+        $ip = trim((string) config('panel.dns_ip'));
+
+        if ($ip === '') {
+            $ip = (string) ($request->server('SERVER_ADDR') ?: '127.0.0.1');
+        }
+
+        return $ip;
     }
 }

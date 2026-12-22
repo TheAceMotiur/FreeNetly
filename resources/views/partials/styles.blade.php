@@ -113,6 +113,11 @@ form.inline{display:inline}
 .field{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
 .field label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#374151;flex:1;min-width:220px}
 input[type=text],input[type=email],input[type=password],input[type=search],input[type=number]{width:100%;padding:9px 11px;border:1px solid #d3d7e3;border-radius:8px;font:inherit;background:#fff}
+.pw-wrap{position:relative;display:inline-flex;align-items:center;max-width:100%}
+.field label .pw-wrap{display:flex;width:100%}
+.pw-wrap input[type=password],.pw-wrap input[type=text]{padding-right:88px}
+.pw-gen{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;border-radius:6px;background:#eef1fb;color:var(--accent-dark);font:inherit;font-size:12px;font-weight:600;line-height:1.2;padding:5px 8px;cursor:pointer}
+.pw-gen:hover{background:#dfe5fb}
 select{width:100%;padding:9px 11px;border:1px solid #d3d7e3;border-radius:8px;font:inherit;background:#fff}
 input:focus,select:focus{outline:2px solid #c9d3fa;border-color:var(--accent)}
 

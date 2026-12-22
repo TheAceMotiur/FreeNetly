@@ -119,6 +119,7 @@ class FtpToolsTest extends TestCase
     {
         $user = $this->account();
         $site = $this->site($user);
+        config(['panel.dns_ip' => '203.0.113.10']);
 
         $ftp = Mockery::mock(FtpAccounts::class);
         $ftp->shouldReceive('create')->once()->andReturnUsing(function (User $owner, Website $website, string $username, ?string $password): FtpAccount {
@@ -144,6 +145,7 @@ class FtpToolsTest extends TestCase
             ->assertSessionHas('ftp_login');
 
         $this->assertSame('MySecret99', session('ftp_login')['password']);
+        $this->assertSame('203.0.113.10', session('ftp_login')['host']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'ftp.create']);
     }
 
@@ -209,11 +211,11 @@ class FtpToolsTest extends TestCase
         $site = $this->site($user);
 
         $helper = Mockery::mock(PanelHelper::class);
-        $helper->shouldReceive('run')->once()
-            ->with('ftp:create', 'shop', 'MySecret99', 'example.com')
+        $helper->shouldReceive('runInput')->once()
+            ->with('MySecret99', 'ftp:create', 'shop', 'example.com')
             ->andReturn('The FTP account shop is ready.');
-        $helper->shouldReceive('run')->once()
-            ->with('ftp:create', 'media', Mockery::on(fn (string $password): bool => strlen($password) === 16 && ! str_contains($password, ':')), 'example.com')
+        $helper->shouldReceive('runInput')->once()
+            ->with(Mockery::on(fn (string $password): bool => strlen($password) === 16 && ! str_contains($password, ':')), 'ftp:create', 'media', 'example.com')
             ->andReturn('The FTP account media is ready.');
         $this->app->instance(PanelHelper::class, $helper);
 

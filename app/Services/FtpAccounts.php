@@ -24,7 +24,8 @@ class FtpAccounts
         $username = Str::lower(trim($username));
         $password = $password !== null && $password !== '' ? $password : Str::password(16, symbols: false);
 
-        $this->helper->run('ftp:create', $username, $password, $website->domain);
+        // The password goes on standard input, so it is not in the process list.
+        $this->helper->runInput($password, 'ftp:create', $username, $website->domain);
 
         $account = FtpAccount::create([
             'user_id' => $user->id,

@@ -24,8 +24,7 @@
                     </label>
                     <label>
                         Password (optional)
-                        <input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="64"
-                               placeholder="Leave empty to make one">
+                        <x-password-input placeholder="Leave empty to make one" aria-label="Password" />
                     </label>
                     <label style="max-width:240px">
                         Website
@@ -40,9 +39,10 @@
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
                     Pick any user name and password. The user name uses letters, numbers, dots, dashes and _
                     (1 to 32 characters). Capitals become lower case. The login opens in the site folder.
-                    Leave the password empty to make a random one. The login and password are shown once on the
-                    Manage FTP page. You can change the password later with Set password; the account and its
-                    files stay.
+                    Type your own password, or press Generate inside the password box. Leave the password empty
+                    to make a random one. The panel uses the password that you type. The login and password are
+                    shown once on the Manage FTP page. You can change the password later with Set password; the
+                    account and its files stay.
                     @if ($package)
                         FTP accounts used: {{ $used }} of {{ $package->ftp_accounts }}.
                     @endif

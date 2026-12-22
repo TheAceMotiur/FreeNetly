@@ -46,8 +46,7 @@
                         <div class="row-actions">
                             <form method="POST" action="{{ route('ftp.password', $account) }}" class="inline">
                                 @csrf
-                                <input type="password" name="password" minlength="8" maxlength="64" autocomplete="new-password"
-                                       placeholder="new password (empty = random)" aria-label="New password for {{ $account->username }}">
+                                <x-password-input placeholder="new password (empty = random)" aria-label="New password for {{ $account->username }}" />
                                 <button type="submit" class="btn ghost small">Set password</button>
                             </form>
                             <form method="POST" action="{{ route('ftp.destroy', $account) }}" class="inline"

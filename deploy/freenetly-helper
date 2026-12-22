@@ -2769,13 +2769,16 @@ EOF
 
     ftp:create)
         name="${1:-}"
-        password="${2:-}"
-        domain=$(require_domain "${3:-}")
+        domain=$(require_domain "${2:-}")
         user=$(site_user "$domain")
 
         if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || [[ "$name" =~ ^[0-9]+$ ]]; then
             fail "The FTP name uses 1 to 32 letters, numbers, dots, dashes or _ and needs a letter."
         fi
+
+        # The password comes on standard input, so it stays out of the
+        # process list and the logs.
+        IFS= read -r password || true
 
         if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 64 ]; then
             fail "The FTP password must have 8 to 64 characters."
