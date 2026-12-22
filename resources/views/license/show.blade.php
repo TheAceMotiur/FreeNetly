@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends($adminPanel ? 'layouts.whm' : 'layouts.app')
 
 @section('title', 'License')
 

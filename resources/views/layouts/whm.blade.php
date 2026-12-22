@@ -198,7 +198,7 @@
                     <a href="{{ $adminBase }}/activity" class="{{ request()->routeIs('activity.*') ? 'active' : '' }}">
                         <x-icon name="list" /> Activity log
                     </a>
-                    <a href="{{ route('license.show') }}" class="{{ request()->routeIs('license.*') ? 'active' : '' }}">
+                    <a href="{{ $adminBase }}/license" class="{{ request()->routeIs('license.*') ? 'active' : '' }}">
                         <x-icon name="lock" /> License
                     </a>
                 </div>

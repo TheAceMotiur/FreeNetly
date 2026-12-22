@@ -4,18 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Services\Audit;
 use App\Services\BillingLicense;
+use App\Services\PanelPorts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class LicenseController extends Controller
 {
-    public function show(BillingLicense $license): View
+    public function show(Request $request, BillingLicense $license): View
     {
         $state = $license->state();
         $url = $license->billingUrl();
 
         return view('license.show', [
+            'adminPanel' => PanelPorts::isAdminPort($request),
             'state' => $state,
             'status' => $state['status'],
             'serverIp' => $license->serverIp(),
