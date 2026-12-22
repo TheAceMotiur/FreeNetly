@@ -258,9 +258,18 @@ fix_owner() {
 
 site_ftp_users() {
     local domain="$1"
+    local name
 
-    getent passwd | awk -F: -v home="$WEB_ROOT/$domain" \
-        '$6 == home && $1 ~ /^ftp_/ { print $1 }'
+    [ -f /etc/vsftpd.userlist ] || return 0
+
+    getent passwd | awk -F: -v home="$WEB_ROOT/$domain" '$6 == home { print $1 }' \
+        | while IFS= read -r name; do
+            [ -n "$name" ] || continue
+
+            if grep -qxF "$name" /etc/vsftpd.userlist; then
+                printf '%s\n' "$name"
+            fi
+        done
 }
 
 site_cron_file() {
@@ -2764,8 +2773,8 @@ EOF
         domain=$(require_domain "${3:-}")
         user=$(site_user "$domain")
 
-        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
-            fail "The FTP name must start with ftp_ and use lower case letters, numbers and _."
+        if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || [[ "$name" =~ ^[0-9]+$ ]]; then
+            fail "The FTP name uses 1 to 32 letters, numbers, dots, dashes or _ and needs a letter."
         fi
 
         if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 64 ]; then
@@ -2799,8 +2808,12 @@ EOF
     ftp:passwd)
         name="${1:-}"
 
-        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
+        if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || [[ "$name" =~ ^[0-9]+$ ]]; then
             fail "The FTP name is not valid."
+        fi
+
+        if [ ! -f /etc/vsftpd.userlist ] || ! grep -qxF "$name" /etc/vsftpd.userlist; then
+            fail "The FTP user is missing."
         fi
 
         if ! id -u "$name" >/dev/null 2>&1; then
@@ -2826,8 +2839,12 @@ EOF
     ftp:delete)
         name="${1:-}"
 
-        if [[ ! "$name" =~ ^ftp_[a-z0-9][a-z0-9_]{2,28}$ ]]; then
+        if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]{0,31}$ ]] || [[ "$name" =~ ^[0-9]+$ ]]; then
             fail "The FTP name is not valid."
+        fi
+
+        if [ ! -f /etc/vsftpd.userlist ] || ! grep -qxF "$name" /etc/vsftpd.userlist; then
+            fail "The FTP user is missing."
         fi
 
         # Close open sessions first, then remove the login.
@@ -2838,7 +2855,8 @@ EOF
         fi
 
         if [ -f /etc/vsftpd.userlist ]; then
-            sed -i "/^${name}$/d" /etc/vsftpd.userlist
+            escaped=$(regex_escape "$name")
+            sed -i "/^${escaped}$/d" /etc/vsftpd.userlist
         fi
 
         systemctl restart vsftpd >/dev/null 2>&1 || true
@@ -2862,10 +2880,9 @@ EOF
             login=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)
 
             # Only panel FTP logins are shown. The listener runs as root.
-            case "$login" in
-                ftp_*) ;;
-                *) continue ;;
-            esac
+            if [ ! -f /etc/vsftpd.userlist ] || ! grep -qxF "$login" /etc/vsftpd.userlist; then
+                continue
+            fi
 
             ip=$(printf '%s' "$args" | awk '{ print $2 }')
             ip="${ip%:}"
@@ -2892,10 +2909,9 @@ EOF
         uid=$(awk '/^Uid:/ { print $2; exit }' "/proc/$pid/status" 2>/dev/null || true)
         login=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)
 
-        case "$login" in
-            ftp_*) ;;
-            *) fail "The FTP connection is not open." ;;
-        esac
+        if [ ! -f /etc/vsftpd.userlist ] || ! grep -qxF "$login" /etc/vsftpd.userlist; then
+            fail "The FTP connection is not open."
+        fi
 
         kill -TERM "$pid" 2>/dev/null || fail "The FTP connection could not be closed."
         echo "The FTP connection of $login is closed."

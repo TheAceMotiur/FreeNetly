@@ -19,8 +19,8 @@
                 <div class="field">
                     <label>
                         User name
-                        <input type="text" name="username" value="{{ old('username') }}" required maxlength="33"
-                               pattern="ftp_[a-z0-9][a-z0-9_]{2,28}" placeholder="ftp_files" autocomplete="off">
+                        <input type="text" name="username" value="{{ old('username') }}" required maxlength="32"
+                               placeholder="yourname" autocomplete="off">
                     </label>
                     <label>
                         Password (optional)
@@ -38,8 +38,8 @@
                     <button type="submit" class="btn">Add FTP account</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    Pick your own user name and password. The user name starts with ftp_ and uses lower case
-                    letters, numbers and _ (3 to 29 letters after ftp_). The login opens in the site folder.
+                    Pick any user name and password. The user name uses letters, numbers, dots, dashes and _
+                    (1 to 32 characters). Capitals become lower case. The login opens in the site folder.
                     Leave the password empty to make a random one. The login and password are shown once on the
                     Manage FTP page. You can change the password later with Set password; the account and its
                     files stay.

@@ -147,11 +147,28 @@ class FtpToolsTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'ftp.create']);
     }
 
-    public function test_the_ftp_user_name_needs_the_prefix_and_must_be_free(): void
+    public function test_the_ftp_user_name_can_be_any_free_name(): void
     {
         $user = $this->account();
         $site = $this->site($user);
         $this->ftpAccount($user, $site, 'ftp_files');
+
+        $ftp = Mockery::mock(FtpAccounts::class);
+        $ftp->shouldReceive('create')->once()
+            ->with(Mockery::type(User::class), Mockery::type(Website::class), 'files', null)
+            ->andReturnUsing(function (User $owner, Website $website, string $username): FtpAccount {
+                return FtpAccount::create([
+                    'user_id' => $owner->id,
+                    'website_id' => $website->id,
+                    'username' => $username,
+                    'home' => '/var/www/'.$website->domain,
+                ]);
+            });
+        $this->app->instance(FtpAccounts::class, $ftp);
+
+        $this->actingAs($user)
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'files'])
+            ->assertRedirect(route('ftp.index'));
 
         $ftp = Mockery::mock(FtpAccounts::class);
         $ftp->shouldNotReceive('create');
@@ -159,13 +176,13 @@ class FtpToolsTest extends TestCase
 
         $this->actingAs($user)
             ->from(route('ftp.add'))
-            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'files'])
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'ftp_files'])
             ->assertRedirect(route('ftp.add'))
             ->assertSessionHasErrors('username');
 
         $this->actingAs($user)
             ->from(route('ftp.add'))
-            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'ftp_files'])
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'bad name!'])
             ->assertRedirect(route('ftp.add'))
             ->assertSessionHasErrors('username');
     }
@@ -193,19 +210,19 @@ class FtpToolsTest extends TestCase
 
         $helper = Mockery::mock(PanelHelper::class);
         $helper->shouldReceive('run')->once()
-            ->with('ftp:create', 'ftp_shop', 'MySecret99', 'example.com')
-            ->andReturn('The FTP account ftp_shop is ready.');
+            ->with('ftp:create', 'shop', 'MySecret99', 'example.com')
+            ->andReturn('The FTP account shop is ready.');
         $helper->shouldReceive('run')->once()
-            ->with('ftp:create', 'ftp_media', Mockery::on(fn (string $password): bool => strlen($password) === 16 && ! str_contains($password, ':')), 'example.com')
-            ->andReturn('The FTP account ftp_media is ready.');
+            ->with('ftp:create', 'media', Mockery::on(fn (string $password): bool => strlen($password) === 16 && ! str_contains($password, ':')), 'example.com')
+            ->andReturn('The FTP account media is ready.');
         $this->app->instance(PanelHelper::class, $helper);
 
         $ftp = app(FtpAccounts::class);
-        $account = $ftp->create($user, $site, 'ftp_shop', 'MySecret99');
-        $this->assertSame('ftp_shop', $account->username);
+        $account = $ftp->create($user, $site, 'shop', 'MySecret99');
+        $this->assertSame('shop', $account->username);
         $this->assertSame('MySecret99', $account->getAttribute('password'));
 
-        $random = $ftp->create($user, $site, 'ftp_media');
+        $random = $ftp->create($user, $site, 'media');
         $this->assertSame(16, strlen($random->getAttribute('password')));
     }
 

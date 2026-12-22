@@ -95,10 +95,12 @@ class FtpController extends Controller
 
         $data = $request->validate([
             'website_id' => ['required', 'integer', 'exists:websites,id'],
-            'username' => ['required', 'string', 'regex:/^ftp_[a-z0-9][a-z0-9_]{2,28}$/', 'unique:ftp_accounts,username'],
+            'username' => ['required', 'string', 'max:32', 'regex:/^[a-z0-9][a-z0-9._-]*$/', 'not_regex:/^[0-9]+$/', 'unique:ftp_accounts,username'],
             'password' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[^\r\n:]+$/'],
         ], [
-            'username.regex' => 'The FTP user name starts with ftp_ and uses 3 to 29 lower case letters, numbers or _.',
+            'username.max' => 'The FTP user name can have at most 32 characters.',
+            'username.regex' => 'The FTP user name uses letters, numbers, dots, dashes or _ and starts with a letter or number.',
+            'username.not_regex' => 'The FTP user name needs at least one letter.',
             'username.unique' => 'This FTP user name is already used. Pick another one.',
             'password.min' => 'The FTP password must have 8 to 64 characters.',
             'password.max' => 'The FTP password must have 8 to 64 characters.',
