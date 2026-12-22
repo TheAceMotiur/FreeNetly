@@ -1395,6 +1395,15 @@ SQL
     if dovecot_is_24; then
         rm -f /etc/dovecot/dovecot-sql.conf.ext
 
+        # Debian and Ubuntu Dovecot 2.4 packages put mbox defaults in
+        # 10-mail.conf, including mail_inbox_path = /var/mail/%{user}. The mail
+        # user cannot write to /var/mail, so Dovecot cannot make the INBOX.
+        # Comment out these package defaults. 90-freenetly.conf sets our values.
+        if [ -f /etc/dovecot/conf.d/10-mail.conf ]; then
+            sed -i -E 's/^[[:space:]]*(mail_driver|mail_home|mail_path|mail_inbox_path)[[:space:]]*=/# &/' \
+                /etc/dovecot/conf.d/10-mail.conf 2>/dev/null || true
+        fi
+
         cat > /etc/dovecot/conf.d/90-freenetly.conf <<EOF
 # Written by the FreeNetly panel.
 sql_driver = mysql
@@ -1420,6 +1429,7 @@ userdb sql {
 mail_driver = maildir
 mail_home = /var/mail/homes/%{user | domain}/%{user | username}
 mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}
+mail_inbox_path = /var/mail/vhosts/%{user | domain}/%{user | username}
 mail_uid = 5000
 mail_gid = 5000
 
