@@ -222,14 +222,12 @@ return [
     | License
     |--------------------------------------------------------------------------
     |
-    | The panel checks its license with the FreeNetly billing app. The
-    | license key, billing server URL and API key can also be saved on the
-    | License page. These values are the first start values.
+    | The panel checks its license with the FreeNetly billing app at
+    | https://freenetly.com. The license key can also be saved on the
+    | License page. This value is the first start value.
     |
     */
 
-    'billing_url' => env('PANEL_BILLING_URL', ''),
-    'billing_api_key' => env('PANEL_BILLING_API_KEY', ''),
     'license_key' => env('PANEL_LICENSE_KEY', ''),
 
     /*
