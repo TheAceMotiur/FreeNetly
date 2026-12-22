@@ -21,7 +21,6 @@ class LicenseController extends Controller
             'serverIp' => $license->serverIp(),
             'billingUrl' => $url,
             'licenseKey' => $license->licenseKey(),
-            'hasApiKey' => $license->hasApiKey(),
             'manageUrl' => $url !== '' ? $url.'/licenses' : null,
             'pricingUrl' => $url !== '' ? $url.'/pricing' : null,
         ]);
@@ -31,18 +30,12 @@ class LicenseController extends Controller
     {
         $data = $request->validate([
             'license_key' => ['required', 'string', 'max:100'],
-            'billing_url' => ['nullable', 'string', 'max:200', 'url:http,https'],
-            'api_key' => ['nullable', 'string', 'max:200'],
         ]);
 
-        $result = $license->activate(
-            $data['license_key'],
-            (string) ($data['billing_url'] ?? ''),
-            (string) ($data['api_key'] ?? ''),
-        );
+        $result = $license->activate($data['license_key']);
 
         if (! $result['ok']) {
-            return back()->withInput($request->only('license_key', 'billing_url'))->with('error', $result['message']);
+            return back()->withInput($request->only('license_key'))->with('error', $result['message']);
         }
 
         Audit::log('license.activate', 'Activated the panel license');

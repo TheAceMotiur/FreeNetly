@@ -87,10 +87,6 @@
                     </td>
                 </tr>
                 <tr>
-                    <th>API key</th>
-                    <td>{{ $hasApiKey ? 'Saved' : 'Not set' }}</td>
-                </tr>
-                <tr>
                     <th>Trial</th>
                     <td>
                         @if ($trial['enabled'] && $trial['started_at'])
@@ -142,7 +138,6 @@
         <p class="muted" style="margin:0 0 12px">
             Buy a plan on the FreeNetly billing website, then paste the license key here.
             The panel sends this server IP (<code>{{ $serverIp }}</code>) to the billing app.
-            The API key is on the billing website under Admin → Settings.
         </p>
 
         <form method="POST" action="{{ route('license.activate') }}">
@@ -152,17 +147,6 @@
                     License key
                     <input type="text" name="license_key" value="{{ old('license_key', $licenseKey) }}" required
                            autocomplete="off" spellcheck="false" placeholder="FNET-XXXX-XXXX-XXXX-XXXX">
-                </label>
-            </div>
-            <div class="field">
-                <label>
-                    Billing server URL
-                    <input type="text" name="billing_url" value="{{ old('billing_url', $billingUrl) }}"
-                           autocomplete="off" spellcheck="false" placeholder="https://billing.example.com">
-                </label>
-                <label>
-                    API key {{ $hasApiKey ? '(saved, leave empty to keep it)' : '(optional)' }}
-                    <input type="password" name="api_key" value="" autocomplete="new-password" placeholder="{{ $hasApiKey ? 'Saved' : 'X-API-Key from the billing website' }}">
                 </label>
             </div>
             <button type="submit" class="btn">Save and activate</button>
