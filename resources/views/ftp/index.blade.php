@@ -44,10 +44,11 @@
                     <td class="muted" data-label="Folder">{{ $account->home }}</td>
                     <td style="text-align:right">
                         <div class="row-actions">
-                            <form method="POST" action="{{ route('ftp.password', $account) }}" class="inline"
-                                  onsubmit="return confirm('Set a new password for {{ $account->username }}? The files stay.');">
+                            <form method="POST" action="{{ route('ftp.password', $account) }}" class="inline">
                                 @csrf
-                                <button type="submit" class="btn ghost small">New password</button>
+                                <input type="password" name="password" minlength="8" maxlength="64" autocomplete="new-password"
+                                       placeholder="new password (empty = random)" aria-label="New password for {{ $account->username }}">
+                                <button type="submit" class="btn ghost small">Set password</button>
                             </form>
                             <form method="POST" action="{{ route('ftp.destroy', $account) }}" class="inline"
                                   onsubmit="return confirm('Remove the FTP account {{ $account->username }}?');">

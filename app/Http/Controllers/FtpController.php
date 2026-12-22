@@ -8,6 +8,7 @@ use App\Services\Audit;
 use App\Services\FtpAccounts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -88,9 +89,20 @@ class FtpController extends Controller
     {
         $user = $request->user();
 
+        $request->merge([
+            'username' => Str::lower(trim((string) $request->input('username'))),
+        ]);
+
         $data = $request->validate([
             'website_id' => ['required', 'integer', 'exists:websites,id'],
-            'name' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'username' => ['required', 'string', 'regex:/^ftp_[a-z0-9][a-z0-9_]{2,28}$/', 'unique:ftp_accounts,username'],
+            'password' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[^\r\n:]+$/'],
+        ], [
+            'username.regex' => 'The FTP user name starts with ftp_ and uses 3 to 29 lower case letters, numbers or _.',
+            'username.unique' => 'This FTP user name is already used. Pick another one.',
+            'password.min' => 'The FTP password must have 8 to 64 characters.',
+            'password.max' => 'The FTP password must have 8 to 64 characters.',
+            'password.regex' => 'The FTP password cannot contain a colon (:) or line breaks.',
         ]);
 
         $website = Website::findOrFail($data['website_id']);
@@ -104,7 +116,7 @@ class FtpController extends Controller
         }
 
         try {
-            $account = $ftp->create($owner, $website, $data['name']);
+            $account = $ftp->create($owner, $website, $data['username'], $data['password'] ?? null);
         } catch (RuntimeException $exception) {
             report($exception);
 
@@ -126,8 +138,16 @@ class FtpController extends Controller
     {
         abort_unless($request->user()->isAdmin() || $ftpAccount->user_id === $request->user()->id, 403);
 
+        $data = $request->validate([
+            'password' => ['nullable', 'string', 'min:8', 'max:64', 'regex:/^[^\r\n:]+$/'],
+        ], [
+            'password.min' => 'The FTP password must have 8 to 64 characters.',
+            'password.max' => 'The FTP password must have 8 to 64 characters.',
+            'password.regex' => 'The FTP password cannot contain a colon (:) or line breaks.',
+        ]);
+
         try {
-            $password = $ftp->resetPassword($ftpAccount);
+            $password = $ftp->resetPassword($ftpAccount, $data['password'] ?? null);
         } catch (RuntimeException $exception) {
             report($exception);
 

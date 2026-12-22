@@ -15,10 +15,14 @@ class FtpAccounts
 {
     public function __construct(private readonly PanelHelper $helper) {}
 
-    public function create(User $user, Website $website, string $name): FtpAccount
+    /**
+     * Create a login with the given user name. The password is optional:
+     * an empty password makes a random one.
+     */
+    public function create(User $user, Website $website, string $username, ?string $password = null): FtpAccount
     {
-        $username = 'ftp_'.$this->slug($name).'_'.Str::lower(Str::random(4));
-        $password = Str::password(16, symbols: false);
+        $username = Str::lower(trim($username));
+        $password = $password !== null && $password !== '' ? $password : Str::password(16, symbols: false);
 
         $this->helper->run('ftp:create', $username, $password, $website->domain);
 
@@ -40,9 +44,9 @@ class FtpAccounts
      * Set a new password for an existing login. The account, the home folder
      * and the files stay as they are.
      */
-    public function resetPassword(FtpAccount $account): string
+    public function resetPassword(FtpAccount $account, ?string $password = null): string
     {
-        $password = Str::password(16, symbols: false);
+        $password = $password !== null && $password !== '' ? $password : Str::password(16, symbols: false);
 
         // The password goes on standard input, so it is not in the process list.
         $this->helper->runInput($password, 'ftp:passwd', $account->username);
@@ -94,12 +98,5 @@ class FtpAccounts
     public function disconnect(int $pid): void
     {
         $this->helper->run('ftp:disconnect', (string) $pid);
-    }
-
-    private function slug(string $name): string
-    {
-        $slug = Str::lower(preg_replace('/[^A-Za-z0-9]+/', '_', $name) ?? '');
-
-        return trim($slug, '_') ?: 'user';
     }
 }

@@ -194,7 +194,7 @@ class PanelHardeningTest extends TestCase
 
         $this->actingAs($user)
             ->from(route('ftp.index'))
-            ->post(route('ftp.store'), ['website_id' => $site->id, 'name' => 'files'])
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'ftp_files'])
             ->assertSessionHas('error');
 
         $this->assertDatabaseCount('ftp_accounts', 0);

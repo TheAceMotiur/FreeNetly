@@ -95,6 +95,8 @@ class FtpToolsTest extends TestCase
             ->assertSee('Add an FTP account')
             ->assertSee(route('ftp.store'), false)
             ->assertSee('example.com')
+            ->assertSee('name="username"', false)
+            ->assertSee('name="password"', false)
             ->assertSee('FTP accounts used: 0 of');
     }
 
@@ -119,14 +121,17 @@ class FtpToolsTest extends TestCase
         $site = $this->site($user);
 
         $ftp = Mockery::mock(FtpAccounts::class);
-        $ftp->shouldReceive('create')->once()->andReturnUsing(function (User $owner, Website $website, string $name): FtpAccount {
+        $ftp->shouldReceive('create')->once()->andReturnUsing(function (User $owner, Website $website, string $username, ?string $password): FtpAccount {
+            $this->assertSame('ftp_files', $username);
+            $this->assertSame('MySecret99', $password);
+
             $account = FtpAccount::create([
                 'user_id' => $owner->id,
                 'website_id' => $website->id,
-                'username' => 'ftp_'.$name.'_abcd',
+                'username' => $username,
                 'home' => '/var/www/'.$website->domain,
             ]);
-            $account->setAttribute('password', 'Abcd1234Efgh5678');
+            $account->setAttribute('password', $password);
 
             return $account;
         });
@@ -134,12 +139,94 @@ class FtpToolsTest extends TestCase
 
         $this->actingAs($user)
             ->from(route('ftp.add'))
-            ->post(route('ftp.store'), ['website_id' => $site->id, 'name' => 'files'])
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'FTP_Files', 'password' => 'MySecret99'])
             ->assertRedirect(route('ftp.index'))
             ->assertSessionHas('ftp_login');
 
-        $this->assertSame('Abcd1234Efgh5678', session('ftp_login')['password']);
+        $this->assertSame('MySecret99', session('ftp_login')['password']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'ftp.create']);
+    }
+
+    public function test_the_ftp_user_name_needs_the_prefix_and_must_be_free(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user);
+        $this->ftpAccount($user, $site, 'ftp_files');
+
+        $ftp = Mockery::mock(FtpAccounts::class);
+        $ftp->shouldNotReceive('create');
+        $this->app->instance(FtpAccounts::class, $ftp);
+
+        $this->actingAs($user)
+            ->from(route('ftp.add'))
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'files'])
+            ->assertRedirect(route('ftp.add'))
+            ->assertSessionHasErrors('username');
+
+        $this->actingAs($user)
+            ->from(route('ftp.add'))
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'ftp_files'])
+            ->assertRedirect(route('ftp.add'))
+            ->assertSessionHasErrors('username');
+    }
+
+    public function test_a_custom_ftp_password_needs_8_to_64_characters(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user);
+
+        $ftp = Mockery::mock(FtpAccounts::class);
+        $ftp->shouldNotReceive('create');
+        $this->app->instance(FtpAccounts::class, $ftp);
+
+        $this->actingAs($user)
+            ->from(route('ftp.add'))
+            ->post(route('ftp.store'), ['website_id' => $site->id, 'username' => 'ftp_files', 'password' => 'short'])
+            ->assertRedirect(route('ftp.add'))
+            ->assertSessionHasErrors('password');
+    }
+
+    public function test_the_service_uses_the_custom_user_and_password_or_makes_a_random_one(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user);
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('run')->once()
+            ->with('ftp:create', 'ftp_shop', 'MySecret99', 'example.com')
+            ->andReturn('The FTP account ftp_shop is ready.');
+        $helper->shouldReceive('run')->once()
+            ->with('ftp:create', 'ftp_media', Mockery::on(fn (string $password): bool => strlen($password) === 16 && ! str_contains($password, ':')), 'example.com')
+            ->andReturn('The FTP account ftp_media is ready.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $ftp = app(FtpAccounts::class);
+        $account = $ftp->create($user, $site, 'ftp_shop', 'MySecret99');
+        $this->assertSame('ftp_shop', $account->username);
+        $this->assertSame('MySecret99', $account->getAttribute('password'));
+
+        $random = $ftp->create($user, $site, 'ftp_media');
+        $this->assertSame(16, strlen($random->getAttribute('password')));
+    }
+
+    public function test_a_password_can_be_set_to_a_custom_value_or_kept_random(): void
+    {
+        $user = $this->account();
+        $site = $this->site($user);
+        $account = $this->ftpAccount($user, $site, 'ftp_files');
+
+        $helper = Mockery::mock(PanelHelper::class);
+        $helper->shouldReceive('runInput')->once()
+            ->with('MyNewPass77', 'ftp:passwd', 'ftp_files')
+            ->andReturn('The FTP password is changed.');
+        $helper->shouldReceive('runInput')->once()
+            ->with(Mockery::on(fn (string $password): bool => strlen($password) === 16), 'ftp:passwd', 'ftp_files')
+            ->andReturn('The FTP password is changed.');
+        $this->app->instance(PanelHelper::class, $helper);
+
+        $ftp = app(FtpAccounts::class);
+        $this->assertSame('MyNewPass77', $ftp->resetPassword($account, 'MyNewPass77'));
+        $this->assertSame(16, strlen($ftp->resetPassword($account)));
     }
 
     public function test_ftp_connections_lists_only_the_own_sessions(): void

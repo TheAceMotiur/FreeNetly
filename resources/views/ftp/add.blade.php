@@ -18,23 +18,31 @@
                 @csrf
                 <div class="field">
                     <label>
-                        Name
-                        <input type="text" name="name" value="{{ old('name') }}" required maxlength="30" placeholder="files">
+                        User name
+                        <input type="text" name="username" value="{{ old('username') }}" required maxlength="33"
+                               pattern="ftp_[a-z0-9][a-z0-9_]{2,28}" placeholder="ftp_files" autocomplete="off">
+                    </label>
+                    <label>
+                        Password (optional)
+                        <input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="64"
+                               placeholder="Leave empty to make one">
                     </label>
                     <label style="max-width:240px">
                         Website
                         <select name="website_id" required>
                             @foreach ($websites as $site)
-                                <option value="{{ $site->id }}">{{ $site->domain }}</option>
+                                <option value="{{ $site->id }}" @selected((string) old('website_id') === (string) $site->id)>{{ $site->domain }}</option>
                             @endforeach
                         </select>
                     </label>
                     <button type="submit" class="btn">Add FTP account</button>
                 </div>
                 <p class="muted" style="font-size:13px;margin:0 0 12px">
-                    The login starts with ftp_ and opens in the site folder. The new password is shown once
-                    on the Manage FTP page. A forgotten password can be replaced with "New password";
-                    the account and its files stay.
+                    Pick your own user name and password. The user name starts with ftp_ and uses lower case
+                    letters, numbers and _ (3 to 29 letters after ftp_). The login opens in the site folder.
+                    Leave the password empty to make a random one. The login and password are shown once on the
+                    Manage FTP page. You can change the password later with Set password; the account and its
+                    files stay.
                     @if ($package)
                         FTP accounts used: {{ $used }} of {{ $package->ftp_accounts }}.
                     @endif
