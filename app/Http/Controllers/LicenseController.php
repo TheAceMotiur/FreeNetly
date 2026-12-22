@@ -6,6 +6,7 @@ use App\Services\Audit;
 use App\Services\BillingLicense;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\View as ViewFacade;
 use Illuminate\View\View;
 
 class LicenseController extends Controller
@@ -14,6 +15,11 @@ class LicenseController extends Controller
     {
         $state = $license->state();
         $url = $license->billingUrl();
+        $canUseApi = $license->canUseApi($state);
+        $canUseReseller = $license->canUseReseller($state);
+
+        ViewFacade::share('licenseAllowsApi', $canUseApi);
+        ViewFacade::share('licenseAllowsReseller', $canUseReseller);
 
         return view('license.show', [
             'state' => $state,
@@ -21,6 +27,8 @@ class LicenseController extends Controller
             'serverIp' => $license->serverIp(),
             'billingUrl' => $url,
             'licenseKey' => $license->licenseKey(),
+            'canUseApi' => $canUseApi,
+            'canUseReseller' => $canUseReseller,
             'manageUrl' => $url !== '' ? $url.'/licenses' : null,
             'pricingUrl' => $url !== '' ? $url.'/pricing' : null,
         ]);

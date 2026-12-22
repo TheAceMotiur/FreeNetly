@@ -35,6 +35,19 @@ To start the trial again from today (for example on a test server), run
 4. When the server moves to a new IP, change the IP on the billing website
    under **My License**, then click **Check now** on the License page.
 
+## Plans and features
+
+The billing website sells two plans:
+
+- **Free** ($0): for your own server. Personal use only. No hosting resale.
+- **Pro** ($20/month or $216/year): adds API access and the reseller system,
+  so you can sell hosting.
+
+The panel gets `allows_api` and `allows_reseller` with the license answer.
+When one is false, the panel returns 403 for the API and reseller routes
+(`reason: pro_required`) and the License page shows the feature as Pro only.
+When `PANEL_LICENSE_REQUIRED=false`, all features are open.
+
 ## Checks and offline grace
 
 The panel asks the billing app again every `PANEL_LICENSE_CHECK_MINUTES`
@@ -69,8 +82,9 @@ the server). When it is empty, the panel uses the address of the request
 - `app/Services/BillingLicense.php`: the license check, activation and saved
   state.
 - `app/Http/Middleware/EnsureLicenseIsValid.php`: blocks signed-in pages and
-  the API when the license is not active. It is added to the `web` group in
-  `bootstrap/app.php`.
+  the API when the license is not active. It also blocks the API and the
+  reseller routes when the license is not Pro. It is added to the `web` group
+  in `bootstrap/app.php`.
 - `app/Http/Controllers/LicenseController.php` and
   `resources/views/license/show.blade.php`: the License page.
 - `routes/license.php`: the `/license` routes. They are loaded in

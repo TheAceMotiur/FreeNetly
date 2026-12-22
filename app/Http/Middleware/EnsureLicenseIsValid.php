@@ -28,14 +28,51 @@ class EnsureLicenseIsValid
             return $next($request);
         }
 
-        $state = app(BillingLicense::class)->state();
+        $license = app(BillingLicense::class);
+        $state = $license->state();
 
         if (! $api) {
             View::share('licenseNotice', $state['warning'] ?? null);
+            View::share('licenseAllowsApi', $license->canUseApi($state));
+            View::share('licenseAllowsReseller', $license->canUseReseller($state));
         }
 
         if ($state['allowed']) {
-            return $next($request);
+            $feature = match (true) {
+                $request->routeIs('api.*', 'api-tokens.*', 'admin.api.*') => 'api',
+                $request->routeIs('reseller.*', 'resellers.*') => 'reseller',
+                default => null,
+            };
+
+            if ($feature === null) {
+                return $next($request);
+            }
+
+            $pro = $feature === 'api'
+                ? $license->canUseApi($state)
+                : $license->canUseReseller($state);
+
+            if ($pro) {
+                return $next($request);
+            }
+
+            $message = match ($feature) {
+                'api' => 'API access is available on the Pro plan. Upgrade your license on freenetly.com.',
+                default => 'The reseller system is available on the Pro plan. Upgrade your license on freenetly.com.',
+            };
+
+            if ($api || $request->expectsJson()) {
+                return response()->json([
+                    'message' => $message,
+                    'reason' => 'pro_required',
+                ], 403);
+            }
+
+            if ($request->isMethod('GET')) {
+                abort(403, $message);
+            }
+
+            return back()->with('error', $message);
         }
 
         if ($api || $request->expectsJson()) {

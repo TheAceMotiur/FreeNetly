@@ -34,6 +34,42 @@ class BillingLicense
         return self::BILLING_URL;
     }
 
+    /**
+     * API access and the reseller system are Pro features. The billing
+     * answer has "allows_api" and "allows_reseller". When the license check
+     * is off, all features are open.
+     */
+    public function canUseApi(?array $state = null): bool
+    {
+        return $this->canUse('api', $state);
+    }
+
+    public function canUseReseller(?array $state = null): bool
+    {
+        return $this->canUse('reseller', $state);
+    }
+
+    private function canUse(string $feature, ?array $state = null): bool
+    {
+        $key = match ($feature) {
+            'api' => 'allows_api',
+            'reseller' => 'allows_reseller',
+            default => null,
+        };
+
+        if ($key === null) {
+            return false;
+        }
+
+        $state ??= $this->state();
+
+        if (! $state['required']) {
+            return true;
+        }
+
+        return $state['allowed'] && (bool) ($state['status'][$key] ?? false);
+    }
+
     public function licenseKey(): string
     {
         $saved = trim((string) PanelSetting::get(self::KEY_LICENSE, ''));
@@ -56,7 +92,7 @@ class BillingLicense
     }
 
     /**
-     * @return array{valid: bool, reason: ?string, plan: ?string, status: ?string, expires_at: ?string, max_ips: ?int, activated_ips: list<string>, reachable: bool, error: ?string, checked_at: ?string, last_valid_at: ?string}
+     * @return array{valid: bool, reason: ?string, plan: ?string, status: ?string, expires_at: ?string, max_ips: ?int, allows_api: bool, allows_reseller: bool, activated_ips: list<string>, reachable: bool, error: ?string, checked_at: ?string, last_valid_at: ?string}
      */
     public function status(): array
     {
@@ -67,6 +103,8 @@ class BillingLicense
             'status' => null,
             'expires_at' => null,
             'max_ips' => null,
+            'allows_api' => false,
+            'allows_reseller' => false,
             'activated_ips' => [],
             'reachable' => true,
             'error' => null,
@@ -86,6 +124,8 @@ class BillingLicense
         $data['reachable'] = (bool) $data['reachable'];
         $data['activated_ips'] = array_values((array) ($data['activated_ips'] ?? []));
         $data['max_ips'] = $data['max_ips'] === null ? null : (int) $data['max_ips'];
+        $data['allows_api'] = (bool) ($data['allows_api'] ?? false);
+        $data['allows_reseller'] = (bool) ($data['allows_reseller'] ?? false);
 
         return $data;
     }
@@ -327,6 +367,8 @@ class BillingLicense
             'status' => $data['status'] ?? null,
             'expires_at' => $data['expires_at'] ?? null,
             'max_ips' => isset($data['max_ips']) ? (int) $data['max_ips'] : null,
+            'allows_api' => (bool) ($data['allows_api'] ?? false),
+            'allows_reseller' => (bool) ($data['allows_reseller'] ?? false),
             'activated_ips' => array_values((array) ($data['activated_ips'] ?? [])),
             'reachable' => true,
             'error' => null,
@@ -385,6 +427,8 @@ class BillingLicense
                 'status' => null,
                 'expires_at' => null,
                 'max_ips' => null,
+                'allows_api' => false,
+                'allows_reseller' => false,
                 'activated_ips' => [],
                 'reachable' => true,
                 'error' => $response->successful() ? null : 'HTTP '.$response->status(),
@@ -403,6 +447,8 @@ class BillingLicense
             'status' => $data['status'] ?? 'active',
             'expires_at' => $data['expires_at'] ?? null,
             'max_ips' => isset($data['max_ips']) ? (int) $data['max_ips'] : null,
+            'allows_api' => (bool) ($data['allows_api'] ?? false),
+            'allows_reseller' => (bool) ($data['allows_reseller'] ?? false),
             'activated_ips' => array_values((array) ($data['activated_ips'] ?? [])),
             'reachable' => true,
             'error' => null,
