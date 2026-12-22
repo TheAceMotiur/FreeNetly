@@ -1079,16 +1079,17 @@ EOF
         info "opendkim is not installed. DKIM signing stays off."
     fi
 
-    if postfix check >/dev/null 2>&1 && doveconf -n >/dev/null 2>&1; then
-        systemctl enable postfix dovecot >/dev/null 2>&1 || true
-        systemctl restart postfix >/dev/null 2>&1 || true
-        systemctl restart dovecot >/dev/null 2>&1 || true
+    # The helper writes the mail lookups and the Dovecot settings, adds the
+    # IMAPS listener on port 993, then starts both services. It shows the
+    # reason when a service does not start.
+    if MAIL_REPAIR_OUTPUT="$("$HELPER" mail:repair 2>&1)"; then
         # The helper adds the mail list and routing lookups and the Sieve
         # filter settings to the Postfix and Dovecot files.
         "$HELPER" mail:refresh >/dev/null 2>&1 || true
         info "Postfix and Dovecot run. Mailboxes live in /var/mail/vhosts."
     else
-        info "The mail configuration is not valid. Check: postfix check and doveconf -n"
+        MAIL_REPAIR_REASON="$(printf '%s\n' "$MAIL_REPAIR_OUTPUT" | head -n 1)"
+        info "The mail server did not start. Use Repair webmail on the Mail delivery page.${MAIL_REPAIR_REASON:+ $MAIL_REPAIR_REASON}"
     fi
 else
     info "Postfix or Dovecot is not installed. E-mail stays off."
@@ -1200,6 +1201,9 @@ if [ ! -f /etc/ssl/freenetly/panel.crt ] || [ ! -f /etc/ssl/freenetly/panel.key 
         -addext "subjectAltName=DNS:localhost,IP:$SERVER_IP" >/dev/null 2>&1
     chmod 0600 /etc/ssl/freenetly/panel.key
 fi
+
+# The mail server uses the panel certificate for IMAPS when it exists.
+"$HELPER" mail:repair >/dev/null 2>&1 || true
 
 cat > /etc/apache2/sites-available/freenetly-panel.conf <<EOF
 <VirtualHost *:$PANEL_HTTP_PORT>

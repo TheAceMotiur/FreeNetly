@@ -167,6 +167,9 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('/var/lib/roundcube/public_html/index.php', $installer);
         $this->assertStringContainsString('webmail:install', $installer);
         $this->assertStringContainsString('PANEL_WEBMAIL_URL', $installer);
+        $this->assertStringContainsString('mail:repair)', $helper);
+        $this->assertStringContainsString('"$HELPER" mail:repair', $installer);
+        $this->assertStringContainsString('The mail server did not start', $installer);
     }
 
     public function test_an_admin_can_repair_webmail_from_mail_delivery(): void

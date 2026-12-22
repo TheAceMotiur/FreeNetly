@@ -1164,7 +1164,7 @@ require_site_file() {
 # and Dovecot settings exist, then start both services. Repair webmail and a
 # panel update run this, so a stopped Dovecot does not stop mailbox sign-in.
 repair_mail_server() {
-    local apt_log aliases_maps detail mail_hostname reason
+    local apt_log aliases_maps detail mail_hostname reason ssl_cert ssl_key
     local maildir="/etc/postfix/freenetly"
     local dbname dbuser dbpass
 
@@ -1333,23 +1333,30 @@ service auth {
 }
 EOF
 
-    # Use the panel certificate for IMAPS, so Dovecot has a valid file even
-    # when the package did not make its own certificate.
-    if [ -f /etc/ssl/freenetly/panel.crt ] && [ -f /etc/ssl/freenetly/panel.key ]; then
-        cat > /etc/dovecot/conf.d/99-freenetly-ssl.conf <<'EOF'
-# Written by the FreeNetly panel.
-ssl = yes
-ssl_cert = </etc/ssl/freenetly/panel.crt
-ssl_key = </etc/ssl/freenetly/panel.key
+    # Use the panel certificate for IMAPS when it exists; before that use the
+    # Debian system certificate. Always add the IMAPS listener on port 993.
+    ssl_cert=""
+    ssl_key=""
 
-service imap-login {
-  inet_listener imaps {
-    port = 993
-    ssl = yes
-  }
-}
-EOF
+    if [ -f /etc/ssl/freenetly/panel.crt ] && [ -f /etc/ssl/freenetly/panel.key ]; then
+        ssl_cert="/etc/ssl/freenetly/panel.crt"
+        ssl_key="/etc/ssl/freenetly/panel.key"
+    elif [ -f /etc/ssl/certs/ssl-cert-snakeoil.pem ] && [ -f /etc/ssl/private/ssl-cert-snakeoil.key ]; then
+        ssl_cert="/etc/ssl/certs/ssl-cert-snakeoil.pem"
+        ssl_key="/etc/ssl/private/ssl-cert-snakeoil.key"
     fi
+
+    {
+        printf '# Written by the FreeNetly panel.\n'
+        printf 'ssl = yes\n'
+
+        if [ -n "$ssl_cert" ]; then
+            printf 'ssl_cert = <%s\n' "$ssl_cert"
+            printf 'ssl_key = <%s\n' "$ssl_key"
+        fi
+
+        printf '\nservice imap-login {\n  inet_listener imaps {\n    port = 993\n    ssl = yes\n  }\n}\n'
+    } > /etc/dovecot/conf.d/99-freenetly-ssl.conf
 
     if [ ! -d /var/spool/postfix/private ]; then
         install -d -o postfix -g postfix -m 0700 /var/spool/postfix/private 2>/dev/null || true
@@ -5265,6 +5272,11 @@ EOF
                 fi
             done <<< "$threats"
         fi
+        ;;
+
+    mail:repair)
+        repair_mail_server
+        echo "The mail server is ready."
         ;;
 
     mail:refresh)
