@@ -1160,6 +1160,242 @@ require_site_file() {
     printf '%s' "$target"
 }
 
+# Make sure the mail server packages, the virtual mail user and the Postfix
+# and Dovecot settings exist, then start both services. Repair webmail and a
+# panel update run this, so a stopped Dovecot does not stop mailbox sign-in.
+repair_mail_server() {
+    local apt_log aliases_maps detail mail_hostname reason
+    local maildir="/etc/postfix/freenetly"
+    local dbname dbuser dbpass
+
+    if ! command -v dovecot >/dev/null 2>&1 || ! command -v postconf >/dev/null 2>&1 || ! command -v doveconf >/dev/null 2>&1; then
+        command -v apt-get >/dev/null 2>&1 || fail "apt-get is not available on this server."
+
+        mail_hostname=$(hostname -f 2>/dev/null || hostname)
+        printf 'postfix postfix/main_mailer_type select Internet Site\npostfix postfix/mailname string %s\n' "$mail_hostname" \
+            | debconf-set-selections
+
+        apt_log=$(mktemp /tmp/freenetly-mail-apt-XXXXXX)
+
+        if ! apt-cache show dovecot-core >/dev/null 2>&1 && ! apt-cache show postfix >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get update -q >>"$apt_log" 2>&1 || true
+        fi
+
+        if ! DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            postfix postfix-mysql dovecot-core dovecot-imapd dovecot-pop3d dovecot-mysql >>"$apt_log" 2>&1; then
+            reason=$(grep -E '^(E:|Err:|.*Unable to locate|.*[Dd]ependency|dpkg: error)' "$apt_log" | tail -n 3 | tr '\n' ' ' || true)
+
+            if [ -z "$reason" ]; then
+                reason=$(tail -n 3 "$apt_log" | tr '\n' ' ' || true)
+            fi
+
+            rm -f "$apt_log"
+            fail "The mail server packages could not be installed.${reason:+ apt said: $reason}"
+        fi
+
+        rm -f "$apt_log"
+
+        if ! command -v dovecot >/dev/null 2>&1 || ! command -v postconf >/dev/null 2>&1; then
+            fail "Postfix or Dovecot is missing after the package install."
+        fi
+    fi
+
+    if ! getent group vmail >/dev/null; then
+        groupadd -g 5000 vmail || fail "The vmail group could not be made."
+    fi
+
+    if ! id -u vmail >/dev/null 2>&1; then
+        useradd -g vmail -u 5000 -d /var/mail/vhosts -m vmail || fail "The vmail user could not be made."
+    fi
+
+    install -d -o 5000 -g 5000 -m 0700 /var/mail/vhosts \
+        || fail "The mail folder /var/mail/vhosts could not be made."
+
+    install -d -o root -g postfix -m 0750 "$maildir" \
+        || fail "The Postfix mail folder could not be made."
+
+    dbname=""
+    dbuser=""
+    dbpass=""
+
+    if [ -f "$maildir/mailboxes.cf" ]; then
+        dbuser=$(sed -n 's/^user = //p' "$maildir/mailboxes.cf" | head -n 1)
+        dbpass=$(sed -n 's/^password = //p' "$maildir/mailboxes.cf" | head -n 1)
+        dbname=$(sed -n 's/^dbname = //p' "$maildir/mailboxes.cf" | head -n 1)
+    fi
+
+    if [ -z "$dbname" ] || [ -z "$dbuser" ] || [ -z "$dbpass" ]; then
+        [ -f "$PANEL_DIR/.env" ] || fail "The panel database settings are missing."
+
+        dbname=$(sed -n 's/^DB_DATABASE=//p' "$PANEL_DIR/.env" | head -n 1 | tr -d '"' | tr -d "'")
+        dbname=${dbname// /}
+        [ -n "$dbname" ] || fail "The panel database name is missing."
+        command -v mariadb >/dev/null 2>&1 || fail "MariaDB is not available."
+
+        dbuser="freenetly_mail"
+        dbpass=$(od -An -tx1 -N14 /dev/urandom | tr -d ' \n')
+
+        if ! mariadb <<SQL
+CREATE USER IF NOT EXISTS '$dbuser'@'localhost' IDENTIFIED BY '$dbpass';
+ALTER USER '$dbuser'@'localhost' IDENTIFIED BY '$dbpass';
+GRANT SELECT ON \`$dbname\`.mailboxes TO '$dbuser'@'localhost';
+GRANT SELECT ON \`$dbname\`.mail_aliases TO '$dbuser'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+        then
+            fail "The mail database user could not be made."
+        fi
+    fi
+
+    ensure_mail_map() {
+        local file="$1" query="$2"
+
+        if [ -f "$maildir/$file" ]; then
+            return 0
+        fi
+
+        {
+            printf 'user = %s\n' "$dbuser"
+            printf 'password = %s\n' "$dbpass"
+            printf 'hosts = 127.0.0.1\n'
+            printf 'dbname = %s\n' "$dbname"
+            printf 'query = %s\n' "$query"
+        } > "$maildir/$file"
+    }
+
+    ensure_mail_map domains.cf "SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1 AND suspended = 0) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1"
+    ensure_mail_map mailboxes.cf "SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 AND suspended = 0 LIMIT 1"
+    ensure_mail_map aliases.cf "SELECT destination FROM mail_aliases WHERE alias = '%s' LIMIT 1"
+    ensure_mail_map catchall.cf "SELECT destination FROM mail_aliases WHERE alias = CONCAT('@', SUBSTRING_INDEX('%s', '@', -1)) LIMIT 1"
+
+    chown root:postfix "$maildir"/*.cf 2>/dev/null || true
+    chmod 0640 "$maildir"/*.cf 2>/dev/null || true
+
+    aliases_maps="mysql:$maildir/aliases.cf, mysql:$maildir/catchall.cf"
+
+    if [ -f /etc/aliases ]; then
+        aliases_maps="$aliases_maps, hash:/etc/aliases"
+    fi
+
+    postconf -e "virtual_mailbox_domains = mysql:$maildir/domains.cf" || fail "Postfix refused the mailbox domain setting."
+    postconf -e "virtual_mailbox_maps = mysql:$maildir/mailboxes.cf" || fail "Postfix refused the mailbox map setting."
+    postconf -e "virtual_alias_maps = $aliases_maps" || fail "Postfix refused the alias map setting."
+    postconf -e "virtual_mailbox_base = /var/mail/vhosts" || fail "Postfix refused the mail folder setting."
+    postconf -e "virtual_uid_maps = static:5000" || fail "Postfix refused the mail user setting."
+    postconf -e "virtual_gid_maps = static:5000" || fail "Postfix refused the mail group setting."
+    postconf -e "smtpd_sasl_type = dovecot" || fail "Postfix refused the SASL type."
+    postconf -e "smtpd_sasl_path = private/auth" || fail "Postfix refused the SASL socket."
+    postconf -e "smtpd_recipient_restrictions = permit_sasl_authenticated, permit_mynetworks, reject_unauth_destination" || fail "Postfix refused the relay rules."
+    postconf -M submission/inet="submission inet n - y - - smtpd" >/dev/null 2>&1 || true
+    postconf -P "submission/inet/smtpd_sasl_auth_enable=yes" >/dev/null 2>&1 || true
+
+    cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
+driver = mysql
+connect = host=127.0.0.1 dbname=$dbname user=$dbuser password=$dbpass
+default_pass_scheme = SHA512-CRYPT
+password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
+user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
+EOF
+    chown root:dovecot /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
+    chmod 0640 /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
+
+    cat > /etc/dovecot/conf.d/90-freenetly.conf <<'EOF'
+mail_location = maildir:/var/mail/vhosts/%d/%n
+
+passdb {
+  driver = sql
+  args = /etc/dovecot/dovecot-sql.conf.ext
+}
+
+userdb {
+  driver = sql
+  args = /etc/dovecot/dovecot-sql.conf.ext
+}
+
+protocol imap {
+  mail_plugins = $mail_plugins quota
+}
+
+protocol pop3 {
+  mail_plugins = $mail_plugins quota
+}
+
+plugin {
+  quota = maildir:User quota
+}
+
+service auth {
+  unix_listener /var/spool/postfix/private/auth {
+    mode = 0660
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+
+    # Use the panel certificate for IMAPS, so Dovecot has a valid file even
+    # when the package did not make its own certificate.
+    if [ -f /etc/ssl/freenetly/panel.crt ] && [ -f /etc/ssl/freenetly/panel.key ]; then
+        cat > /etc/dovecot/conf.d/99-freenetly-ssl.conf <<'EOF'
+# Written by the FreeNetly panel.
+ssl = yes
+ssl_cert = </etc/ssl/freenetly/panel.crt
+ssl_key = </etc/ssl/freenetly/panel.key
+
+service imap-login {
+  inet_listener imaps {
+    port = 993
+    ssl = yes
+  }
+}
+EOF
+    fi
+
+    if [ ! -d /var/spool/postfix/private ]; then
+        install -d -o postfix -g postfix -m 0700 /var/spool/postfix/private 2>/dev/null || true
+    fi
+
+    if ! detail=$(doveconf -n 2>&1); then
+        # An old Sieve drop-in can be the one bad file. Keep it aside so
+        # Dovecot can start; the mail filters stay off until it is fixed.
+        if [ -f /etc/dovecot/conf.d/91-freenetly-sieve.conf ]; then
+            mv /etc/dovecot/conf.d/91-freenetly-sieve.conf \
+                /etc/dovecot/conf.d/91-freenetly-sieve.conf.disabled 2>/dev/null || true
+
+            if detail=$(doveconf -n 2>&1); then
+                detail=""
+            fi
+        fi
+
+        if [ -n "$detail" ]; then
+            detail=$(printf '%s' "$detail" | tail -n 2 | tr '\n' ' ')
+            fail "Dovecot rejects its configuration.${detail:+ It said: $detail}"
+        fi
+    fi
+
+    if ! detail=$(postfix check 2>&1); then
+        detail=$(printf '%s' "$detail" | tail -n 2 | tr '\n' ' ')
+        fail "Postfix rejects its configuration.${detail:+ It said: $detail}"
+    fi
+
+    systemctl enable dovecot postfix >/dev/null 2>&1 || true
+
+    if ! systemctl restart postfix >/dev/null 2>&1; then
+        detail=$(journalctl -u postfix -n 6 --no-pager -o cat 2>/dev/null | tail -n 3 | tr '\n' ' ' || true)
+        fail "Postfix did not start.${detail:+ It said: $detail}"
+    fi
+
+    if ! systemctl restart dovecot >/dev/null 2>&1 || ! systemctl is-active --quiet dovecot; then
+        detail=$(journalctl -u dovecot -n 8 --no-pager -o cat 2>/dev/null | tail -n 3 | tr '\n' ' ' || true)
+
+        if [ -z "$detail" ]; then
+            detail=$(systemctl status dovecot --no-pager 2>&1 | tail -n 3 | tr '\n' ' ' || true)
+        fi
+
+        fail "Dovecot did not start.${detail:+ It said: $detail}"
+    fi
+}
+
 action="${1:-}"
 shift || true
 
@@ -5037,6 +5273,11 @@ EOF
         # is installed here. The panel update runs this action.
         maildir="/etc/postfix/freenetly"
 
+        # A stopped mail service must not stay stopped after an update.
+        if ! systemctl is-active --quiet dovecot 2>/dev/null || [ ! -f "$maildir/mailboxes.cf" ]; then
+            repair_mail_server
+        fi
+
         if [ ! -f "$maildir/mailboxes.cf" ]; then
             fail "Postfix is not configured for mail yet. Run install.sh first."
         fi
@@ -5730,15 +5971,13 @@ EOF
             fi
         fi
 
-        # Roundcube signs in over Dovecot IMAP on port 993. Tell the clear
-        # reason when the mail service cannot accept a sign-in.
-        if command -v systemctl >/dev/null 2>&1 && ! systemctl is-active --quiet dovecot 2>/dev/null; then
-            fail "Dovecot is not running, so mailbox sign-in fails. Check it with: systemctl status dovecot"
-        fi
+        # Roundcube signs in over Dovecot IMAP on port 993. Start the mail
+        # server again and show the clear reason when that fails.
+        repair_mail_server
 
         imaps_ports=$(ss -ltn 2>/dev/null | grep -E ':993[[:space:]]' || true)
         if command -v ss >/dev/null 2>&1 && [ -z "$imaps_ports" ]; then
-            fail "Dovecot does not listen on port 993, so mailbox sign-in fails. Check it with: doveconf -n"
+            fail "Dovecot runs, but it does not listen on port 993, so mailbox sign-in fails. Check it with: doveconf -n"
         fi
 
         if [ -n "$host" ]; then

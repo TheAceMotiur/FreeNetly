@@ -144,8 +144,11 @@ class PanelPagesTest extends TestCase
         $this->assertStringNotContainsString('$this->rcmail', $helper);
         $this->assertStringContainsString('rcmail::get_instance()->kill_session()', $helper);
         $this->assertStringContainsString('install -d -o root -g www-data -m 0750 "$token_dir"', $helper);
-        $this->assertStringContainsString('Dovecot does not listen on port 993', $helper);
-        $this->assertStringContainsString('Dovecot is not running', $helper);
+        $this->assertStringContainsString('it does not listen on port 993', $helper);
+        $this->assertStringContainsString('repair_mail_server()', $helper);
+        $this->assertStringContainsString('Dovecot did not start', $helper);
+        $this->assertStringContainsString('99-freenetly-ssl.conf', $helper);
+        $this->assertStringContainsString('postfix postfix/main_mailer_type select Internet Site', $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
         $this->assertStringContainsString('<LocationMatch "^/webmail(/.*)?\\.php\\$">', $helper);
