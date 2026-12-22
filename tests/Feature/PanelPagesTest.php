@@ -159,6 +159,9 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('quota_mb * 1048576 AS quota_storage_size', $helper);
         $this->assertStringContainsString('doveadm mailbox status -u', $helper);
         $this->assertStringContainsString('Dovecot cannot open the INBOX of', $helper);
+        $this->assertStringContainsString('chown -R 5000:5000 /var/mail/vhosts /var/mail/homes', $helper);
+        $this->assertStringContainsString('mkdir -p "$local_dir/cur" "$local_dir/new" "$local_dir/tmp"', $helper);
+        $this->assertStringContainsString('rm -rf "/var/mail/homes/$domain/$local"', $helper);
         $this->assertStringContainsString('sieve_script freenetly', $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);

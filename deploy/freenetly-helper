@@ -1239,7 +1239,7 @@ EOF
 # panel update run this, so a stopped Dovecot does not stop mailbox sign-in.
 repair_mail_server() {
     local apt_log aliases_maps detail mail_hostname reason ssl_cert ssl_key
-    local domain_dir home_dir local_dir test_email
+    local domain_dir domain_home home_dir local_dir local_home test_email
     local maildir="/etc/postfix/freenetly"
     local dbname dbuser dbpass
 
@@ -1289,14 +1289,28 @@ repair_mail_server() {
     install -d -o 5000 -g 5000 -m 0700 /var/mail/homes \
         || fail "The mail home folder /var/mail/homes could not be made."
 
-    # Every mailbox gets a home folder apart from its Maildir folder.
+    # Old panel versions could leave mail folders owned by root. Make every
+    # mail folder and every Maildir usable by the mail user again.
+    chown -R 5000:5000 /var/mail/vhosts /var/mail/homes 2>/dev/null || true
+    chmod 0700 /var/mail/vhosts /var/mail/homes 2>/dev/null || true
+
     for domain_dir in /var/mail/vhosts/*; do
         [ -d "$domain_dir" ] || continue
+        chown 5000:5000 "$domain_dir" 2>/dev/null || true
+        chmod 0755 "$domain_dir" 2>/dev/null || true
 
         for local_dir in "$domain_dir"/*; do
             [ -d "$local_dir" ] || continue
-            home_dir="/var/mail/homes/$(basename "$domain_dir")/$(basename "$local_dir")"
-            install -d -o 5000 -g 5000 -m 0700 "$home_dir" 2>/dev/null || true
+            mkdir -p "$local_dir/cur" "$local_dir/new" "$local_dir/tmp" 2>/dev/null || true
+            chown -R 5000:5000 "$local_dir" 2>/dev/null || true
+            chmod 0700 "$local_dir" 2>/dev/null || true
+
+            # Every mailbox gets a home folder apart from its Maildir folder.
+            domain_home="/var/mail/homes/$(basename "$domain_dir")"
+            local_home="$domain_home/$(basename "$local_dir")"
+            install -d -o 5000 -g 5000 -m 0755 "$domain_home" 2>/dev/null || true
+            chown 5000:5000 "$domain_home" 2>/dev/null || true
+            install -d -o 5000 -g 5000 -m 0700 "$local_home" 2>/dev/null || true
         done
     done
 
@@ -3987,6 +4001,7 @@ EOF
         domain=${email#*@}
         local=${email%@*}
         rm -rf "/var/mail/vhosts/$domain/$local"
+        rm -rf "/var/mail/homes/$domain/$local"
         echo "The mailbox $email is removed."
         ;;
 
