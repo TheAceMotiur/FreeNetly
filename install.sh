@@ -920,132 +920,25 @@ else
 fi
 
 log "Step 7c of 8: prepare the mail server"
-if command -v postconf >/dev/null 2>&1 && command -v dovecot >/dev/null 2>&1; then
-    if ! getent group vmail >/dev/null; then
-        groupadd -g 5000 vmail
-    fi
-    if ! id -u vmail >/dev/null 2>&1; then
-        useradd -g vmail -u 5000 -d /var/mail/vhosts -m vmail
-    fi
-    install -d -o 5000 -g 5000 -m 0700 /var/mail/vhosts
+# The helper installs missing mail packages, makes the vmail user and the
+# mail database login, writes the Postfix and Dovecot settings for the
+# installed Dovecot version, and starts both services. It shows the reason
+# when a service does not start.
+if MAIL_REPAIR_OUTPUT="$("$HELPER" mail:repair 2>&1)"; then
+    # The helper adds the mail list and routing lookups and the Sieve
+    # filter settings to the Postfix and Dovecot files.
+    "$HELPER" mail:refresh >/dev/null 2>&1 || true
+    info "Postfix and Dovecot run. Mailboxes live in /var/mail/vhosts."
+else
+    MAIL_REPAIR_REASON="$(printf '%s\n' "$MAIL_REPAIR_OUTPUT" | head -n 1)"
+    info "The mail server did not start. Use Repair webmail on the Mail delivery page.${MAIL_REPAIR_REASON:+ $MAIL_REPAIR_REASON}"
+fi
 
-    # Postfix and Dovecot need only to read the mail tables. Keep the full
-    # panel database login out of their config files.
-    MAIL_DB_USER="freenetly_mail"
-    MAIL_DB_PASS="$(random_string 28)"
-    mariadb <<SQL
-CREATE USER IF NOT EXISTS '$MAIL_DB_USER'@'localhost' IDENTIFIED BY '$MAIL_DB_PASS';
-ALTER USER '$MAIL_DB_USER'@'localhost' IDENTIFIED BY '$MAIL_DB_PASS';
-GRANT SELECT ON \`$PANEL_DB\`.mailboxes TO '$MAIL_DB_USER'@'localhost';
-GRANT SELECT ON \`$PANEL_DB\`.mail_aliases TO '$MAIL_DB_USER'@'localhost';
-FLUSH PRIVILEGES;
-SQL
+# DKIM signing. The panel makes one key per domain and adds the record.
+if command -v postconf >/dev/null 2>&1 && command -v opendkim >/dev/null 2>&1 && command -v opendkim-genkey >/dev/null 2>&1; then
+    install -d -o opendkim -g opendkim -m 0750 /etc/opendkim/keys
 
-    install -d -o root -g postfix -m 0750 /etc/postfix/freenetly
-
-    cat > /etc/postfix/freenetly/domains.cf <<EOF
-user = $MAIL_DB_USER
-password = $MAIL_DB_PASS
-hosts = 127.0.0.1
-dbname = $PANEL_DB
-query = SELECT 1 FROM (SELECT '%s' AS domain) AS d WHERE EXISTS (SELECT 1 FROM mailboxes WHERE SUBSTRING_INDEX(email, '@', -1) = d.domain AND active = 1 AND suspended = 0) OR EXISTS (SELECT 1 FROM mail_aliases WHERE SUBSTRING_INDEX(alias, '@', -1) = d.domain) LIMIT 1
-EOF
-
-    cat > /etc/postfix/freenetly/mailboxes.cf <<EOF
-user = $MAIL_DB_USER
-password = $MAIL_DB_PASS
-hosts = 127.0.0.1
-dbname = $PANEL_DB
-query = SELECT CONCAT(SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1), '/') FROM mailboxes WHERE email = '%s' AND active = 1 AND suspended = 0 LIMIT 1
-EOF
-
-    cat > /etc/postfix/freenetly/aliases.cf <<EOF
-user = $MAIL_DB_USER
-password = $MAIL_DB_PASS
-hosts = 127.0.0.1
-dbname = $PANEL_DB
-query = SELECT destination FROM mail_aliases WHERE alias = '%s' LIMIT 1
-EOF
-
-    # Catch-all: an unknown address goes to the "@domain" row of its domain.
-    cat > /etc/postfix/freenetly/catchall.cf <<EOF
-user = $MAIL_DB_USER
-password = $MAIL_DB_PASS
-hosts = 127.0.0.1
-dbname = $PANEL_DB
-query = SELECT destination FROM mail_aliases WHERE alias = CONCAT('@', SUBSTRING_INDEX('%s', '@', -1)) LIMIT 1
-EOF
-
-    chown root:postfix /etc/postfix/freenetly/*.cf
-    chmod 0640 /etc/postfix/freenetly/*.cf
-
-    ALIAS_MAPS="mysql:/etc/postfix/freenetly/aliases.cf, mysql:/etc/postfix/freenetly/catchall.cf"
-    if [ -f /etc/aliases ]; then
-        ALIAS_MAPS="$ALIAS_MAPS, hash:/etc/aliases"
-    fi
-    postconf -e "virtual_mailbox_domains = mysql:/etc/postfix/freenetly/domains.cf"
-    postconf -e "virtual_mailbox_maps = mysql:/etc/postfix/freenetly/mailboxes.cf"
-    postconf -e "virtual_alias_maps = $ALIAS_MAPS"
-    postconf -e "virtual_mailbox_base = /var/mail/vhosts"
-    postconf -e "virtual_uid_maps = static:5000"
-    postconf -e "virtual_gid_maps = static:5000"
-    postconf -e "smtpd_sasl_type = dovecot"
-    postconf -e "smtpd_sasl_path = private/auth"
-    postconf -e "smtpd_recipient_restrictions = permit_sasl_authenticated, permit_mynetworks, reject_unauth_destination"
-    postconf -M submission/inet="submission inet n - y - - smtpd"
-    postconf -P "submission/inet/smtpd_sasl_auth_enable=yes"
-    postconf -P "submission/inet/smtpd_tls_security_level=may"
-    postconf -P "submission/inet/smtpd_recipient_restrictions=permit_sasl_authenticated,reject_unauth_destination"
-
-    cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
-driver = mysql
-connect = host=127.0.0.1 dbname=$PANEL_DB user=$MAIL_DB_USER password=$MAIL_DB_PASS
-default_pass_scheme = SHA512-CRYPT
-password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
-user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
-EOF
-    chown root:dovecot /etc/dovecot/dovecot-sql.conf.ext
-    chmod 0640 /etc/dovecot/dovecot-sql.conf.ext
-
-    cat > /etc/dovecot/conf.d/90-freenetly.conf <<'EOF'
-mail_location = maildir:/var/mail/vhosts/%d/%n
-
-passdb {
-  driver = sql
-  args = /etc/dovecot/dovecot-sql.conf.ext
-}
-
-userdb {
-  driver = sql
-  args = /etc/dovecot/dovecot-sql.conf.ext
-}
-
-protocol imap {
-  mail_plugins = $mail_plugins quota
-}
-
-protocol pop3 {
-  mail_plugins = $mail_plugins quota
-}
-
-plugin {
-  quota = maildir:User quota
-}
-
-service auth {
-  unix_listener /var/spool/postfix/private/auth {
-    mode = 0660
-    user = postfix
-    group = postfix
-  }
-}
-EOF
-
-    # DKIM signing. The panel makes one key per domain and adds the record.
-    if command -v opendkim >/dev/null 2>&1 && command -v opendkim-genkey >/dev/null 2>&1; then
-        install -d -o opendkim -g opendkim -m 0750 /etc/opendkim/keys
-
-        cat > /etc/opendkim.conf <<'EOF'
+    cat > /etc/opendkim.conf <<'EOF'
 # Added by the FreeNetly installer.
 Syslog yes
 UMask 002
@@ -1061,38 +954,22 @@ ExternalIgnoreList /etc/opendkim/trusted.hosts
 InternalHosts /etc/opendkim/trusted.hosts
 EOF
 
-        touch /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
-        if ! grep -q '^127.0.0.1$' /etc/opendkim/trusted.hosts; then
-            printf '127.0.0.1\n' >> /etc/opendkim/trusted.hosts
-        fi
-        chown opendkim:opendkim /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
-        chmod 0640 /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
-
-        postconf -e "smtpd_milters = inet:localhost:12301"
-        postconf -e "non_smtpd_milters = inet:localhost:12301"
-        postconf -e "milter_default_action = accept"
-
-        systemctl enable opendkim >/dev/null 2>&1 || true
-        systemctl restart opendkim >/dev/null 2>&1 \
-            || info "opendkim did not start. Mail is signed only after it runs."
-    else
-        info "opendkim is not installed. DKIM signing stays off."
+    touch /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
+    if ! grep -q '^127.0.0.1$' /etc/opendkim/trusted.hosts; then
+        printf '127.0.0.1\n' >> /etc/opendkim/trusted.hosts
     fi
+    chown opendkim:opendkim /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
+    chmod 0640 /etc/opendkim/key.table /etc/opendkim/signing.table /etc/opendkim/trusted.hosts
 
-    # The helper writes the mail lookups and the Dovecot settings, adds the
-    # IMAPS listener on port 993, then starts both services. It shows the
-    # reason when a service does not start.
-    if MAIL_REPAIR_OUTPUT="$("$HELPER" mail:repair 2>&1)"; then
-        # The helper adds the mail list and routing lookups and the Sieve
-        # filter settings to the Postfix and Dovecot files.
-        "$HELPER" mail:refresh >/dev/null 2>&1 || true
-        info "Postfix and Dovecot run. Mailboxes live in /var/mail/vhosts."
-    else
-        MAIL_REPAIR_REASON="$(printf '%s\n' "$MAIL_REPAIR_OUTPUT" | head -n 1)"
-        info "The mail server did not start. Use Repair webmail on the Mail delivery page.${MAIL_REPAIR_REASON:+ $MAIL_REPAIR_REASON}"
-    fi
+    postconf -e "smtpd_milters = inet:localhost:12301"
+    postconf -e "non_smtpd_milters = inet:localhost:12301"
+    postconf -e "milter_default_action = accept"
+
+    systemctl enable opendkim >/dev/null 2>&1 || true
+    systemctl restart opendkim >/dev/null 2>&1 \
+        || info "opendkim did not start. Mail is signed only after it runs."
 else
-    info "Postfix or Dovecot is not installed. E-mail stays off."
+    info "opendkim is not installed. DKIM signing stays off."
 fi
 
 log "Step 7d of 8: configure Roundcube webmail"

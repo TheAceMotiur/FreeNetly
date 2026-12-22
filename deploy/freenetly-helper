@@ -1160,6 +1160,80 @@ require_site_file() {
     printf '%s' "$target"
 }
 
+# Dovecot 2.4 uses new setting names and blocks. Older servers run 2.3.
+dovecot_is_24() {
+    local version
+
+    version=$(dovecot --version 2>/dev/null | awk '{print $1}')
+
+    case "$version" in
+        2.4.*|2.[5-9].*|[3-9].*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+dovecot_sieve_ready() {
+    command -v doveconf >/dev/null 2>&1 || return 1
+    dpkg -s dovecot-sieve >/dev/null 2>&1 && return 0
+    [ -f /usr/lib/dovecot/modules/lib90_sieve_plugin.so ] && return 0
+    [ -f /usr/lib/dovecot/lib90_sieve_plugin.so ] && return 0
+
+    return 1
+}
+
+# Write the Sieve settings in the syntax of the installed Dovecot version.
+write_freenetly_sieve_conf() {
+    local sieve_conf="/etc/dovecot/conf.d/91-freenetly-sieve.conf"
+
+    if ! dovecot_sieve_ready; then
+        rm -f "$sieve_conf"
+        return 0
+    fi
+
+    if dovecot_is_24; then
+        cat > "$sieve_conf" <<'EOF'
+# Written by the FreeNetly panel.
+protocol lmtp {
+  mail_plugins {
+    sieve = yes
+  }
+}
+
+sieve_script freenetly {
+  type = before
+  path = /etc/freenetly/sieve/%{user | domain}/%{user | username}/
+}
+
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+    else
+        cat > "$sieve_conf" <<'EOF'
+# Written by the FreeNetly panel.
+protocol lmtp {
+  mail_plugins = $mail_plugins sieve
+}
+
+plugin {
+  sieve_before = /etc/freenetly/sieve/%d/%n/
+}
+
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+    fi
+}
+
 # Make sure the mail server packages, the virtual mail user and the Postfix
 # and Dovecot settings exist, then start both services. Repair webmail and a
 # panel update run this, so a stopped Dovecot does not stop mailbox sign-in.
@@ -1289,18 +1363,74 @@ SQL
     postconf -M submission/inet="submission inet n - y - - smtpd" >/dev/null 2>&1 || true
     postconf -P "submission/inet/smtpd_sasl_auth_enable=yes" >/dev/null 2>&1 || true
 
-    cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
+    if dovecot_is_24; then
+        rm -f /etc/dovecot/dovecot-sql.conf.ext
+
+        cat > /etc/dovecot/conf.d/90-freenetly.conf <<EOF
+# Written by the FreeNetly panel.
+sql_driver = mysql
+
+mysql 127.0.0.1 {
+  user = $dbuser
+  password = $dbpass
+  dbname = $dbname
+}
+
+auth_mechanisms = plain login
+auth_username_format = %{user | lower}
+
+passdb sql {
+  default_password_scheme = SHA512-CRYPT
+  query = SELECT email AS user, password FROM mailboxes WHERE email = '%{user}' AND active = 1 AND suspended = 0
+}
+
+userdb sql {
+  query = SELECT 5000 AS uid, 5000 AS gid, CONCAT('/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS home, CONCAT(quota_mb, 'M') AS quota_storage_size FROM mailboxes WHERE email = '%{user}' AND active = 1 AND suspended = 0
+}
+
+mail_driver = maildir
+mail_home = /var/mail/vhosts/%{user | domain}/%{user | username}
+mail_path = /var/mail/vhosts/%{user | domain}/%{user | username}
+mail_uid = 5000
+mail_gid = 5000
+
+mail_plugins {
+  quota = yes
+}
+
+quota "User quota" {
+  driver = count
+}
+
+protocol imap {
+  mail_plugins {
+    imap_quota = yes
+  }
+}
+
+service auth {
+  unix_listener /var/spool/postfix/private/auth {
+    mode = 0660
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+    else
+        cat > /etc/dovecot/dovecot-sql.conf.ext <<EOF
 driver = mysql
 connect = host=127.0.0.1 dbname=$dbname user=$dbuser password=$dbpass
 default_pass_scheme = SHA512-CRYPT
 password_query = SELECT email AS user, password FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
 user_query = SELECT CONCAT('maildir:/var/mail/vhosts/', SUBSTRING_INDEX(email, '@', -1), '/', SUBSTRING_INDEX(email, '@', 1)) AS mail, 5000 AS uid, 5000 AS gid, CONCAT('*:storage=', quota_mb, 'M') AS quota_rule FROM mailboxes WHERE email = '%u' AND active = 1 AND suspended = 0
 EOF
-    chown root:dovecot /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
-    chmod 0640 /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
+        chown root:dovecot /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
+        chmod 0640 /etc/dovecot/dovecot-sql.conf.ext 2>/dev/null || true
 
-    cat > /etc/dovecot/conf.d/90-freenetly.conf <<'EOF'
+        cat > /etc/dovecot/conf.d/90-freenetly.conf <<'EOF'
 mail_location = maildir:/var/mail/vhosts/%d/%n
+
+auth_username_format = %Lu
 
 passdb {
   driver = sql
@@ -1332,6 +1462,7 @@ service auth {
   }
 }
 EOF
+    fi
 
     # Use the panel certificate for IMAPS when it exists; before that use the
     # Debian system certificate. Always add the IMAPS listener on port 993.
@@ -1351,8 +1482,13 @@ EOF
         printf 'ssl = yes\n'
 
         if [ -n "$ssl_cert" ]; then
-            printf 'ssl_cert = <%s\n' "$ssl_cert"
-            printf 'ssl_key = <%s\n' "$ssl_key"
+            if dovecot_is_24; then
+                printf 'ssl_server_cert_file = %s\n' "$ssl_cert"
+                printf 'ssl_server_key_file = %s\n' "$ssl_key"
+            else
+                printf 'ssl_cert = <%s\n' "$ssl_cert"
+                printf 'ssl_key = <%s\n' "$ssl_key"
+            fi
         fi
 
         printf '\nservice imap-login {\n  inet_listener imaps {\n    port = 993\n    ssl = yes\n  }\n}\n'
@@ -1361,6 +1497,9 @@ EOF
     if [ ! -d /var/spool/postfix/private ]; then
         install -d -o postfix -g postfix -m 0700 /var/spool/postfix/private 2>/dev/null || true
     fi
+
+    install -d -o root -g root -m 0755 /etc/freenetly/sieve || true
+    write_freenetly_sieve_conf
 
     if ! detail=$(doveconf -n 2>&1); then
         # An old Sieve drop-in can be the one bad file. Keep it aside so
@@ -5353,30 +5492,9 @@ EOF
         install -d -o root -g root -m 0755 /etc/freenetly/sieve
 
         sieve_conf="/etc/dovecot/conf.d/91-freenetly-sieve.conf"
-        if [ -f /usr/lib/dovecot/modules/lib90_sieve_plugin.so ] && command -v doveconf >/dev/null 2>&1; then
-            cat > "$sieve_conf" <<'EOF'
-# Written by the FreeNetly panel.
-protocol lmtp {
-  mail_plugins = $mail_plugins sieve
-}
+        write_freenetly_sieve_conf
 
-plugin {
-  sieve_before = /etc/freenetly/sieve/%d/%n/
-}
-
-service lmtp {
-  unix_listener /var/spool/postfix/private/dovecot-lmtp {
-    mode = 0600
-    user = postfix
-    group = postfix
-  }
-}
-EOF
-
-            if ! doveconf -n >/dev/null 2>&1; then
-                rm -f "$sieve_conf"
-            fi
-        else
+        if command -v doveconf >/dev/null 2>&1 && [ -f "$sieve_conf" ] && ! doveconf -n >/dev/null 2>&1; then
             rm -f "$sieve_conf"
         fi
 

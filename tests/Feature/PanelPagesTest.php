@@ -149,6 +149,12 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('Dovecot did not start', $helper);
         $this->assertStringContainsString('99-freenetly-ssl.conf', $helper);
         $this->assertStringContainsString('postfix postfix/main_mailer_type select Internet Site', $helper);
+        $this->assertStringContainsString('dovecot_is_24()', $helper);
+        $this->assertStringContainsString('sql_driver = mysql', $helper);
+        $this->assertStringContainsString('auth_username_format = %{user | lower}', $helper);
+        $this->assertStringContainsString('ssl_server_cert_file = %s', $helper);
+        $this->assertStringContainsString('mail_driver = maildir', $helper);
+        $this->assertStringContainsString('sieve_script freenetly', $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
         $this->assertStringContainsString('<LocationMatch "^/webmail(/.*)?\\.php\\$">', $helper);
