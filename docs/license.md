@@ -45,8 +45,9 @@ The billing website sells two plans:
 
 The panel gets `allows_api` and `allows_reseller` with the license answer.
 When one is false, the panel returns 403 for the API and reseller routes
-(`reason: pro_required`) and the License page shows the feature as Pro only.
-When `PANEL_LICENSE_REQUIRED=false`, all features are open.
+(`reason: pro_required`). Web pages show an upgrade page with a link to the
+Pro plan on `freenetly.com/pricing`. The License page shows the feature as Pro
+only. When `PANEL_LICENSE_REQUIRED=false`, all features are open.
 
 ## Checks and offline grace
 

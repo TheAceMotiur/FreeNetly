@@ -56,9 +56,15 @@ class EnsureLicenseIsValid
                 return $next($request);
             }
 
-            $message = match ($feature) {
-                'api' => 'API access is available on the Pro plan. Upgrade your license on freenetly.com.',
-                default => 'The reseller system is available on the Pro plan. Upgrade your license on freenetly.com.',
+            [$title, $message] = match ($feature) {
+                'api' => [
+                    'API access needs the Pro plan',
+                    'Upgrade to the Pro plan to use API access and API tokens.',
+                ],
+                default => [
+                    'The reseller system needs the Pro plan',
+                    'Upgrade to the Pro plan to sell hosting and use the reseller system.',
+                ],
             };
 
             if ($api || $request->expectsJson()) {
@@ -68,11 +74,11 @@ class EnsureLicenseIsValid
                 ], 403);
             }
 
-            if ($request->isMethod('GET')) {
-                abort(403, $message);
-            }
-
-            return back()->with('error', $message);
+            return response()->view('errors.pro-required', [
+                'feature' => $feature,
+                'title' => $title,
+                'message' => $message,
+            ], 403);
         }
 
         if ($api || $request->expectsJson()) {
