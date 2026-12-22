@@ -222,7 +222,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   mailbox is signed in without the password. The helper writes the mailbox and
   the password to a file in `/etc/freenetly/webmail-tokens`, and the
   `freenetly_autologin` plugin reads the file once and deletes it. The code
-  works for two minutes. A mailbox made before this update needs a new
+  works for two minutes. To sign in by hand, type the full e-mail address and
+  the mailbox password. A mailbox made before this update needs a new
   password once before the button can sign it in.
 - **E-mail tool pages**: the E-mail section has the pages of cPanel: Email
   Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Mailing

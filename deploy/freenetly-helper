@@ -5508,7 +5508,12 @@ class freenetly_autologin extends rcube_plugin
 
     public function startup($args)
     {
-        if (empty($_SESSION['user_id']) && !empty($_GET['_freenetly'])) {
+        if ($this->token(false) !== null) {
+            // A new link must also work when a mailbox is open in this browser.
+            if (!empty($_SESSION['user_id'])) {
+                rcmail::get_instance()->kill_session();
+            }
+
             $args['action'] = 'login';
         }
 
@@ -5517,16 +5522,10 @@ class freenetly_autologin extends rcube_plugin
 
     public function authenticate($args)
     {
-        $data = $this->token();
+        $data = $this->token(true);
 
         if ($data === null) {
             return $args;
-        }
-
-        $host = $this->rcmail->config->get('default_host');
-
-        if (is_array($host)) {
-            $host = (string) reset($host);
         }
 
         $args['user'] = $data['u'];
@@ -5534,18 +5533,21 @@ class freenetly_autologin extends rcube_plugin
         $args['cookiecheck'] = false;
         $args['valid'] = true;
 
-        if (is_string($host) && $host !== '') {
-            $args['host'] = $host;
-        }
-
         return $args;
     }
 
-    private function token()
+    private function code()
     {
         $code = isset($_GET['_freenetly']) ? strtolower((string) $_GET['_freenetly']) : '';
 
-        if (preg_match('/^[a-f0-9]{48}$/', $code) !== 1) {
+        return preg_match('/^[a-f0-9]{48}$/', $code) === 1 ? $code : '';
+    }
+
+    private function token($consume)
+    {
+        $code = $this->code();
+
+        if ($code === '') {
             return null;
         }
 
@@ -5555,8 +5557,11 @@ class freenetly_autologin extends rcube_plugin
             return null;
         }
 
-        $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        @unlink($file);
+        $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+        if ($consume) {
+            @unlink($file);
+        }
 
         if (!is_array($lines) || count($lines) < 3) {
             return null;
@@ -5588,8 +5593,12 @@ PHP
         {
             printf '\n# BEGIN FreeNetly webmail\n'
             printf '%s\n' "\$config['product_name'] = 'FreeNetly Webmail';"
+            # Roundcube 1.6 reads imap_host and smtp_host. The old names stay
+            # for older packages.
             printf '%s\n' "\$config['default_host'] = 'ssl://localhost:993';"
+            printf '%s\n' "\$config['imap_host'] = 'ssl://localhost:993';"
             printf '%s\n' "\$config['smtp_server'] = 'tls://localhost:587';"
+            printf '%s\n' "\$config['smtp_host'] = 'tls://localhost:587';"
             printf '%s\n' "\$config['smtp_user'] = '%u';"
             printf '%s\n' "\$config['smtp_pass'] = '%p';"
             printf "\$config['des_key'] = '%s';\n" "$des_key"
@@ -5721,6 +5730,17 @@ EOF
             fi
         fi
 
+        # Roundcube signs in over Dovecot IMAP on port 993. Tell the clear
+        # reason when the mail service cannot accept a sign-in.
+        if command -v systemctl >/dev/null 2>&1 && ! systemctl is-active --quiet dovecot 2>/dev/null; then
+            fail "Dovecot is not running, so mailbox sign-in fails. Check it with: systemctl status dovecot"
+        fi
+
+        imaps_ports=$(ss -ltn 2>/dev/null | grep -E ':993[[:space:]]' || true)
+        if command -v ss >/dev/null 2>&1 && [ -z "$imaps_ports" ]; then
+            fail "Dovecot does not listen on port 993, so mailbox sign-in fails. Check it with: doveconf -n"
+        fi
+
         if [ -n "$host" ]; then
             case "$host" in
                 *:*) url_host="[$host]" ;;
@@ -5739,8 +5759,12 @@ EOF
             fail "The webmail token is not valid."
         fi
 
+        # Roundcube runs as www-data, so this group must read the folder and
+        # the token files. A root-only folder hides every sign-on token.
         token_dir="/etc/freenetly/webmail-tokens"
-        install -d -o root -g root -m 0750 "$token_dir"
+        install -d -o root -g www-data -m 0750 "$token_dir"
+        chown root:www-data "$token_dir"
+        chmod 0750 "$token_dir"
 
         # A code lives for two minutes. Remove old files so the folder stays small.
         find "$token_dir" -type f -mmin +5 -delete 2>/dev/null || true

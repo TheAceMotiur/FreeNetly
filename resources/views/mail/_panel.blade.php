@@ -8,7 +8,8 @@
         <p class="muted" style="font-size:13px;margin:0 0 14px">
             Roundcube reads your mail in the browser. The Webmail button of a mailbox
             signs that mailbox in, so you do not type the password. The link works for
-            two minutes. A mailbox that you made before this update needs a new password
+            two minutes. To sign in by hand, type the full e-mail address and the mailbox
+            password. A mailbox that you made before this update needs a new password
             first.
         </p>
         <p style="margin:0">

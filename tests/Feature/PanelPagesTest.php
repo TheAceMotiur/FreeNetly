@@ -138,7 +138,14 @@ class PanelPagesTest extends TestCase
         $this->assertStringContainsString('roundcube-core roundcube-sqlite3', $helper);
         $this->assertStringContainsString('apt said', $helper);
         $this->assertStringContainsString("default_host'] = 'ssl://localhost:993'", $helper);
+        $this->assertStringContainsString("imap_host'] = 'ssl://localhost:993'", $helper);
         $this->assertStringContainsString("smtp_server'] = 'tls://localhost:587'", $helper);
+        $this->assertStringContainsString("smtp_host'] = 'tls://localhost:587'", $helper);
+        $this->assertStringNotContainsString('$this->rcmail', $helper);
+        $this->assertStringContainsString('rcmail::get_instance()->kill_session()', $helper);
+        $this->assertStringContainsString('install -d -o root -g www-data -m 0750 "$token_dir"', $helper);
+        $this->assertStringContainsString('Dovecot does not listen on port 993', $helper);
+        $this->assertStringContainsString('Dovecot is not running', $helper);
         $this->assertStringContainsString('freenetly-webmail.conf', $helper);
         $this->assertStringContainsString('SetHandler "proxy:unix:/run/php/freenetly-panel.sock|fcgi://localhost"', $helper);
         $this->assertStringContainsString('<LocationMatch "^/webmail(/.*)?\\.php\\$">', $helper);
