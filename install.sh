@@ -16,13 +16,14 @@
 #   --email=you@example.com     Contact email for alerts and Let's Encrypt
 #   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
 #   --ref=main                  Branch of that page
+#   --github-token=TOKEN        Token for a private GitHub page (or PANEL_GITHUB_TOKEN)
 #   --ip=203.0.113.10           Address for the panel URL and its certificate
 #   --panel-host=panel.example.com  Host name for a trusted panel certificate
 #   --check                     Test the server and stop. Change nothing.
 #
-# To install without a local copy, pipe this file from GitHub:
+# To install without a local copy, pipe this file from the FreeNetly server:
 #
-#   curl -fsSL https://raw.githubusercontent.com/TheAceMotiur/FreeNetly/main/install.sh | sudo bash
+#   curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --github-token=YOUR_TOKEN
 #
 set -euo pipefail
 
@@ -47,6 +48,7 @@ GITHUB_REF_WAS_SET=0
 [ -z "${PANEL_GITHUB_REF:-}" ] || GITHUB_REF_WAS_SET=1
 GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
 GITHUB_REF="${PANEL_GITHUB_REF:-main}"
+GITHUB_TOKEN="${PANEL_GITHUB_TOKEN:-}"
 SERVER_IP_OPTION="${PANEL_SERVER_IP:-}"
 PANEL_SSL_HOST_CHOSEN="${PANEL_SSL_HOST:-}"
 CHECK_ONLY=0
@@ -101,15 +103,27 @@ for argument in "$@"; do
         --email=*) CONTACT_EMAIL="${argument#*=}"; CONTACT_EMAIL_WAS_SET=1 ;;
         --github=*) GITHUB_REPO="${argument#*=}"; GITHUB_REPO_WAS_SET=1 ;;
         --ref=*) GITHUB_REF="${argument#*=}"; GITHUB_REF_WAS_SET=1 ;;
+        --github-token=*) GITHUB_TOKEN="${argument#*=}" ;;
         --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
         --panel-host=*) PANEL_SSL_HOST_CHOSEN="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
         -h|--help)
-            if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
-                sed -n '2,25p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
-            else
-                printf 'FreeNetly installer. Options: --port= --admin-port= --email= --github= --ref= --ip= --panel-host= --check\n'
-            fi
+            printf '%s\n' \
+                'FreeNetly control panel installer.' \
+                '' \
+                'Options (or environment variables):' \
+                '  --port=2083                 HTTPS port for the user panel' \
+                '  --admin-port=2087           HTTPS port for the admin panel' \
+                '  --email=you@example.com     Contact email for alerts and Let'\''s Encrypt' \
+                '  --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)' \
+                '  --ref=main                  Branch of that page' \
+                '  --github-token=TOKEN        Token for a private GitHub page (or PANEL_GITHUB_TOKEN)' \
+                '  --ip=203.0.113.10           Address for the panel URL and its certificate' \
+                '  --panel-host=panel.example.com  Host name for a trusted panel certificate' \
+                '  --check                     Test the server and stop. Change nothing.' \
+                '' \
+                'To install without a local copy:' \
+                '  curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --github-token=YOUR_TOKEN'
             exit 0
             ;;
         *) die "Unknown option: $argument" ;;
@@ -397,10 +411,19 @@ if [ ! -f "$SOURCE_DIR/deploy/freenetly-helper" ]; then
     trap 'rm -rf "$WORK_DIR"' EXIT
 
     info "Downloading the panel from GitHub ($GITHUB_REPO, $GITHUB_REF). This can take a minute."
-    curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
-        --output "$WORK_DIR/source.tar.gz" \
-        "https://github.com/$GITHUB_REPO/archive/refs/heads/$GITHUB_REF.tar.gz" \
-        || die "The download from GitHub failed. Check the network and the repository name."
+    if [ -n "$GITHUB_TOKEN" ]; then
+        curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            --output "$WORK_DIR/source.tar.gz" \
+            "https://api.github.com/repos/$GITHUB_REPO/tarball/$GITHUB_REF" \
+            || die "The download from GitHub failed. Check the network, the repository name and the GitHub token."
+    else
+        curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
+            --output "$WORK_DIR/source.tar.gz" \
+            "https://github.com/$GITHUB_REPO/archive/refs/heads/$GITHUB_REF.tar.gz" \
+            || die "The download from GitHub failed. Check the network, the repository name and the GitHub token. A private page needs --github-token=."
+    fi
     tar -xzf "$WORK_DIR/source.tar.gz" -C "$WORK_DIR" || die "The GitHub archive cannot be opened."
 
     SOURCE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 2 -name artisan -printf '%h\n' 2>/dev/null | head -n 1)" || true
@@ -712,6 +735,7 @@ STAGING_KEEP_PREV="$(env_prev PANEL_STAGING_KEEP_DAYS)"
 PHP_DEFAULT_PREV="$(env_prev PANEL_DEFAULT_PHP)"
 GITHUB_REPO_PREV="$(env_prev PANEL_GITHUB_REPO)"
 GITHUB_REF_PREV="$(env_prev PANEL_GITHUB_REF)"
+GITHUB_TOKEN_PREV="$(env_prev PANEL_GITHUB_TOKEN)"
 ACME_EMAIL_PREV="$(env_prev PANEL_ACME_EMAIL)"
 MAIL_MAILER_PREV="$(env_prev MAIL_MAILER)"
 [ -n "$MAIL_MAILER_PREV" ] || MAIL_MAILER_PREV=sendmail
@@ -723,6 +747,7 @@ if [ "$GITHUB_REPO_WAS_SET" = "1" ]; then GITHUB_REPO_PREV="$GITHUB_REPO"; fi
 if [ "$GITHUB_REF_WAS_SET" = "1" ]; then GITHUB_REF_PREV="$GITHUB_REF"; fi
 [ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
 [ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
+if [ -n "$GITHUB_TOKEN" ]; then GITHUB_TOKEN_PREV="$GITHUB_TOKEN"; fi
 [ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$CONTACT_EMAIL"
 case "$ACME_EMAIL_PREV" in
     *@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) ACME_EMAIL_PREV="" ;;
@@ -788,6 +813,7 @@ PANEL_BACKUP_DIR=/var/backups/freenetly
 PANEL_UPDATE_SOURCE=$UPDATE_SOURCE_VALUE
 PANEL_GITHUB_REPO=$GITHUB_REPO_PREV
 PANEL_GITHUB_REF=$GITHUB_REF_PREV
+PANEL_GITHUB_TOKEN=$GITHUB_TOKEN_PREV
 PANEL_ALERTS=$ALERTS_PREV
 PANEL_ALERT_EMAIL=$ALERT_EMAIL_PREV
 PANEL_ADMIN_IPS=$ADMIN_IPS_PREV

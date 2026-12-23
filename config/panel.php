@@ -25,6 +25,13 @@ return [
     'github_ref' => env('PANEL_GITHUB_REF', 'main'),
 
     /*
+    | Read-only token for a private GitHub page. install.sh writes it when
+    | you pass --github-token= or PANEL_GITHUB_TOKEN. Empty keeps the
+    | download public.
+    */
+    'github_token' => env('PANEL_GITHUB_TOKEN', ''),
+
+    /*
     | Where the panel update action copies the new files from. install.sh
     | sets this to the folder it was run from. When the panel runs from
     | GitHub, this folder is not needed.

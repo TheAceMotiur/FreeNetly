@@ -11,7 +11,9 @@ use App\Services\PanelHelper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 /**
@@ -250,12 +252,130 @@ class RunPanelTask implements ShouldQueue
             throw new RuntimeException('The update folder is missing.');
         }
 
-        $output = $helper->runLong('panel:update', $source);
+        $work = null;
 
-        return [
-            'message' => 'The panel is updated.',
-            'output' => trim($output),
-        ];
+        if (str_starts_with($source, 'https://')) {
+            [$source, $work] = $this->downloadUpdate($source);
+        }
+
+        try {
+            $output = $helper->runLong('panel:update', $source);
+
+            return [
+                'message' => 'The panel is updated.',
+                'output' => trim($output),
+            ];
+        } finally {
+            if ($work !== null) {
+                $this->removeFolder($work);
+            }
+        }
+    }
+
+    /**
+     * Download an archive from a private GitHub page with the token, unpack
+     * it and return the folder that holds the panel files. Without a token
+     * the root helper downloads a public archive itself.
+     *
+     * @return array{0: string, 1: ?string}
+     */
+    private function downloadUpdate(string $source): array
+    {
+        $token = trim((string) config('panel.github_token'));
+        $repo = trim((string) config('panel.github_repo'));
+
+        if ($token === '') {
+            if (str_starts_with($source, 'https://api.github.com/')) {
+                throw new RuntimeException('Set PANEL_GITHUB_TOKEN in the panel .env file to update from a private GitHub page.');
+            }
+
+            return [$source, null];
+        }
+
+        // An older update task can hold a github.com archive address.
+        if (preg_match('#^https://github\.com/'.preg_quote($repo, '#').'/archive/refs/(?:heads|tags)/([A-Za-z0-9._/-]{1,80})\.tar\.gz$#', $source, $matches) === 1) {
+            $source = 'https://api.github.com/repos/'.$repo.'/tarball/'.$matches[1];
+        }
+
+        $work = storage_path('app/panel-update-'.bin2hex(random_bytes(6)));
+
+        if (! mkdir($work, 0750, true)) {
+            throw new RuntimeException('The update folder cannot be created in storage/app.');
+        }
+
+        $archive = $work.'/source.tar.gz';
+
+        try {
+            $response = Http::withToken($token)
+                ->withHeaders([
+                    'Accept' => 'application/vnd.github+json',
+                    'User-Agent' => 'FreeNetly-Panel',
+                ])
+                ->timeout(300)
+                ->sink($archive)
+                ->get($source);
+        } catch (Throwable $exception) {
+            $this->removeFolder($work);
+
+            throw new RuntimeException('GitHub cannot be reached: '.$exception->getMessage());
+        }
+
+        if (! $response->successful() || ! is_file($archive) || filesize($archive) < 100) {
+            $this->removeFolder($work);
+
+            throw new RuntimeException('The update download from GitHub failed (HTTP '.$response->status().'). Check PANEL_GITHUB_TOKEN and the network.');
+        }
+
+        $unpacked = $work.'/unpacked';
+
+        try {
+            if (! mkdir($unpacked, 0750, true)) {
+                throw new RuntimeException('The update folder cannot be created.');
+            }
+
+            if (class_exists(\PharData::class)) {
+                (new \PharData($archive))->extractTo($unpacked);
+            } else {
+                (new Process(['tar', '-xzf', $archive, '-C', $unpacked]))->mustRun();
+            }
+        } catch (Throwable $exception) {
+            $this->removeFolder($work);
+
+            throw new RuntimeException('The GitHub archive cannot be opened.');
+        }
+
+        $matches = glob($unpacked.'/*/artisan') ?: [];
+        $folder = $matches === [] ? '' : dirname($matches[0]);
+
+        if ($folder === '' || ! is_file($folder.'/deploy/freenetly-helper')) {
+            $this->removeFolder($work);
+
+            throw new RuntimeException('The GitHub archive has no panel files.');
+        }
+
+        return [$folder, $work];
+    }
+
+    private function removeFolder(string $folder): void
+    {
+        if (! is_dir($folder)) {
+            return;
+        }
+
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+
+        foreach ($items as $item) {
+            if ($item->isDir() && ! $item->isLink()) {
+                @rmdir($item->getPathname());
+            } else {
+                @unlink($item->getPathname());
+            }
+        }
+
+        @rmdir($folder);
     }
 
     /**

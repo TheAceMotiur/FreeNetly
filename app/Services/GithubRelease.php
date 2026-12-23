@@ -47,11 +47,17 @@ class GithubRelease
             'url' => $this->archive('heads', $this->ref()),
         ];
 
+        $client = Http::withHeaders([
+            'Accept' => 'application/vnd.github+json',
+            'User-Agent' => 'FreeNetly-Panel',
+        ])->timeout(10);
+
+        if ($this->token() !== '') {
+            $client = $client->withToken($this->token());
+        }
+
         try {
-            $response = Http::withHeaders([
-                'Accept' => 'application/vnd.github+json',
-                'User-Agent' => 'FreeNetly-Panel',
-            ])->timeout(10)->get('https://api.github.com/repos/'.$repo.'/releases/latest');
+            $response = $client->get('https://api.github.com/repos/'.$repo.'/releases/latest');
         } catch (Throwable $exception) {
             $page['error'] = 'GitHub cannot be reached: '.$exception->getMessage();
 
@@ -60,7 +66,9 @@ class GithubRelease
 
         if ($response->failed()) {
             $page['error'] = $response->status() === 404
-                ? 'The GitHub page has no release yet. The branch update installs the newest files.'
+                ? ($this->token() === ''
+                    ? 'The GitHub page has no release yet, or it is private and PANEL_GITHUB_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
+                    : 'The GitHub page has no release yet. The branch update installs the newest files.')
                 : 'GitHub answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
 
             return $page;
@@ -99,10 +107,12 @@ class GithubRelease
             return false;
         }
 
-        return (bool) preg_match(
-            '#^https://github\.com/'.preg_quote($repo, '#').'/archive/refs/(tags|heads)/[A-Za-z0-9._/-]{1,80}\.tar\.gz$#',
-            $url,
-        );
+        if (preg_match('#^https://github\.com/'.preg_quote($repo, '#').'/archive/refs/(tags|heads)/[A-Za-z0-9._/-]{1,80}\.tar\.gz$#', $url) === 1) {
+            return true;
+        }
+
+        // A private page gives an API address that needs the token.
+        return preg_match('#^https://api\.github\.com/repos/'.preg_quote($repo, '#').'/tarball/[A-Za-z0-9._/-]{1,80}$#', $url) === 1;
     }
 
     /**
@@ -132,8 +142,17 @@ class GithubRelease
         return $ref;
     }
 
+    public function token(): string
+    {
+        return trim((string) config('panel.github_token'));
+    }
+
     private function archive(string $kind, string $name): string
     {
+        if ($this->token() !== '') {
+            return 'https://api.github.com/repos/'.$this->repo().'/tarball/'.$name;
+        }
+
         return 'https://github.com/'.$this->repo().'/archive/refs/'.$kind.'/'.$name.'.tar.gz';
     }
 

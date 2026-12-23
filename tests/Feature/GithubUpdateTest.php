@@ -50,6 +50,44 @@ class GithubUpdateTest extends TestCase
             ->assertSee('main.tar.gz');
     }
 
+    public function test_a_private_github_page_uses_the_api_and_the_token(): void
+    {
+        config(['panel.github_token' => 'test-token']);
+
+        Http::fake([
+            'api.github.com/*' => Http::response([
+                'tag_name' => 'v99.0.0',
+                'published_at' => '2026-12-01T10:00:00Z',
+            ]),
+        ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get(route('panel-update.index'))
+            ->assertOk()
+            ->assertSee('api.github.com/repos/TheAceMotiur/FreeNetly/tarball/v99.0.0')
+            ->assertSee('api.github.com/repos/TheAceMotiur/FreeNetly/tarball/main');
+
+        Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-token'));
+    }
+
+    public function test_an_api_download_is_queued(): void
+    {
+        Queue::fake();
+        config(['panel.github_token' => 'test-token']);
+
+        $url = 'https://api.github.com/repos/TheAceMotiur/FreeNetly/tarball/main';
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('panel-update.store'), ['source' => $url])
+            ->assertRedirect();
+
+        $task = PanelTask::where('type', 'panel-update')->first();
+
+        $this->assertNotNull($task);
+        $this->assertSame($url, $task->payload['source']);
+        Queue::assertPushed(RunPanelTask::class);
+    }
+
     public function test_a_github_update_is_queued(): void
     {
         Queue::fake();
