@@ -14,41 +14,37 @@
             <tr>
                 <td>Version</td>
                 <td>{{ $version }}</td>
-                <td>GitHub page</td>
+                <td>Update source</td>
                 <td>
-                    @if ($github['repo'] !== '')
-                        <a href="https://github.com/{{ $github['repo'] }}" target="_blank" rel="noopener">{{ $github['repo'] }}</a>
-                    @else
-                        not set
-                    @endif
+                    {{ $update['repo'] !== '' ? $update['repo'] : 'not set' }}
                 </td>
             </tr>
             </tbody>
         </table>
 
         <p class="muted" style="font-size:13px;margin:12px 0">
-            The panel queues the update. The helper downloads the files from GitHub, installs
+            The panel queues the update. The helper downloads the files from the update source, installs
             itself, runs Composer and the migrations, then checks the health. A file backup and
             a database snapshot are made first. If a step fails, the old files and the old
             database come back.
         </p>
 
-        @if ($github['error'] !== '')
-            <div class="flash err">{{ $github['error'] }}</div>
+        @if ($update['error'] !== '')
+            <div class="flash err">{{ $update['error'] }}</div>
         @endif
 
-        @if ($github['tag'] !== '')
+        @if ($update['tag'] !== '')
             <table>
                 <tbody>
                 <tr>
                     <td>Newest release</td>
-                    <td>{{ $github['tag'] }}</td>
+                    <td>{{ $update['tag'] }}</td>
                     <td>Published</td>
                     <td class="muted">
-                        {{ $github['when'] !== '' ? \Illuminate\Support\Carbon::parse($github['when'])->format('Y-m-d H:i') : 'unknown' }}
+                        {{ $update['when'] !== '' ? \Illuminate\Support\Carbon::parse($update['when'])->format('Y-m-d H:i') : 'unknown' }}
                     </td>
                     <td>
-                        @if ($github['newer'])
+                        @if ($update['newer'])
                             <span class="badge ok">new version</span>
                         @else
                             <span class="badge off">up to date</span>
@@ -59,10 +55,10 @@
             </table>
         @endif
 
-        @foreach ($github['sources'] as $choice)
+        @foreach ($update['sources'] as $choice)
             <form method="POST" action="{{ route('panel-update.store') }}" class="inline"
                   style="margin:8px 8px 0 0"
-                  onsubmit="return confirm('Update the panel? The server downloads the files from GitHub and keeps a copy of the current version.');">
+                  onsubmit="return confirm('Update the panel? The server downloads the files and keeps a copy of the current version.');">
                 @csrf
                 <input type="hidden" name="source" value="{{ $choice['url'] }}">
                 <button type="submit" class="btn small">{{ $choice['label'] }}</button>
@@ -77,8 +73,8 @@
     <div class="panel">
         <h2>Update from the local folder</h2>
         <p class="muted" style="font-size:13px;margin:0 0 14px">
-            The folder the installer was run from. Use this only when the GitHub download is
-            not possible.
+            The folder the installer was run from. Use this only when the download is not
+            possible.
         </p>
         <p class="muted" style="font-size:12px;word-break:break-all">{{ $source !== '' ? $source : 'not set' }}</p>
 

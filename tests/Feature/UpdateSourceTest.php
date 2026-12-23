@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
-class GithubUpdateTest extends TestCase
+class UpdateSourceTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -18,7 +18,7 @@ class GithubUpdateTest extends TestCase
 
     private const BRANCH_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/heads/main.tar.gz';
 
-    public function test_the_update_page_shows_the_newest_github_release(): void
+    public function test_the_update_page_shows_the_newest_release(): void
     {
         Http::fake([
             'api.github.com/*' => Http::response([
@@ -37,7 +37,7 @@ class GithubUpdateTest extends TestCase
             ->assertSee('new version');
     }
 
-    public function test_the_page_shows_the_branch_when_github_fails(): void
+    public function test_the_page_shows_the_branch_when_the_source_fails(): void
     {
         Http::fake([
             'api.github.com/*' => Http::response([], 500),
@@ -50,9 +50,9 @@ class GithubUpdateTest extends TestCase
             ->assertSee('main.tar.gz');
     }
 
-    public function test_a_private_github_page_uses_the_api_and_the_token(): void
+    public function test_a_private_source_uses_the_api_and_the_token(): void
     {
-        config(['panel.github_token' => 'test-token']);
+        config(['panel.token' => 'test-token']);
 
         Http::fake([
             'api.github.com/*' => Http::response([
@@ -73,7 +73,7 @@ class GithubUpdateTest extends TestCase
     public function test_an_api_download_is_queued(): void
     {
         Queue::fake();
-        config(['panel.github_token' => 'test-token']);
+        config(['panel.token' => 'test-token']);
 
         $url = 'https://api.github.com/repos/TheAceMotiur/FreeNetly/tarball/main';
 
@@ -88,7 +88,7 @@ class GithubUpdateTest extends TestCase
         Queue::assertPushed(RunPanelTask::class);
     }
 
-    public function test_a_github_update_is_queued(): void
+    public function test_a_source_update_is_queued(): void
     {
         Queue::fake();
 

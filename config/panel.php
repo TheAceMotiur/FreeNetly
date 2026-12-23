@@ -18,23 +18,22 @@ return [
     'version' => '1.50.0',
 
     /*
-    | The GitHub page the panel downloads its updates from. install.sh writes
-    | both values. An empty name turns the GitHub part of the update page off.
+    | The source the panel downloads its updates from. install.sh writes both
+    | values. An empty name turns the remote update part of the update page off.
     */
-    'github_repo' => env('PANEL_GITHUB_REPO', 'TheAceMotiur/FreeNetly'),
-    'github_ref' => env('PANEL_GITHUB_REF', 'main'),
+    'repo' => env('PANEL_REPO', 'TheAceMotiur/FreeNetly'),
+    'ref' => env('PANEL_REF', 'main'),
 
     /*
-    | Read-only token for a private GitHub page. install.sh writes it when
-    | you pass --github-token= or PANEL_GITHUB_TOKEN. Empty keeps the
-    | download public.
+    | Read-only token for a private source. install.sh writes it when you
+    | pass --token= or PANEL_TOKEN. Empty keeps the download public.
     */
-    'github_token' => env('PANEL_GITHUB_TOKEN', ''),
+    'token' => env('PANEL_TOKEN', ''),
 
     /*
     | Where the panel update action copies the new files from. install.sh
-    | sets this to the folder it was run from. When the panel runs from
-    | GitHub, this folder is not needed.
+    | sets this to the folder it was run from. When the panel downloads the
+    | files, this folder is not needed.
     */
     'update_source' => env('PANEL_UPDATE_SOURCE', ''),
 

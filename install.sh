@@ -14,16 +14,16 @@
 #   --port=2083                 HTTPS port for the user panel
 #   --admin-port=2087           HTTPS port for the admin panel
 #   --email=you@example.com     Contact email for alerts and Let's Encrypt
-#   --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)
-#   --ref=main                  Branch of that page
-#   --github-token=TOKEN        Token for a private GitHub page (or PANEL_GITHUB_TOKEN)
+#   --repo=owner/repo           Source for updates (default: TheAceMotiur/FreeNetly)
+#   --ref=main                  Branch of that source
+#   --token=TOKEN               Token for a private source (or PANEL_TOKEN)
 #   --ip=203.0.113.10           Address for the panel URL and its certificate
 #   --panel-host=panel.example.com  Host name for a trusted panel certificate
 #   --check                     Test the server and stop. Change nothing.
 #
 # To install without a local copy, pipe this file from the FreeNetly server:
 #
-#   curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --github-token=YOUR_TOKEN
+#   curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --token=YOUR_PANEL_TOKEN
 #
 set -euo pipefail
 
@@ -42,13 +42,13 @@ PANEL_ADMIN_HTTP_PORT="${PANEL_ADMIN_HTTP_PORT:-2086}"
 CONTACT_EMAIL_WAS_SET=0
 { [ -z "${PANEL_CONTACT_EMAIL:-}" ] && [ -z "${ADMIN_EMAIL:-}" ]; } || CONTACT_EMAIL_WAS_SET=1
 CONTACT_EMAIL="${PANEL_CONTACT_EMAIL:-${ADMIN_EMAIL:-admin@freenetly.local}}"
-GITHUB_REPO_WAS_SET=0
-[ -z "${PANEL_GITHUB_REPO:-}" ] || GITHUB_REPO_WAS_SET=1
-GITHUB_REF_WAS_SET=0
-[ -z "${PANEL_GITHUB_REF:-}" ] || GITHUB_REF_WAS_SET=1
-GITHUB_REPO="${PANEL_GITHUB_REPO:-TheAceMotiur/FreeNetly}"
-GITHUB_REF="${PANEL_GITHUB_REF:-main}"
-GITHUB_TOKEN="${PANEL_GITHUB_TOKEN:-}"
+UPDATE_REPO_WAS_SET=0
+[ -z "${PANEL_REPO:-}" ] || UPDATE_REPO_WAS_SET=1
+UPDATE_REF_WAS_SET=0
+[ -z "${PANEL_REF:-}" ] || UPDATE_REF_WAS_SET=1
+UPDATE_REPO="${PANEL_REPO:-TheAceMotiur/FreeNetly}"
+UPDATE_REF="${PANEL_REF:-main}"
+UPDATE_TOKEN="${PANEL_TOKEN:-}"
 SERVER_IP_OPTION="${PANEL_SERVER_IP:-}"
 PANEL_SSL_HOST_CHOSEN="${PANEL_SSL_HOST:-}"
 CHECK_ONLY=0
@@ -60,10 +60,10 @@ HELPER="/usr/local/sbin/freenetly-helper"
 VHOST_TEMPLATE="/usr/local/share/freenetly/vhost.stub"
 CREDENTIALS_FILE="/root/freenetly-panel-credentials.txt"
 
-# The path is empty when the file is piped from GitHub, for example with
-# "curl ... | bash". The panel is then read from GitHub a few lines below.
+# The path is empty when the file is piped, for example with
+# "curl ... | bash". The panel is then downloaded a few lines below.
 SOURCE_DIR=""
-SOURCE_FROM_GITHUB=0
+SOURCE_FROM_REMOTE=0
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
     SOURCE_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
@@ -101,9 +101,9 @@ for argument in "$@"; do
         --http-port=*) PANEL_HTTP_PORT="${argument#*=}"; HTTP_PORT_WAS_SET=1 ;;
         --admin-http-port=*) PANEL_ADMIN_HTTP_PORT="${argument#*=}"; ADMIN_HTTP_PORT_WAS_SET=1 ;;
         --email=*) CONTACT_EMAIL="${argument#*=}"; CONTACT_EMAIL_WAS_SET=1 ;;
-        --github=*) GITHUB_REPO="${argument#*=}"; GITHUB_REPO_WAS_SET=1 ;;
-        --ref=*) GITHUB_REF="${argument#*=}"; GITHUB_REF_WAS_SET=1 ;;
-        --github-token=*) GITHUB_TOKEN="${argument#*=}" ;;
+        --repo=*) UPDATE_REPO="${argument#*=}"; UPDATE_REPO_WAS_SET=1 ;;
+        --ref=*) UPDATE_REF="${argument#*=}"; UPDATE_REF_WAS_SET=1 ;;
+        --token=*) UPDATE_TOKEN="${argument#*=}" ;;
         --ip=*) SERVER_IP_OPTION="${argument#*=}" ;;
         --panel-host=*) PANEL_SSL_HOST_CHOSEN="${argument#*=}" ;;
         --check) CHECK_ONLY=1 ;;
@@ -115,15 +115,15 @@ for argument in "$@"; do
                 '  --port=2083                 HTTPS port for the user panel' \
                 '  --admin-port=2087           HTTPS port for the admin panel' \
                 '  --email=you@example.com     Contact email for alerts and Let'\''s Encrypt' \
-                '  --github=owner/repo         GitHub page for updates (default: TheAceMotiur/FreeNetly)' \
-                '  --ref=main                  Branch of that page' \
-                '  --github-token=TOKEN        Token for a private GitHub page (or PANEL_GITHUB_TOKEN)' \
+                '  --repo=owner/repo           Source for updates (default: TheAceMotiur/FreeNetly)' \
+                '  --ref=main                  Branch of that source' \
+                '  --token=TOKEN               Token for a private source (or PANEL_TOKEN)' \
                 '  --ip=203.0.113.10           Address for the panel URL and its certificate' \
                 '  --panel-host=panel.example.com  Host name for a trusted panel certificate' \
                 '  --check                     Test the server and stop. Change nothing.' \
                 '' \
                 'To install without a local copy:' \
-                '  curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --github-token=YOUR_TOKEN'
+                '  curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --token=YOUR_PANEL_TOKEN'
             exit 0
             ;;
         *) die "Unknown option: $argument" ;;
@@ -401,40 +401,40 @@ install_ioncube_loaders() {
     return 0
 }
 
-# When the project files are not next to the script, read them from GitHub.
+# When the project files are not next to the script, download them.
 if [ ! -f "$SOURCE_DIR/deploy/freenetly-helper" ]; then
-    [[ "$GITHUB_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "PANEL_GITHUB_REPO must look like owner/repo."
-    [[ "$GITHUB_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "PANEL_GITHUB_REF has an unsupported name."
-    command -v curl >/dev/null 2>&1 || die "This installer needs curl to download the panel from GitHub."
+    [[ "$UPDATE_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "PANEL_REPO must look like owner/repo."
+    [[ "$UPDATE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "PANEL_REF has an unsupported name."
+    command -v curl >/dev/null 2>&1 || die "This installer needs curl to download the panel."
 
     WORK_DIR="$(mktemp -d)"
     trap 'rm -rf "$WORK_DIR"' EXIT
 
-    info "Downloading the panel from GitHub ($GITHUB_REPO, $GITHUB_REF). This can take a minute."
-    if [ -n "$GITHUB_TOKEN" ]; then
+    info "Downloading the panel ($UPDATE_REPO, $UPDATE_REF). This can take a minute."
+    if [ -n "$UPDATE_TOKEN" ]; then
         curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Authorization: Bearer $UPDATE_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             --output "$WORK_DIR/source.tar.gz" \
-            "https://api.github.com/repos/$GITHUB_REPO/tarball/$GITHUB_REF" \
-            || die "The download from GitHub failed. Check the network, the repository name and the GitHub token."
+            "https://api.github.com/repos/$UPDATE_REPO/tarball/$UPDATE_REF" \
+            || die "The download failed. Check the network, the repository name and the token."
     else
         curl --fail --silent --show-error --location --proto '=https' --max-filesize 268435456 \
             --output "$WORK_DIR/source.tar.gz" \
-            "https://github.com/$GITHUB_REPO/archive/refs/heads/$GITHUB_REF.tar.gz" \
-            || die "The download from GitHub failed. Check the network, the repository name and the GitHub token. A private page needs --github-token=."
+            "https://github.com/$UPDATE_REPO/archive/refs/heads/$UPDATE_REF.tar.gz" \
+            || die "The download failed. Check the network, the repository name and the token. A private source needs --token=."
     fi
-    tar -xzf "$WORK_DIR/source.tar.gz" -C "$WORK_DIR" || die "The GitHub archive cannot be opened."
+    tar -xzf "$WORK_DIR/source.tar.gz" -C "$WORK_DIR" || die "The archive cannot be opened."
 
     SOURCE_DIR="$(find "$WORK_DIR" -mindepth 1 -maxdepth 2 -name artisan -printf '%h\n' 2>/dev/null | head -n 1)" || true
-    [ -n "$SOURCE_DIR" ] || die "The GitHub archive has no panel files."
-    SOURCE_FROM_GITHUB=1
+    [ -n "$SOURCE_DIR" ] || die "The archive has no panel files."
+    SOURCE_FROM_REMOTE=1
 fi
 
-# The GitHub download lives in a temp folder that leaves at the end, so the
-# panel cannot copy an update from it later. The update page then uses GitHub.
+# The download lives in a temp folder that leaves at the end, so the panel
+# cannot copy an update from it later. The update page then uses the source.
 UPDATE_SOURCE_VALUE="$SOURCE_DIR"
-[ "$SOURCE_FROM_GITHUB" = "0" ] || UPDATE_SOURCE_VALUE=""
+[ "$SOURCE_FROM_REMOTE" = "0" ] || UPDATE_SOURCE_VALUE=""
 
 [ -f "$SOURCE_DIR/deploy/freenetly-helper" ] || die "Missing deploy/freenetly-helper."
 [ -f "$SOURCE_DIR/deploy/vhost.stub" ] || die "Missing deploy/vhost.stub."
@@ -733,21 +733,21 @@ STAGING_KEEP_PREV="$(env_prev PANEL_STAGING_KEEP_DAYS)"
 [ -n "$ACTIVITY_KEEP_PREV" ] || ACTIVITY_KEEP_PREV=90
 [ -n "$FORCE_HTTPS_PREV" ] || FORCE_HTTPS_PREV=false
 PHP_DEFAULT_PREV="$(env_prev PANEL_DEFAULT_PHP)"
-GITHUB_REPO_PREV="$(env_prev PANEL_GITHUB_REPO)"
-GITHUB_REF_PREV="$(env_prev PANEL_GITHUB_REF)"
-GITHUB_TOKEN_PREV="$(env_prev PANEL_GITHUB_TOKEN)"
+UPDATE_REPO_PREV="$(env_prev PANEL_REPO)"
+UPDATE_REF_PREV="$(env_prev PANEL_REF)"
+UPDATE_TOKEN_PREV="$(env_prev PANEL_TOKEN)"
 ACME_EMAIL_PREV="$(env_prev PANEL_ACME_EMAIL)"
 MAIL_MAILER_PREV="$(env_prev MAIL_MAILER)"
 [ -n "$MAIL_MAILER_PREV" ] || MAIL_MAILER_PREV=sendmail
 MAIL_FROM_PREV="$(env_prev MAIL_FROM_ADDRESS)"
 [ -n "$MAIL_FROM_PREV" ] || MAIL_FROM_PREV="${CONTACT_EMAIL:-noreply@$MAIL_HOSTNAME}"
 [ -n "$BACKUP_KEEP_PREV" ] || BACKUP_KEEP_PREV=14
-# A new --github or --ref value wins over the value from the old .env.
-if [ "$GITHUB_REPO_WAS_SET" = "1" ]; then GITHUB_REPO_PREV="$GITHUB_REPO"; fi
-if [ "$GITHUB_REF_WAS_SET" = "1" ]; then GITHUB_REF_PREV="$GITHUB_REF"; fi
-[ -n "$GITHUB_REPO_PREV" ] || GITHUB_REPO_PREV="$GITHUB_REPO"
-[ -n "$GITHUB_REF_PREV" ] || GITHUB_REF_PREV="$GITHUB_REF"
-if [ -n "$GITHUB_TOKEN" ]; then GITHUB_TOKEN_PREV="$GITHUB_TOKEN"; fi
+# A new --repo or --ref value wins over the value from the old .env.
+if [ "$UPDATE_REPO_WAS_SET" = "1" ]; then UPDATE_REPO_PREV="$UPDATE_REPO"; fi
+if [ "$UPDATE_REF_WAS_SET" = "1" ]; then UPDATE_REF_PREV="$UPDATE_REF"; fi
+[ -n "$UPDATE_REPO_PREV" ] || UPDATE_REPO_PREV="$UPDATE_REPO"
+[ -n "$UPDATE_REF_PREV" ] || UPDATE_REF_PREV="$UPDATE_REF"
+if [ -n "$UPDATE_TOKEN" ]; then UPDATE_TOKEN_PREV="$UPDATE_TOKEN"; fi
 [ -n "$ACME_EMAIL_PREV" ] || ACME_EMAIL_PREV="$CONTACT_EMAIL"
 case "$ACME_EMAIL_PREV" in
     *@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) ACME_EMAIL_PREV="" ;;
@@ -811,9 +811,9 @@ PANEL_HELPER=$HELPER
 PANEL_ACME_EMAIL=$ACME_EMAIL_PREV
 PANEL_BACKUP_DIR=/var/backups/freenetly
 PANEL_UPDATE_SOURCE=$UPDATE_SOURCE_VALUE
-PANEL_GITHUB_REPO=$GITHUB_REPO_PREV
-PANEL_GITHUB_REF=$GITHUB_REF_PREV
-PANEL_GITHUB_TOKEN=$GITHUB_TOKEN_PREV
+PANEL_REPO=$UPDATE_REPO_PREV
+PANEL_REF=$UPDATE_REF_PREV
+PANEL_TOKEN=$UPDATE_TOKEN_PREV
 PANEL_ALERTS=$ALERTS_PREV
 PANEL_ALERT_EMAIL=$ALERT_EMAIL_PREV
 PANEL_ADMIN_IPS=$ADMIN_IPS_PREV

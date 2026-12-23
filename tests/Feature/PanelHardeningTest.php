@@ -334,7 +334,7 @@ class PanelHardeningTest extends TestCase
 
     public function test_the_panel_update_page_shows_for_an_admin(): void
     {
-        // The page asks GitHub for the newest release.
+        // The page asks the update source for the newest release.
         Http::fake();
 
         $this->actingAs(User::factory()->create(['role' => 'admin']))

@@ -6,10 +6,10 @@ use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
- * The update page reads the newest release from GitHub. The root helper
- * downloads the archive. Only the panel's own GitHub page is allowed.
+ * The update page reads the newest release from the update source. The root
+ * helper downloads the archive. Only the panel's own source is allowed.
  */
-class GithubRelease
+class UpdateSource
 {
     /**
      * @return array{
@@ -35,7 +35,7 @@ class GithubRelease
         ];
 
         if ($repo === '') {
-            $page['error'] = 'No GitHub page is set. Set PANEL_GITHUB_REPO in the panel .env file, or use the local update folder.';
+            $page['error'] = 'No update source is set. Set PANEL_REPO in the panel .env file, or use the local update folder.';
 
             return $page;
         }
@@ -59,7 +59,7 @@ class GithubRelease
         try {
             $response = $client->get('https://api.github.com/repos/'.$repo.'/releases/latest');
         } catch (Throwable $exception) {
-            $page['error'] = 'GitHub cannot be reached: '.$exception->getMessage();
+            $page['error'] = 'The update source cannot be reached: '.$exception->getMessage();
 
             return $page;
         }
@@ -67,9 +67,9 @@ class GithubRelease
         if ($response->failed()) {
             $page['error'] = $response->status() === 404
                 ? ($this->token() === ''
-                    ? 'The GitHub page has no release yet, or it is private and PANEL_GITHUB_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
-                    : 'The GitHub page has no release yet. The branch update installs the newest files.')
-                : 'GitHub answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
+                    ? 'The update source has no release yet, or it is private and PANEL_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
+                    : 'The update source has no release yet. The branch update installs the newest files.')
+                : 'The update source answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
 
             return $page;
         }
@@ -78,7 +78,7 @@ class GithubRelease
         $tag = is_array($data) ? (string) ($data['tag_name'] ?? '') : '';
 
         if (! preg_match('/^[A-Za-z0-9._-]{1,40}$/', $tag)) {
-            $page['error'] = 'The newest GitHub release has no usable tag. Use the branch update.';
+            $page['error'] = 'The newest release has no usable tag. Use the branch update.';
 
             return $page;
         }
@@ -96,7 +96,7 @@ class GithubRelease
     }
 
     /**
-     * True when the address is an archive of the panel's own GitHub page.
+     * True when the address is an archive of the panel's own update source.
      * No network call is made, so the form check cannot fail on a slow link.
      */
     public function isDownload(string $url): bool
@@ -126,14 +126,14 @@ class GithubRelease
 
     public function repo(): string
     {
-        $repo = trim((string) config('panel.github_repo'));
+        $repo = trim((string) config('panel.repo'));
 
         return preg_match('#^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$#', $repo) === 1 ? $repo : '';
     }
 
     public function ref(): string
     {
-        $ref = trim((string) config('panel.github_ref', 'main'));
+        $ref = trim((string) config('panel.ref', 'main'));
 
         if (preg_match('#^[A-Za-z0-9._/-]{1,80}$#', $ref) !== 1 || str_contains($ref, '..')) {
             return 'main';
@@ -144,7 +144,7 @@ class GithubRelease
 
     public function token(): string
     {
-        return trim((string) config('panel.github_token'));
+        return trim((string) config('panel.token'));
     }
 
     private function archive(string $kind, string $name): string

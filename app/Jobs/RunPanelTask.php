@@ -273,26 +273,26 @@ class RunPanelTask implements ShouldQueue
     }
 
     /**
-     * Download an archive from a private GitHub page with the token, unpack
-     * it and return the folder that holds the panel files. Without a token
-     * the root helper downloads a public archive itself.
+     * Download an archive from a private source with the token, unpack it
+     * and return the folder that holds the panel files. Without a token the
+     * root helper downloads a public archive itself.
      *
      * @return array{0: string, 1: ?string}
      */
     private function downloadUpdate(string $source): array
     {
-        $token = trim((string) config('panel.github_token'));
-        $repo = trim((string) config('panel.github_repo'));
+        $token = trim((string) config('panel.token'));
+        $repo = trim((string) config('panel.repo'));
 
         if ($token === '') {
             if (str_starts_with($source, 'https://api.github.com/')) {
-                throw new RuntimeException('Set PANEL_GITHUB_TOKEN in the panel .env file to update from a private GitHub page.');
+                throw new RuntimeException('Set PANEL_TOKEN in the panel .env file to update.');
             }
 
             return [$source, null];
         }
 
-        // An older update task can hold a github.com archive address.
+        // An older update task can hold a public archive address.
         if (preg_match('#^https://github\.com/'.preg_quote($repo, '#').'/archive/refs/(?:heads|tags)/([A-Za-z0-9._/-]{1,80})\.tar\.gz$#', $source, $matches) === 1) {
             $source = 'https://api.github.com/repos/'.$repo.'/tarball/'.$matches[1];
         }
@@ -317,13 +317,13 @@ class RunPanelTask implements ShouldQueue
         } catch (Throwable $exception) {
             $this->removeFolder($work);
 
-            throw new RuntimeException('GitHub cannot be reached: '.$exception->getMessage());
+            throw new RuntimeException('The update source cannot be reached: '.$exception->getMessage());
         }
 
         if (! $response->successful() || ! is_file($archive) || filesize($archive) < 100) {
             $this->removeFolder($work);
 
-            throw new RuntimeException('The update download from GitHub failed (HTTP '.$response->status().'). Check PANEL_GITHUB_TOKEN and the network.');
+            throw new RuntimeException('The update download failed (HTTP '.$response->status().'). Check PANEL_TOKEN and the network.');
         }
 
         $unpacked = $work.'/unpacked';
@@ -341,7 +341,7 @@ class RunPanelTask implements ShouldQueue
         } catch (Throwable $exception) {
             $this->removeFolder($work);
 
-            throw new RuntimeException('The GitHub archive cannot be opened.');
+            throw new RuntimeException('The update archive cannot be opened.');
         }
 
         $matches = glob($unpacked.'/*/artisan') ?: [];
@@ -350,7 +350,7 @@ class RunPanelTask implements ShouldQueue
         if ($folder === '' || ! is_file($folder.'/deploy/freenetly-helper')) {
             $this->removeFolder($work);
 
-            throw new RuntimeException('The GitHub archive has no panel files.');
+            throw new RuntimeException('The update archive has no panel files.');
         }
 
         return [$folder, $work];

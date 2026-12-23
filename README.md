@@ -15,19 +15,17 @@ On a new Debian, Ubuntu, Linux Mint or Pop!_OS server:
 sudo ./install.sh
 ```
 
-Or install straight from GitHub, without a local copy:
+Or install straight from the FreeNetly server, without a local copy:
 
 ```sh
-curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --github-token=YOUR_TOKEN
+curl -fsSL https://freenetly.com/install.sh | sudo bash -s -- --token=YOUR_PANEL_TOKEN
 ```
 
-The panel GitHub page is private. The installer needs a read-only GitHub
-token to download the panel. Create a fine-grained token for the FreeNetly
-page with **Contents: Read-only**, and pass it with `--github-token=`. The
-installer saves it as `PANEL_GITHUB_TOKEN` in `.env`, so the Panel update
-page uses it too. With a local copy, run `sudo ./install.sh
---github-token=YOUR_TOKEN`; the code is copied from the local folder and the
-token is saved for updates.
+The panel source is private. The installer needs a read-only panel token to
+download the panel. Ask FreeNetly for a token, and pass it with `--token=`.
+The installer saves it as `PANEL_TOKEN` in `.env`, so the Panel update page
+uses it too. With a local copy, run `sudo ./install.sh --token=YOUR_PANEL_TOKEN`;
+the code is copied from the local folder and the token is saved for updates.
 
 The script:
 
@@ -86,13 +84,12 @@ Environment variables `PANEL_PORT`, `PANEL_ADMIN_PORT`, `PANEL_HTTP_PORT`,
 `PANEL_SSL_HOST` and `PANEL_DB_PASS` work too. `ADMIN_EMAIL` is still read as
 the contact address.
 
-The installer writes `PANEL_GITHUB_REPO`, `PANEL_GITHUB_REF` and
-`PANEL_GITHUB_TOKEN` to `.env`. For a fork, run it with `--github=owner/repo`
-and `--ref=main`. The admin panel then reads the newest release from that
-GitHub page and downloads the update from it. For a private page it downloads
-with the token, so set `PANEL_GITHUB_TOKEN` (or run the installer again with
-`--github-token=`). The Panel update page has a button for the newest release
-and one for the branch.
+The installer writes `PANEL_REPO`, `PANEL_REF` and `PANEL_TOKEN` to `.env`.
+For a fork, run it with `--repo=owner/repo` and `--ref=main`. The admin panel
+then reads the newest release from that source and downloads the update from
+it. The download uses the token when it is set, so set `PANEL_TOKEN` (or run
+the installer again with `--token=`). The Panel update page has a button for
+the newest release and one for the branch.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
 nothing. Then run the installer. It keeps the app key and the panel database
