@@ -60,7 +60,7 @@ class FileManagerController extends Controller
             ? (string) $request->query('sort')
             : 'name';
         $direction = $request->query('dir') === 'desc' ? 'desc' : 'asc';
-        $showHidden = $request->boolean('hidden');
+        $showHidden = $this->showHidden($request);
 
         $error = null;
 
@@ -104,7 +104,7 @@ class FileManagerController extends Controller
     {
         $this->authorizeSite($request, $website);
         $path = $this->path($request->query('path'), false);
-        $showHidden = $request->boolean('hidden');
+        $showHidden = $this->showHidden($request);
 
         try {
             $items = $files->list($website->domain, $path);
@@ -339,7 +339,7 @@ class FileManagerController extends Controller
             'error' => null,
             'sort' => 'name',
             'dir' => 'asc',
-            'showHidden' => $request->boolean('hidden'),
+            'showHidden' => $this->showHidden($request),
             'imageTypes' => array_keys(self::IMAGE_TYPES),
             'openPath' => $path,
             'line' => max(0, (int) $request->query('line')),
@@ -874,6 +874,15 @@ class FileManagerController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Hidden files, such as .env and .htaccess, show by default. The toggle
+     * sends hidden=0 to hide them.
+     */
+    private function showHidden(Request $request): bool
+    {
+        return ! $request->has('hidden') || $request->boolean('hidden');
     }
 
     private function authorizeSite(Request $request, Website $website): void

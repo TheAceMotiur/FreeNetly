@@ -290,13 +290,14 @@ class FileManagerTest extends TestCase
             ->assertSessionHas('status');
     }
 
-    public function test_hidden_files_are_hidden_until_they_are_asked_for(): void
+    public function test_hidden_files_are_shown_by_default_and_can_be_hidden(): void
     {
         $owner = User::factory()->create(['role' => 'operator']);
         $site = $this->site($owner, 'example.com');
         $this->mockFiles(function (Mockery\MockInterface $files) {
             $files->shouldReceive('list')->andReturn([
                 ['name' => '.htaccess', 'is_dir' => false, 'is_link' => false, 'size' => 40, 'modified' => 1700000000],
+                ['name' => '.env', 'is_dir' => false, 'is_link' => false, 'size' => 30, 'modified' => 1700000000],
                 ['name' => 'index.php', 'is_dir' => false, 'is_link' => false, 'size' => 20, 'modified' => 1700000000],
             ]);
         });
@@ -305,14 +306,17 @@ class FileManagerTest extends TestCase
             ->get(route('files.browse', ['website' => $site, 'path' => 'public_html']))
             ->assertOk()
             ->assertSee('index.php')
-            ->assertDontSee('.htaccess')
-            ->assertSee('Show hidden files');
+            ->assertSee('.htaccess')
+            ->assertSee('.env')
+            ->assertSee('Hide hidden files');
 
         $this->actingAs($owner)
-            ->get(route('files.browse', ['website' => $site, 'path' => 'public_html', 'hidden' => 1]))
+            ->get(route('files.browse', ['website' => $site, 'path' => 'public_html', 'hidden' => 0]))
             ->assertOk()
-            ->assertSee('.htaccess')
-            ->assertSee('Hide hidden files');
+            ->assertSee('index.php')
+            ->assertDontSee('.htaccess')
+            ->assertDontSee('.env')
+            ->assertSee('Show hidden files');
     }
 
     public function test_several_files_are_removed_at_once(): void
@@ -400,13 +404,14 @@ class FileManagerTest extends TestCase
             ->assertSee('Line');
     }
 
-    public function test_the_tree_endpoint_hides_hidden_files_by_default(): void
+    public function test_the_tree_endpoint_shows_hidden_files_by_default(): void
     {
         $owner = User::factory()->create(['role' => 'operator']);
         $site = $this->site($owner, 'example.com');
         $this->mockFiles(function (Mockery\MockInterface $files) {
             $files->shouldReceive('list')->once()->with('example.com', 'public_html')->andReturn([
                 ['name' => '.htaccess', 'is_dir' => false, 'is_link' => false, 'size' => 40, 'modified' => 1700000000],
+                ['name' => '.env', 'is_dir' => false, 'is_link' => false, 'size' => 30, 'modified' => 1700000000],
                 ['name' => 'index.php', 'is_dir' => false, 'is_link' => false, 'size' => 20, 'modified' => 1700000000],
             ]);
         });
@@ -415,12 +420,12 @@ class FileManagerTest extends TestCase
             ->getJson(route('files.tree', ['website' => $site, 'path' => 'public_html']))
             ->assertOk()
             ->assertJsonPath('ok', true)
-            ->assertJsonCount(1, 'items')
-            ->assertJsonPath('items.0.path', 'public_html/index.php')
-            ->assertJsonMissing(['name' => '.htaccess']);
+            ->assertJsonCount(3, 'items')
+            ->assertJsonFragment(['name' => '.htaccess', 'path' => 'public_html/.htaccess'])
+            ->assertJsonFragment(['name' => '.env', 'path' => 'public_html/.env']);
     }
 
-    public function test_the_tree_endpoint_shows_hidden_files_when_asked(): void
+    public function test_the_tree_endpoint_hides_hidden_files_when_asked(): void
     {
         $owner = User::factory()->create(['role' => 'operator']);
         $site = $this->site($owner, 'example.com');
@@ -432,10 +437,12 @@ class FileManagerTest extends TestCase
         });
 
         $this->actingAs($owner)
-            ->getJson(route('files.tree', ['website' => $site, 'path' => 'public_html', 'hidden' => 1]))
+            ->getJson(route('files.tree', ['website' => $site, 'path' => 'public_html', 'hidden' => 0]))
             ->assertOk()
-            ->assertJsonCount(2, 'items')
-            ->assertJsonFragment(['name' => '.htaccess', 'path' => 'public_html/.htaccess']);
+            ->assertJsonPath('ok', true)
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.path', 'public_html/index.php')
+            ->assertJsonMissing(['name' => '.htaccess']);
     }
 
     public function test_the_open_endpoint_returns_text_content(): void
