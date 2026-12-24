@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PanelSetting;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
@@ -19,6 +20,10 @@ class UpdateSource
     public const CHANNEL_SETTING = 'update.channel';
 
     public const DEFAULT_CHANNEL = 'stable';
+
+    private const CACHE_KEY = 'panel.update.releases';
+
+    private const CACHE_MINUTES = 10;
 
     /**
      * The release type the panel follows. The admin sets it on the update page.
@@ -51,7 +56,7 @@ class UpdateSource
      *     error: string
      * }
      */
-    public function page(): array
+    public function page(bool $fresh = false): array
     {
         $repo = $this->repo();
 
@@ -81,7 +86,7 @@ class UpdateSource
             return $page;
         }
 
-        $releases = $this->releases();
+        $releases = $this->releases($fresh);
 
         if (is_string($releases)) {
             $page['error'] = $releases;
@@ -227,12 +232,21 @@ class UpdateSource
 
     /**
      * The release list of the update source. An error text comes back when
-     * the source cannot be read.
+     * the source cannot be read. The list is kept for a few minutes, so the
+     * page reloads during an update do not use up the GitHub request limit.
      *
      * @return list<array<string, mixed>>|string
      */
-    private function releases(): array|string
+    private function releases(bool $fresh = false): array|string
     {
+        if (! $fresh) {
+            $cached = Cache::get(self::CACHE_KEY);
+
+            if (is_array($cached)) {
+                return array_values(array_filter($cached, 'is_array'));
+            }
+        }
+
         $client = Http::withHeaders([
             'Accept' => 'application/vnd.github+json',
             'User-Agent' => 'FreeNetly-Panel',
@@ -267,7 +281,11 @@ class UpdateSource
             $data = [$data];
         }
 
-        return array_values(array_filter($data, 'is_array'));
+        $data = array_values(array_filter($data, 'is_array'));
+
+        Cache::put(self::CACHE_KEY, $data, now()->addMinutes(self::CACHE_MINUTES));
+
+        return $data;
     }
 
     private function archive(string $kind, string $name): string

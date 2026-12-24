@@ -14,7 +14,7 @@ use Throwable;
 
 class PanelUpdateController extends Controller
 {
-    public function index(PanelReleases $releases, UpdateSource $update): View
+    public function index(Request $request, PanelReleases $releases, UpdateSource $update): View
     {
         $list = [];
         $error = null;
@@ -28,7 +28,7 @@ class PanelUpdateController extends Controller
 
         return view('panel-update.index', [
             'version' => (string) config('panel.version'),
-            'update' => $update->page(),
+            'update' => $update->page($request->boolean('check')),
             'releases' => $list,
             'error' => $error,
             'tasks' => PanelTask::whereIn('type', ['panel-update', 'panel-rollback'])->latest()->limit(5)->get(),

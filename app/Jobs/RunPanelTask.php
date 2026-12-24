@@ -273,9 +273,11 @@ class RunPanelTask implements ShouldQueue
     }
 
     /**
-     * Download an archive from a private source with the token, unpack it
-     * and return the folder that holds the panel files. Without a token the
-     * root helper downloads a public archive itself.
+     * Download an archive from a private source with the token, unpack it in
+     * the system temp folder and return the folder that holds the panel files.
+     * The temp folder is outside the panel folder, so the file copy and the
+     * backup do not touch it. Without a token the root helper downloads a
+     * public archive itself.
      *
      * @return array{0: string, 1: ?string}
      */
@@ -297,10 +299,11 @@ class RunPanelTask implements ShouldQueue
             $source = 'https://api.github.com/repos/'.$repo.'/tarball/'.$matches[1];
         }
 
-        $work = storage_path('app/panel-update-'.bin2hex(random_bytes(6)));
+        $work = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR
+            .'freenetly-panel-update-'.bin2hex(random_bytes(6));
 
         if (! mkdir($work, 0750, true)) {
-            throw new RuntimeException('The update folder cannot be created in storage/app.');
+            throw new RuntimeException('The update folder cannot be created in the temp folder.');
         }
 
         $archive = $work.'/source.tar.gz';

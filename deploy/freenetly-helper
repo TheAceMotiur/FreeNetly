@@ -3766,6 +3766,7 @@ EOF
             --exclude '.env' \
             --exclude '.env.*' \
             --exclude 'database.sqlite' \
+            --exclude 'storage/app/panel-update-*' \
             --exclude 'storage/logs/*' \
             --exclude 'storage/framework/cache/data/*' \
             --exclude 'storage/framework/sessions/*' \

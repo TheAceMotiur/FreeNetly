@@ -92,6 +92,7 @@
         </form>
 
         <form method="GET" action="{{ route('panel-update.index') }}" class="inline" style="margin-top:8px">
+            <input type="hidden" name="check" value="1">
             <button type="submit" class="btn ghost small">Check for updates</button>
         </form>
 
