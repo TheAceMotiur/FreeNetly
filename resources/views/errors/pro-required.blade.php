@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends(($adminPanel ?? false) ? 'layouts.whm' : 'layouts.app')
 
 @section('title', 'Pro plan required')
 
@@ -7,6 +7,12 @@
         $featureTitle = $title ?? 'This feature needs the Pro plan';
         $featureMessage = $message ?? 'Upgrade to the Pro plan to use this feature.';
         $pricingUrl = rtrim(app(\App\Services\BillingLicense::class)->billingUrl(), '/').'/pricing';
+        $homeUrl = ($adminPanel ?? false)
+            ? \App\Services\PanelPorts::adminBase(request()).'/admin'
+            : route('dashboard');
+        $licenseUrl = ($adminPanel ?? false)
+            ? \App\Services\PanelPorts::adminBase(request()).'/license'
+            : route('license.show');
     @endphp
 
     <div class="panel" style="max-width:620px;margin:28px auto 0;padding:30px 24px;text-align:center">
@@ -19,8 +25,8 @@
         </p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
             <a class="btn" href="{{ $pricingUrl }}" target="_blank" rel="noopener">Upgrade to Pro</a>
-            <a class="btn ghost" href="{{ route('dashboard') }}">Back to the panel</a>
-            <a class="btn ghost" href="{{ route('license.show') }}">View license</a>
+            <a class="btn ghost" href="{{ $homeUrl }}">Back to the panel</a>
+            <a class="btn ghost" href="{{ $licenseUrl }}">View license</a>
         </div>
     </div>
 @endsection

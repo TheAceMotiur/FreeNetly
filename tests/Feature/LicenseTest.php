@@ -223,9 +223,11 @@ class LicenseTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('reason', 'pro_required');
 
-        $this->actingAs($admin)->get('/api-tokens')->assertForbidden();
-        $this->actingAs($admin)->get('/admin/api')->assertForbidden();
-        $this->actingAs($admin)->get('/admin/resellers')->assertForbidden();
+        $this->actingAs($admin)->get('/api-tokens')->assertForbidden()->assertSee('Manage FTP');
+        $this->actingAs($admin)->get('/admin/api')->assertForbidden()
+            ->assertSee('WHM menu')->assertDontSee('Manage FTP');
+        $this->actingAs($admin)->get('/admin/resellers')->assertForbidden()
+            ->assertSee('WHM menu')->assertDontSee('Manage FTP');
 
         $this->actingAs($admin)->get(route('license.show'))
             ->assertOk()

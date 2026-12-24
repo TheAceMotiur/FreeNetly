@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\BillingLicense;
+use App\Services\PanelPorts;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
@@ -78,6 +79,7 @@ class EnsureLicenseIsValid
                 'feature' => $feature,
                 'title' => $title,
                 'message' => $message,
+                'adminPanel' => PanelPorts::isAdminPort($request) || $request->routeIs('admin.*', 'resellers.*'),
             ], 403);
         }
 
