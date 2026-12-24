@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\RunPanelTask;
+use App\Models\PanelSetting;
 use App\Models\PanelTask;
 use App\Models\User;
 use App\Services\UpdateSource;
@@ -19,8 +20,6 @@ class UpdateSourceTest extends TestCase
 
     private const BETA_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/tags/v100.0.0-beta.1.tar.gz';
 
-    private const ALPHA_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/tags/v101.0.0-alpha.1.tar.gz';
-
     private const BRANCH_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/heads/main.tar.gz';
 
     /**
@@ -32,7 +31,7 @@ class UpdateSourceTest extends TestCase
             ['tag_name' => 'v1.50.0', 'published_at' => '2026-11-01T10:00:00Z'],
             ['tag_name' => 'v99.0.0', 'published_at' => '2026-12-01T10:00:00Z'],
             ['tag_name' => 'v100.0.0-beta.1', 'published_at' => '2026-12-10T10:00:00Z', 'prerelease' => true],
-            ['tag_name' => 'v101.0.0-alpha.1', 'published_at' => '2026-12-15T10:00:00Z', 'prerelease' => true],
+            ['tag_name' => 'v98.0.0-beta.1', 'published_at' => '2026-11-20T10:00:00Z', 'prerelease' => true],
         ];
     }
 
@@ -53,10 +52,9 @@ class UpdateSourceTest extends TestCase
             ->assertSee('Update the panel')
             ->assertSee('Stable')
             ->assertSee('Beta')
-            ->assertSee('Alpha')
+            ->assertDontSee('Alpha')
             ->assertSee('v99.0.0')
             ->assertSee('v100.0.0-beta.1')
-            ->assertSee('v101.0.0-alpha.1')
             ->assertSee('TheAceMotiur/FreeNetly')
             ->assertSee('new version available')
             ->assertSee('Update to stable release v99.0.0')
@@ -99,20 +97,19 @@ class UpdateSourceTest extends TestCase
             ->assertSee(self::BETA_URL);
     }
 
-    public function test_alpha_is_a_release_type_and_an_unknown_type_is_refused(): void
+    public function test_an_unknown_or_alpha_type_is_refused(): void
     {
         $this->actingAs($this->admin())
+            ->from(route('panel-update.index'))
             ->post(route('panel-update.channel'), ['channel' => 'alpha'])
-            ->assertSessionHas('status', 'The panel updates from alpha releases.');
-
-        $this->assertSame('alpha', app(UpdateSource::class)->channel());
+            ->assertSessionHasErrors('channel');
 
         $this->actingAs($this->admin())
             ->from(route('panel-update.index'))
             ->post(route('panel-update.channel'), ['channel' => 'nightly'])
             ->assertSessionHasErrors('channel');
 
-        $this->assertSame('alpha', app(UpdateSource::class)->channel());
+        $this->assertSame('stable', app(UpdateSource::class)->channel());
     }
 
     public function test_an_update_to_the_chosen_type_queues_the_newest_release_archive(): void
@@ -124,14 +121,14 @@ class UpdateSourceTest extends TestCase
         ]);
 
         $this->actingAs($this->admin())
-            ->post(route('panel-update.store'), ['channel' => 'alpha'])
+            ->post(route('panel-update.store'), ['channel' => 'beta'])
             ->assertRedirect();
 
         $task = PanelTask::where('type', 'panel-update')->first();
 
         $this->assertNotNull($task);
-        $this->assertSame(self::ALPHA_URL, $task->payload['source']);
-        $this->assertSame('alpha', app(UpdateSource::class)->channel());
+        $this->assertSame(self::BETA_URL, $task->payload['source']);
+        $this->assertSame('beta', app(UpdateSource::class)->channel());
         Queue::assertPushed(RunPanelTask::class);
     }
 
@@ -154,7 +151,7 @@ class UpdateSourceTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_a_tag_that_has_no_alpha_or_beta_is_stable(): void
+    public function test_a_tag_with_no_test_mark_is_stable_and_any_test_mark_is_beta(): void
     {
         $source = app(UpdateSource::class);
 
@@ -162,7 +159,14 @@ class UpdateSourceTest extends TestCase
         $this->assertSame('beta', $source->channelOf(['tag_name' => 'v1.51.0-beta.1']));
         $this->assertSame('beta', $source->channelOf(['tag_name' => 'v1.51.0-rc1']));
         $this->assertSame('beta', $source->channelOf(['tag_name' => 'v1.51.0', 'prerelease' => true]));
-        $this->assertSame('alpha', $source->channelOf(['tag_name' => 'v1.51.0-alpha.2', 'prerelease' => true]));
+        $this->assertSame('beta', $source->channelOf(['tag_name' => 'v1.51.0-alpha.2', 'prerelease' => true]));
+    }
+
+    public function test_a_saved_alpha_type_falls_back_to_stable(): void
+    {
+        PanelSetting::put(UpdateSource::CHANNEL_SETTING, 'alpha');
+
+        $this->assertSame('stable', app(UpdateSource::class)->channel());
     }
 
     public function test_the_page_shows_the_branch_when_the_source_fails(): void

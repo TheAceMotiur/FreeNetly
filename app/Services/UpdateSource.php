@@ -9,12 +9,12 @@ use Throwable;
 
 /**
  * The update page reads the releases from the update source. The admin picks
- * the release type: stable, beta or alpha. The root helper downloads the
+ * the release type: stable or beta. The root helper downloads the
  * archive of the release. Only the panel's own source is allowed.
  */
 class UpdateSource
 {
-    public const CHANNELS = ['stable', 'beta', 'alpha'];
+    public const CHANNELS = ['stable', 'beta'];
 
     public const CHANNEL_SETTING = 'update.channel';
 
@@ -35,7 +35,7 @@ class UpdateSource
         $channel = strtolower(trim($channel));
 
         if (! in_array($channel, self::CHANNELS, true)) {
-            throw new RuntimeException('Use stable, beta or alpha for the release type.');
+            throw new RuntimeException('Use stable or beta for the release type.');
         }
 
         PanelSetting::put(self::CHANNEL_SETTING, $channel);
@@ -168,9 +168,10 @@ class UpdateSource
     }
 
     /**
-     * The release type of one GitHub release. A tag or name with alpha is an
-     * alpha release. Beta, rc and other prerelease marks are beta releases.
-     * Every other release is stable.
+     * The release type of one GitHub release. A beta release has new code
+     * changes that are not fully checked yet. A tag or name with beta, rc or
+     * alpha, or a prerelease mark, is a beta release. Every other release is
+     * stable: a well-checked release.
      *
      * @param  array<string, mixed>  $release
      */
@@ -178,11 +179,7 @@ class UpdateSource
     {
         $text = strtolower((string) ($release['tag_name'] ?? '').' '.(string) ($release['name'] ?? ''));
 
-        if (str_contains($text, 'alpha')) {
-            return 'alpha';
-        }
-
-        if (str_contains($text, 'beta') || preg_match('/(^|[^a-z])rc[0-9]*([^a-z]|$)/', $text) === 1) {
+        if (str_contains($text, 'alpha') || str_contains($text, 'beta') || preg_match('/(^|[^a-z])rc[0-9]*([^a-z]|$)/', $text) === 1) {
             return 'beta';
         }
 

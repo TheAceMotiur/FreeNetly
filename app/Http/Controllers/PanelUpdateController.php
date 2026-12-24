@@ -37,7 +37,7 @@ class PanelUpdateController extends Controller
     }
 
     /**
-     * Save the release type the panel follows: stable, beta or alpha.
+     * Save the release type the panel follows: stable or beta.
      */
     public function channel(Request $request, UpdateSource $update): RedirectResponse
     {

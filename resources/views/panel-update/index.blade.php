@@ -49,7 +49,7 @@
 
         <p style="font-size:13px;margin:0 0 8px">
             <strong>Release type.</strong> Pick the type of release this panel updates to. Stable is
-            the normal release. Beta and alpha are test releases.
+            the well-checked release. Beta is a release with new code changes that are not fully checked yet.
         </p>
 
         <form method="POST" action="{{ route('panel-update.channel') }}">

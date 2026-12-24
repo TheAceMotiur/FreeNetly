@@ -89,12 +89,13 @@ For a fork, run it with `--repo=owner/repo` and `--ref=main`. The admin panel
 then reads the newest release from that source and downloads the update from
 it. The download uses the token when it is set, so set `PANEL_TOKEN` (or run
 the installer again with `--token=`). The Panel update page has a release
-type choice: stable, beta or alpha. It shows the newest release of each type
-and a "new version available" badge when a release is newer than the panel.
-The admin picks the type, and the update button installs the newest release of
-that type. The branch button shows only when no release of the chosen type is
-there yet. A tag with `alpha` is an alpha release, a tag with `beta` or `rc`
-is a beta release, and any other release is stable.
+type choice: stable or beta. Stable is a well-checked release. Beta is a
+release with new code changes that are not fully checked yet. The page shows
+the newest release of each type and a "new version available" badge when a
+release is newer than the panel. The admin picks the type, and the update
+button installs the newest release of that type. The branch button shows only
+when no release of the chosen type is there yet. A tag with `alpha`, `beta` or
+`rc`, or a prerelease mark, is a beta release, and any other release is stable.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
 nothing. Then run the installer. It keeps the app key and the panel database
@@ -415,8 +416,8 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Background tasks**: WordPress installs and panel updates run in a queue, so
   the page answers at once and a task cannot start twice. The page shows the
   state and refreshes itself.
-- **Panel update** (admin panel): choose the release type (stable, beta or
-  alpha), see the newest release of each type with a new version badge, and
+- **Panel update** (admin panel): choose the release type (stable or beta),
+  see the newest release of each type with a new version badge, and
   update to the release of the chosen type. Then the panel makes a file backup
   and a database snapshot, run Composer and the migrations, check the panel
   health, and go back to the old files and the old database if a step fails.
