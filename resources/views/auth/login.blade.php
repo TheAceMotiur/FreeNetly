@@ -33,8 +33,7 @@
             <label>
                 Username or email
                 <input type="text" name="email" value="{{ old('email') }}" required autofocus autocomplete="username"
-                       autocapitalize="none" autocorrect="off" spellcheck="false"
-                       placeholder="{{ config('panel.admin_user') }}">
+                       autocapitalize="none" autocorrect="off" spellcheck="false">
             </label>
             <label>
                 Password
