@@ -3,7 +3,6 @@
 @section('title', 'Autoresponders')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'autoresponders'])
 
     <div class="panel">
         <h2>Autoresponders</h2>

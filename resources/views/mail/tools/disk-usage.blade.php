@@ -3,7 +3,6 @@
 @section('title', 'Email Disk Usage')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'email-disk-usage'])
 
     <div class="panel">
         <h2>Email Disk Usage</h2>

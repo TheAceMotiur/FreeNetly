@@ -3,7 +3,6 @@
 @section('title', 'BoxTrapper')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'boxtrapper'])
 
     <div class="panel">
         <h2>BoxTrapper</h2>

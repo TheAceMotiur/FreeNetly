@@ -3,7 +3,6 @@
 @section('title', 'Email Routing')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'routing'])
 
     <div class="panel">
         <h2>Email Routing</h2>

@@ -1,6 +1,5 @@
 @php($adminPanel = $prefix === 'admin.mail')
 
-@include('mail._nav', ['prefix' => $prefix, 'active' => 'index'])
 
 @if ($webmail !== '')
     <div class="panel" id="webmail">

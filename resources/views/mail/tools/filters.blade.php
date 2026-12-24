@@ -3,7 +3,6 @@
 @section('title', $mode === 'global' ? 'Global Email Filters' : 'Email Filters')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => $mode === 'global' ? 'global-filters' : 'email-filters'])
 
     <div class="panel">
         <h2>{{ $mode === 'global' ? 'Global Email Filters' : 'Email Filters' }}</h2>

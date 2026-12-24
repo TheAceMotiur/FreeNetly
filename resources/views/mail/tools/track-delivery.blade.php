@@ -3,7 +3,6 @@
 @section('title', 'Track Delivery')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'track-delivery'])
 
     <div class="panel">
         <h2>Track Delivery</h2>

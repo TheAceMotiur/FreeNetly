@@ -3,7 +3,6 @@
 @section('title', 'Forwarders')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'forwarders'])
 
     <div class="panel">
         <h2>Add a forwarder</h2>

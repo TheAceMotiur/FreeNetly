@@ -3,7 +3,6 @@
 @section('title', 'Mailing Lists')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'lists'])
 
     <div class="panel">
         <h2>Add a mailing list</h2>

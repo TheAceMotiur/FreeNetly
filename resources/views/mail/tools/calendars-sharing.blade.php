@@ -3,7 +3,6 @@
 @section('title', 'Calendars and Contacts Sharing')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'calendars-sharing'])
 
     <div class="panel">
         <h2>Calendars and Contacts Sharing</h2>

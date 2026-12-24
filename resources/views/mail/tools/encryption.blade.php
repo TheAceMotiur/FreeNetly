@@ -3,7 +3,6 @@
 @section('title', 'Encryption')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'encryption'])
 
     <div class="panel">
         <h2>Encryption</h2>

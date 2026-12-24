@@ -82,7 +82,7 @@ class EmailToolsTest extends TestCase
             $this->actingAs($user)
                 ->get(route($name))
                 ->assertOk()
-                ->assertSee('Email tools');
+                ->assertDontSee('Email tools');
         }
     }
 
@@ -315,7 +315,7 @@ class EmailToolsTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get(route('admin.mail.routing'))
             ->assertOk()
-            ->assertSee('Email tools');
+            ->assertDontSee('Email tools');
     }
 
     public function test_the_helper_and_the_installer_carry_the_new_mail_parts(): void

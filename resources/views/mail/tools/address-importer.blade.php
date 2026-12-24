@@ -3,7 +3,6 @@
 @section('title', 'Address Importer')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'address-importer'])
 
     <div class="panel">
         <h2>Address Importer</h2>

@@ -3,7 +3,6 @@
 @section('title', 'Default Address')
 
 @section('content')
-    @include('mail._nav', ['prefix' => $prefix, 'active' => 'default-address'])
 
     <div class="panel">
         <h2>Default Address</h2>
