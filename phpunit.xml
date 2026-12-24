@@ -30,7 +30,6 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PANEL_AUTH_LOG" value="/tmp/freenetly-panel-auth-test.log"/>
-        <env name="PANEL_ALERTS" value="true"/>
         <env name="PANEL_GITHUB_REPO" value="TheAceMotiur/FreeNetly"/>
         <env name="PANEL_GITHUB_REF" value="main"/>
         <env name="PANEL_LICENSE_REQUIRED" value="false"/>

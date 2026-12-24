@@ -50,7 +50,7 @@ Options:
 sudo ./install.sh --port=2083 --admin-port=2087 --email=you@example.com
 ```
 
-`--email` sets the contact address for alerts and Let's Encrypt. It is not a
+`--email` sets the contact address for the server and Let's Encrypt. It is not a
 panel login. When the address is not valid for Let's Encrypt, the panel uses
 `admin@` and the site domain for the certificate request.
 
@@ -235,6 +235,11 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   works for two minutes. To sign in by hand, type the full e-mail address and
   the mailbox password. A mailbox made before this update needs a new
   password once before the button can sign it in.
+- **Junk mail**: Roundcube shows a Junk folder. SpamAssassin checks mail that
+  arrives from other servers, and a message that it marks as spam goes to
+  Junk. Each message has a Junk and Not junk button that moves it to or from
+  Junk. The panel update runs the mail and webmail refresh, so the filter is on
+  after the update. When SpamAssassin is down, mail still arrives.
 - **E-mail tool pages**: the E-mail section has the pages of cPanel: Email
   Accounts, Forwarders, Email Routing, Autoresponders, Default Address, Mailing
   Lists, Track Delivery, Global Email Filters, Email Filters, Email
@@ -264,8 +269,7 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   can download a zone file and import records from text or a zone file. Bad
   lines are skipped and reported.
 - **Usage history**: a daily command stores the disk and bandwidth use of each
-  account. The Account page shows the last 30 days. The alerts warn at 90% of
-  the package limit.
+  account. The Account page shows the last 30 days.
 - **Bulk account actions**: the Accounts page and the Reseller page suspend,
   resume or remove several selected accounts at once.
 - **Off-site backup target**: save an S3 or Backblaze B2 bucket on the Backups
@@ -397,8 +401,7 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Backup preview and retention**: preview a backup to see which sites and
   databases it holds before a restore. Restore one database or one file from
   the preview page. Old backups are removed after `PANEL_BACKUP_KEEP_DAYS` days
-  (14 by default). The admin can copy one backup off-site with a button, and
-  the hourly alert warns when no off-site copy is set or the copy is old.
+  (14 by default). The admin can copy one backup off-site with a button.
 - **Login protection**: a failed panel login goes to
   `/var/log/freenetly-auth.log`, and fail2ban blocks the address after 5
   failures in 10 minutes. A session ends after 30 minutes without a click
@@ -463,11 +466,6 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   changed login needs 12 characters or more, with letters and numbers. Set
   `PANEL_ADMIN_IPS` to a comma separated list of addresses or networks that
   may open the admin panel. Empty allows every address.
-- **Alerts**: an hourly check reports a low disk, a stopped service, an old
-  backup, a certificate that ends soon and suspended accounts. The result
-  shows on the dashboards. It goes by e-mail when `PANEL_ALERT_EMAIL` is set.
-  Set `PANEL_ALERTS=false` to turn every alert off: the box, the e-mail and
-  the webhook.
 - **Panel log** (admin panel): the end of the panel log on one page. It turns
   over each day with the other logs.
 - **HTTPS only**: a site with a certificate can send every visitor to HTTPS
@@ -491,12 +489,9 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Activity log size**: rows older than `PANEL_ACTIVITY_KEEP_DAYS` days (90 by
   default) leave each night at 04:10. Zero is not allowed. The command
   `panel:activity-prune` does the same by hand.
-- **Alerts**: the panel warns when the disk quota is off, the backup check
-  failed, the mail queue is long, the restore test failed or a site
-  certificate ends soon.
-- **Site certificate alerts**: the panel reads the real certificate of every
-  site with HTTPS and warns at 21 days and at 7 days. The admin certificate
-  page lists the days left and has a "Renew now" button.
+- **Site certificates**: the panel reads the real certificate of every site
+  with HTTPS and shows the days left. The admin certificate page lists the
+  days left and has a "Renew now" button.
 - **Panel rollback**: every update keeps the files and the database of the
   version before it. The Panel update page lists the three newest releases
   and has a "Go back" button.
@@ -509,15 +504,10 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
   database. "Restore whole server" puts them all back, and keeps a copy of the
   current state first.
 - **Slow tasks** (admin panel): the task list and the failed queue jobs on one
-  page, with "Run again", "Retry" and "Remove". The alert check warns about a
-  failed task.
+  page, with "Run again", "Retry" and "Remove".
 - **DNS record edit**: every record on the DNS page has an Edit button. A bad
   value is refused before the zone is written, and a zone that BIND rejects is
   put back as it was.
-- **Two more alerts**: the check runs `apache2ctl configtest`, so a vhost with a
-  syntax error shows up before the next reload fails. It also warns when the
-  newest full backup does not hold the mail, the DNS zones and the panel
-  database.
 - **Real sizes**: the E-mail page shows the bytes on disk for each mailbox and a
   total, with an "almost full" badge at 90% of the quota. The Databases page
   shows the size of each database and a total (`mail:size`, `db:size`,
@@ -556,10 +546,6 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Sign in as account**: an admin can open an account from the Manage menu
   on the Accounts page. A banner shows the session, and the Leave button
   returns to WHM. Both actions go to the activity log.
-- **Account owner alerts**: near disk or bandwidth, a mailbox at 90% of its
-  quota, an HTTPS certificate that ends within 21 days and a failed backup
-  show on the account dashboard. Set `PANEL_OWNER_ALERTS_MAIL=true` to send
-  new alerts to the account e-mail address too.
 - **Cron output and Run now**: each cron job keeps its last run time, exit
   code and the last 20 KB of output. Run now starts the job at once.
 - **Database backup keep and off-site copy**: database backups follow the

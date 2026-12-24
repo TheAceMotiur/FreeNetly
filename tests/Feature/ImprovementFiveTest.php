@@ -158,26 +158,4 @@ class ImprovementFiveTest extends TestCase
 
         $this->assertSame(0, DB::table('failed_jobs')->count());
     }
-
-    public function test_the_alert_says_when_a_task_failed(): void
-    {
-        DB::table('failed_jobs')->insert([
-            'uuid' => 'abc-123',
-            'connection' => 'database',
-            'queue' => 'default',
-            'payload' => '{}',
-            'exception' => 'boom',
-            'failed_at' => now(),
-        ]);
-
-        PanelTask::create(['type' => 'wordpress', 'status' => PanelTask::STATUS_FAILED, 'message' => 'boom']);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $cached = (array) cache('panel.alerts');
-        $text = collect($cached['items'] ?? [])->pluck('text')->implode(' ');
-
-        $this->assertStringContainsString('1 slow task(s) failed', $text);
-        $this->assertStringContainsString('1 panel task(s) failed in the last day', $text);
-    }
 }

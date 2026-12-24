@@ -10,7 +10,6 @@ use App\Models\User;
 use App\Services\BackupService;
 use App\Services\ManagedDatabases;
 use App\Services\PanelHelper;
-use App\Services\SiteCertificates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -20,48 +19,6 @@ use Tests\TestCase;
 class ImprovementFourTest extends TestCase
 {
     use RefreshDatabase;
-
-    private function certificates(array $rows): void
-    {
-        $certs = Mockery::mock(SiteCertificates::class);
-        $certs->shouldReceive('list')->andReturn($rows);
-        $this->app->instance(SiteCertificates::class, $certs);
-    }
-
-    public function test_the_alert_says_when_a_site_certificate_ends_soon(): void
-    {
-        $this->certificates([
-            ['domain' => 'shop.com', 'file' => '/etc/letsencrypt/live/shop.com/fullchain.pem', 'present' => true, 'days' => 5, 'until' => 'Dec 18 00:00:00 2026 GMT'],
-        ]);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringContainsString('The certificate of shop.com ends in 5 days.', $this->alertText());
-    }
-
-    public function test_the_alert_says_when_a_site_certificate_cannot_be_read(): void
-    {
-        $this->certificates([
-            ['domain' => 'shop.com', 'file' => '', 'present' => false, 'days' => -1, 'until' => ''],
-        ]);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringContainsString('HTTPS does not work for this site', $this->alertText());
-    }
-
-    public function test_the_alert_says_when_the_restore_test_failed(): void
-    {
-        Cache::put('panel.restore_drill', [
-            'at' => now()->toIso8601String(),
-            'ok' => false,
-            'text' => 'The dump cannot be imported.',
-        ]);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringContainsString('The backup restore test failed: The dump cannot be imported.', $this->alertText());
-    }
 
     public function test_a_rollback_is_queued(): void
     {
@@ -193,15 +150,5 @@ class ImprovementFourTest extends TestCase
 
         $this->assertTrue($drill['ok']);
         $this->assertStringContainsString('12 table(s)', $drill['text']);
-    }
-
-    /**
-     * The alert cache holds a list of level and text pairs.
-     */
-    private function alertText(): string
-    {
-        $cached = (array) Cache::get('panel.alerts');
-
-        return collect($cached['items'] ?? [])->pluck('text')->implode(' ');
     }
 }

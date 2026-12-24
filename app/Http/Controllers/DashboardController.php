@@ -6,7 +6,6 @@ use App\Models\Mailbox;
 use App\Models\ManagedDatabase;
 use App\Models\Website;
 use App\Services\AccountUsage;
-use App\Services\OwnerAlerts;
 use App\Services\PanelPorts;
 use App\Services\SystemInfo;
 use App\Services\WebmailInstaller;
@@ -43,8 +42,6 @@ class DashboardController extends Controller
             'servicesRunning' => count(array_filter($services, fn (array $service): bool => $service['active'])),
             'memoryPercent' => $this->percent((float) $overview['memory_used'], (float) $overview['memory_total']),
             'sections' => $this->sections(),
-            'alerts' => cache('panel.alerts', ['checked_at' => null, 'items' => []]),
-            'ownerAlerts' => OwnerAlerts::forUser($user),
             'account' => [
                 'primary_domain' => $user->domain,
                 'shared_ip' => $sharedIp,

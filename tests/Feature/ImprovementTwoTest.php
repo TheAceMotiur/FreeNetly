@@ -15,7 +15,6 @@ use App\Services\DnsZones;
 use App\Services\MailDelivery;
 use App\Services\PanelHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Mockery;
 use Tests\TestCase;
 
@@ -182,18 +181,5 @@ class ImprovementTwoTest extends TestCase
             ->from(route('admin.backups.preview', $backup))
             ->post(route('admin.backups.restore-path', $backup), ['path' => '../../etc/passwd'])
             ->assertSessionHasErrors('path');
-    }
-
-    public function test_the_alert_list_warns_when_no_offsite_copy_is_set(): void
-    {
-        config(['panel.offsite_command' => '']);
-        Cache::flush();
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $alerts = Cache::get('panel.alerts');
-        $text = implode(' ', array_column($alerts['items'], 'text'));
-
-        $this->assertStringContainsString('No off-site backup copy is set', $text);
     }
 }

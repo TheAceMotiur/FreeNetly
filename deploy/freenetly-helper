@@ -1191,13 +1191,30 @@ dovecot_sieve_ready() {
 }
 
 # Write the Sieve settings in the syntax of the installed Dovecot version.
+# Spam goes to Junk in a second script. The panel filters run first, so a
+# filter of the mailbox can still move a message to its own folder.
 write_freenetly_sieve_conf() {
     local sieve_conf="/etc/dovecot/conf.d/91-freenetly-sieve.conf"
+    local junk_dir="/etc/freenetly/sieve-global"
 
     if ! dovecot_sieve_ready; then
         rm -f "$sieve_conf"
         return 0
     fi
+
+    # SpamAssassin adds X-Spam-Flag: YES to spam. Move those messages to the
+    # Junk folder of the mailbox. Roundcube shows the folder as Junk.
+    install -d -o root -g root -m 0755 "$junk_dir"
+    cat > "$junk_dir/junk.sieve" <<'EOF'
+# Written by the FreeNetly panel. Move spam to the Junk folder.
+require ["fileinto", "mailbox"];
+
+if header :contains "X-Spam-Flag" "YES" {
+    fileinto :create "Junk";
+    stop;
+}
+EOF
+    chmod 0644 "$junk_dir/junk.sieve"
 
     if dovecot_is_24; then
         cat > "$sieve_conf" <<'EOF'
@@ -1211,6 +1228,11 @@ protocol lmtp {
 sieve_script freenetly {
   type = before
   path = /etc/freenetly/sieve/%{user | domain}/%{user | username}/
+}
+
+sieve_script freenetly_junk {
+  type = before
+  path = /etc/freenetly/sieve-global/junk.sieve
 }
 
 service lmtp {
@@ -1230,6 +1252,7 @@ protocol lmtp {
 
 plugin {
   sieve_before = /etc/freenetly/sieve/%d/%n/
+  sieve_before2 = /etc/freenetly/sieve-global/junk.sieve
 }
 
 service lmtp {
@@ -1240,6 +1263,56 @@ service lmtp {
   }
 }
 EOF
+    fi
+}
+
+# Put SpamAssassin in the incoming mail path. Postfix sends mail from other
+# servers to spamc, and spamc puts it back in the queue with the X-Spam-Flag
+# header. The Sieve script then moves spam to Junk. When spamd is down,
+# spamc passes the mail through unchanged, so no mail is lost.
+enable_freenetly_spam_filter() {
+    local filter_ok=""
+    local spam_pkg=""
+    local spam_service=""
+
+    if [ ! -x /usr/bin/spamc ] || [ ! -x /usr/sbin/spamd ]; then
+        if command -v apt-get >/dev/null 2>&1; then
+            for spam_pkg in spamc spamd spamassassin; do
+                dpkg -s "$spam_pkg" >/dev/null 2>&1 && continue
+                DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$spam_pkg" >/dev/null 2>&1 || true
+            done
+        fi
+    fi
+
+    # The old package starts spamd only after ENABLED=1.
+    if [ -f /etc/default/spamassassin ]; then
+        sed -i 's/^ENABLED=.*/ENABLED=1/' /etc/default/spamassassin 2>/dev/null || true
+    fi
+
+    for spam_service in spamd spamassassin; do
+        systemctl list-unit-files 2>/dev/null | grep -q "^$spam_service\.service" || continue
+        systemctl enable "$spam_service" >/dev/null 2>&1 || true
+        systemctl restart "$spam_service" >/dev/null 2>&1 || true
+        systemctl is-active --quiet "$spam_service" && break
+    done
+
+    command -v postconf >/dev/null 2>&1 || return 0
+    [ -x /usr/bin/spamc ] || return 0
+    id debian-spamd >/dev/null 2>&1 || return 0
+
+    postconf -MX spamassassin/unix >/dev/null 2>&1 || true
+
+    if postconf -M "spamassassin/unix=spamassassin unix - n n - - pipe user=debian-spamd argv=/usr/bin/spamc -e /usr/sbin/sendmail -oi -f \${sender} \${recipient}" >/dev/null 2>&1 \
+        && postconf -e "spamassassin_destination_recipient_limit = 1" >/dev/null 2>&1 \
+        && postconf -P "smtp/inet/content_filter=spamassassin:dummy" >/dev/null 2>&1 \
+        && postfix check >/dev/null 2>&1; then
+        filter_ok=1
+        systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true
+    fi
+
+    if [ -z "$filter_ok" ]; then
+        # Keep the old mail path when Postfix refuses the filter.
+        postconf -P "smtp/inet/content_filter=" >/dev/null 2>&1 || true
     fi
 }
 
@@ -1661,6 +1734,7 @@ EOF
     fi
 
     if [ -z "$test_email" ] || { ! command -v curl >/dev/null 2>&1 && ! command -v sendmail >/dev/null 2>&1; }; then
+        enable_freenetly_spam_filter
         return 0
     fi
 
@@ -1752,6 +1826,10 @@ EOF
 
         fail "Incoming mail to $test_email does not arrive.${detail:+ The mail log said: $detail}"
     fi
+
+    # Add the spam filter after the test mail, so the first check of a new
+    # spamd cannot slow the test delivery down.
+    enable_freenetly_spam_filter
 }
 
 action="${1:-}"
@@ -5753,6 +5831,7 @@ EOF
         fi
 
         if command -v postfix >/dev/null 2>&1; then
+            enable_freenetly_spam_filter
             systemctl reload postfix >/dev/null 2>&1 || systemctl restart postfix >/dev/null 2>&1 || true
         fi
 
@@ -6023,7 +6102,7 @@ EOF
             fi
 
             installed=0
-            for packages in "roundcube roundcube-sqlite3" "roundcube" "roundcube-core roundcube-sqlite3"; do
+            for packages in "roundcube roundcube-sqlite3 roundcube-plugins" "roundcube roundcube-sqlite3" "roundcube" "roundcube-core roundcube-sqlite3"; do
                 # shellcheck disable=SC2086
                 if DEBIAN_FRONTEND=noninteractive apt-get install -y -q $packages >>"$apt_log" 2>&1; then
                     installed=1
@@ -6198,6 +6277,26 @@ PHP
             fi
         done
 
+        # The markasjunk plugin gives Roundcube the Junk and Not junk buttons
+        # and moves the message to the Junk folder. It is in roundcube-plugins.
+        markasjunk_ready=0
+        for plugin_root in "$webroot/plugins" /usr/share/roundcube/plugins /var/lib/roundcube/plugins; do
+            if [ -d "$plugin_root/markasjunk" ]; then
+                markasjunk_ready=1
+                break
+            fi
+        done
+
+        if [ "$markasjunk_ready" != "1" ] && command -v apt-get >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q roundcube-plugins >/dev/null 2>&1 || true
+            for plugin_root in "$webroot/plugins" /usr/share/roundcube/plugins /var/lib/roundcube/plugins; do
+                if [ -d "$plugin_root/markasjunk" ]; then
+                    markasjunk_ready=1
+                    break
+                fi
+            done
+        fi
+
         sed -i '/^# BEGIN FreeNetly webmail$/,/^# END FreeNetly webmail$/d' "$config_file"
         {
             printf '\n# BEGIN FreeNetly webmail\n'
@@ -6213,9 +6312,18 @@ PHP
             printf "\$config['des_key'] = '%s';\n" "$des_key"
             printf '%s\n' "\$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
             printf '%s\n' "\$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]];"
+            # Junk mail: Roundcube shows the Junk folder, and a message that
+            # SpamAssassin marks as spam goes there.
+            printf '%s\n' "\$config['junk_mbox'] = 'Junk';"
+            printf '%s\n' "\$config['trash_mbox'] = 'Trash';"
+            printf '%s\n' "\$config['create_default_folders'] = true;"
 
             if [ "$plugin_ready" = "1" ]; then
                 printf '%s\n' "\$config['plugins'][] = 'freenetly_autologin';"
+            fi
+
+            if [ "$markasjunk_ready" = "1" ]; then
+                printf '%s\n' "\$config['plugins'][] = 'markasjunk';"
             fi
 
             printf '%s\n' '# END FreeNetly webmail'

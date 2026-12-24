@@ -2,7 +2,8 @@
     <h2>Spam and virus protection</h2>
     <p class="muted" style="font-size:13px;margin:0 0 14px">
         Set the spam score and the virus check for each mail domain. A lower score
-        catches more spam. Add an allow or block rule for one address or a whole domain.
+        catches more spam. Spam goes to the Junk folder in webmail. Add an allow or
+        block rule for one address or a whole domain.
     </p>
 
     @forelse ($websites as $website)

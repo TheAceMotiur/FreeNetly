@@ -17,8 +17,6 @@
         </div>
     @endunless
 
-    @include('partials.alerts', ['alerts' => $alerts])
-
     <div class="whm-home-layout">
         <div class="whm-home-main">
             @include('partials.tool-grid', ['sections' => $sections])

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AccountAlert;
 use App\Models\ApiToken;
 use App\Models\BackupSchedule;
 use App\Models\CronJob;
@@ -17,21 +16,16 @@ use App\Models\User;
 use App\Models\UserRecoveryCode;
 use App\Models\Website;
 use App\Services\AccountLifecycle;
-use App\Services\AccountUsage;
 use App\Services\BackupService;
-use App\Services\OwnerAlerts;
 use App\Services\PanelHelper;
 use App\Services\RecoveryCodes;
-use App\Services\SiteCertificates;
 use App\Services\SiteFiles;
-use App\Services\StorageUsage;
 use App\Services\Totp;
 use App\Services\WebmailInstaller;
 use App\Services\WebmailLogin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Mockery;
-use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -216,66 +210,6 @@ class TwelveFeaturesTest extends TestCase
         $this->actingAs($admin)
             ->post(route('accounts.impersonate', $target))
             ->assertForbidden();
-    }
-
-    public function test_the_owner_sees_usage_alerts_on_the_dashboard(): void
-    {
-        $user = $this->account();
-
-        $usage = Mockery::mock(AccountUsage::class);
-        $row = fn (string $label, int $percent = 10): array => [
-            'label' => $label, 'used' => '1', 'limit' => '10', 'percent' => $percent,
-        ];
-        $usage->shouldReceive('summary')->andReturn([
-            'disk' => ['label' => 'Disk space', 'used' => '950 MB', 'limit' => '1 GB', 'percent' => 95],
-            'bandwidth' => ['label' => 'Bandwidth per month', 'used' => '1 GB', 'limit' => '10 GB', 'percent' => 10],
-            'ftp' => $row('FTP accounts'),
-            'mysql' => $row('MySQL databases'),
-            'addon' => $row('Addon domains'),
-            'parked' => $row('Parked domains'),
-            'mailboxes' => $row('Mailboxes'),
-            'aliases' => $row('Mail aliases'),
-        ]);
-        $this->app->instance(AccountUsage::class, $usage);
-
-        $storage = Mockery::mock(StorageUsage::class);
-        $storage->shouldReceive('mailboxBytes')->andReturn(0);
-        $this->app->instance(StorageUsage::class, $storage);
-
-        $certs = Mockery::mock(SiteCertificates::class);
-        $certs->shouldReceive('list')->andReturn([]);
-        $this->app->instance(SiteCertificates::class, $certs);
-
-        app(OwnerAlerts::class)->refresh(false);
-
-        $this->assertDatabaseHas('account_alerts', ['user_id' => $user->id, 'key' => 'disk', 'level' => 'warn']);
-        $this->assertDatabaseMissing('account_alerts', ['user_id' => $user->id, 'key' => 'bandwidth']);
-
-        $this->actingAs($user)
-            ->get('/')
-            ->assertOk()
-            ->assertSee('Your alerts')
-            ->assertSee('Disk space is at 95%');
-    }
-
-    public function test_a_failed_site_backup_creates_an_owner_alert(): void
-    {
-        $user = $this->account();
-        $site = $this->site($user);
-
-        $backups = Mockery::mock(BackupService::class);
-        $backups->shouldReceive('accountLimitError')->once()->andReturnNull();
-        $backups->shouldReceive('createSite')->once()->andThrow(new RuntimeException('Disk is full.'));
-        $this->app->instance(BackupService::class, $backups);
-
-        $this->actingAs($user)
-            ->from(route('websites.index'))
-            ->post(route('websites.backup', $site))
-            ->assertSessionHas('error');
-
-        $alert = AccountAlert::where('user_id', $user->id)->where('key', 'backup_failed')->first();
-        $this->assertNotNull($alert);
-        $this->assertStringContainsString('Disk is full.', $alert->text);
     }
 
     public function test_the_hosting_owner_can_copy_a_database_backup_off_site(): void

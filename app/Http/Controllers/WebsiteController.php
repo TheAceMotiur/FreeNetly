@@ -20,7 +20,6 @@ use App\Services\BackupService;
 use App\Services\DnsZones;
 use App\Services\DomainGuard;
 use App\Services\ManagedDatabases;
-use App\Services\OwnerAlerts;
 use App\Services\PanelHelper;
 use App\Services\PhpVersions;
 use App\Services\SiteCheck;
@@ -859,15 +858,7 @@ class WebsiteController extends Controller
         } catch (RuntimeException $exception) {
             report($exception);
 
-            if ($owner = $website->user) {
-                OwnerAlerts::setEvent($owner, 'backup_failed', 'crit', 'The backup of '.$website->domain.' failed: '.$exception->getMessage());
-            }
-
             return back()->with('error', 'The backup failed: '.$exception->getMessage());
-        }
-
-        if ($owner = $website->user) {
-            OwnerAlerts::clearEvent($owner, 'backup_failed');
         }
 
         Audit::log('backup.create', 'Created backup of '.$website->domain.' ('.$backup->filename.')');

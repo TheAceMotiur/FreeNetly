@@ -139,7 +139,6 @@ class AdminController extends Controller
             'system' => $overview,
             'services' => $services,
             'servicesRunning' => $servicesRunning,
-            'alerts' => cache('panel.alerts', ['checked_at' => null, 'items' => []]),
             'webmail' => $webmailUrl,
             'stats' => [
                 ['label' => 'Accounts', 'value' => (string) $accountCount],

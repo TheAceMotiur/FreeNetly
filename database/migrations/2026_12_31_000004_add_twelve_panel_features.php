@@ -46,22 +46,10 @@ return new class extends Migration
             $table->timestamps();
             $table->index(['user_id', 'used_at']);
         });
-
-        Schema::create('account_alerts', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->string('key', 120);
-            $table->string('level', 16)->default('warn');
-            $table->string('text', 500);
-            $table->timestamp('emailed_at')->nullable();
-            $table->timestamps();
-            $table->unique(['user_id', 'key']);
-        });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('account_alerts');
         Schema::dropIfExists('user_recovery_codes');
 
         Schema::table('api_tokens', function (Blueprint $table) {

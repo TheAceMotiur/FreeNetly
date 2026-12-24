@@ -2,10 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\Backup;
 use App\Models\DnsZone;
 use App\Models\User;
-use App\Services\ApacheSites;
 use App\Services\PanelHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
@@ -104,47 +102,5 @@ class ImprovementSixTest extends TestCase
                 'content' => '203.0.113.99',
             ])
             ->assertNotFound();
-    }
-
-    public function test_the_alert_says_when_apache_rejects_its_configuration(): void
-    {
-        $sites = Mockery::mock(ApacheSites::class);
-        $sites->shouldReceive('isEnabled')->andReturn(false);
-        $sites->shouldReceive('checkConfig')->andThrow(new RuntimeException(
-            "AH00526: Syntax error on line 3 of /etc/apache2/sites-enabled/bad.conf\nmore text",
-        ));
-        $this->app->instance(ApacheSites::class, $sites);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringContainsString(
-            'Apache rejects its configuration: AH00526: Syntax error on line 3',
-            $this->alertText(),
-        );
-    }
-
-    public function test_the_alert_says_when_the_newest_backup_has_no_server_data(): void
-    {
-        Backup::create(['filename' => 'full-20261213-200000.tar.gz', 'kind' => 'full', 'size' => 10, 'has_system' => false]);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringContainsString('The newest full backup does not hold the mail', $this->alertText());
-    }
-
-    public function test_no_coverage_alert_when_the_backup_has_the_server_data(): void
-    {
-        Backup::create(['filename' => 'full-20261213-200000.tar.gz', 'kind' => 'full', 'size' => 10, 'has_system' => true]);
-
-        $this->artisan('panel:alerts', ['--no-mail' => true])->assertSuccessful();
-
-        $this->assertStringNotContainsString('The newest full backup does not hold the mail', $this->alertText());
-    }
-
-    private function alertText(): string
-    {
-        $cached = (array) cache('panel.alerts');
-
-        return collect($cached['items'] ?? [])->pluck('text')->implode(' ');
     }
 }

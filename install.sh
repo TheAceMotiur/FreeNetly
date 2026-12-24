@@ -13,7 +13,7 @@
 # Options (or environment variables):
 #   --port=2083                 HTTPS port for the user panel
 #   --admin-port=2087           HTTPS port for the admin panel
-#   --email=you@example.com     Contact email for alerts and Let's Encrypt
+#   --email=you@example.com     Contact email for the server and Let's Encrypt
 #   --repo=owner/repo           Source for updates (default: TheAceMotiur/FreeNetly)
 #   --ref=main                  Branch of that source
 #   --token=TOKEN               Token for a private source (or PANEL_TOKEN)
@@ -114,7 +114,7 @@ for argument in "$@"; do
                 'Options (or environment variables):' \
                 '  --port=2083                 HTTPS port for the user panel' \
                 '  --admin-port=2087           HTTPS port for the admin panel' \
-                '  --email=you@example.com     Contact email for alerts and Let'\''s Encrypt' \
+                '  --email=you@example.com     Contact email for the server and Let'\''s Encrypt' \
                 '  --repo=owner/repo           Source for updates (default: TheAceMotiur/FreeNetly)' \
                 '  --ref=main                  Branch of that source' \
                 '  --token=TOKEN               Token for a private source (or PANEL_TOKEN)' \
@@ -706,14 +706,11 @@ case "$SERVER_IP" in
         info "Note: $SERVER_IP is a private address. If this server has a public address, run the installer with --ip=<public address>." ;;
 esac
 
-# Keep the admin allow list and the alert address over an update.
+# Keep the admin allow list over an update.
 # The value is written again with one pair of quotes, so a quoted value
 # would break it.
-ALERTS_PREV="$(env_prev PANEL_ALERTS)"
-ALERT_EMAIL_PREV="$(env_prev PANEL_ALERT_EMAIL)"
 ADMIN_IPS_PREV="$(env_prev PANEL_ADMIN_IPS)"
 OFFSITE_CMD_PREV="$(env_prev PANEL_OFFSITE_CMD)"
-WEBHOOK_PREV="$(env_prev PANEL_WEBHOOK_URL)"
 SESSION_MINUTES_PREV="$(env_prev PANEL_SESSION_MINUTES)"
 BACKUP_KEEP_PREV="$(env_prev PANEL_BACKUP_KEEP_DAYS)"
 WEBMAIL_PREV="$(env_prev PANEL_WEBMAIL_URL)"
@@ -752,8 +749,6 @@ if [ -n "$UPDATE_TOKEN" ]; then UPDATE_TOKEN_PREV="$UPDATE_TOKEN"; fi
 case "$ACME_EMAIL_PREV" in
     *@*.local|*@*.localhost|*@*.test|*@*.invalid|*@*.example) ACME_EMAIL_PREV="" ;;
 esac
-[ -n "$ALERTS_PREV" ] || ALERTS_PREV=true
-[ -n "$ALERT_EMAIL_PREV" ] || ALERT_EMAIL_PREV="$CONTACT_EMAIL"
 [ -n "$SESSION_MINUTES_PREV" ] || SESSION_MINUTES_PREV=30
 
 # Use the PHP that this server has. Keep an older choice only when its FPM
@@ -814,12 +809,9 @@ PANEL_UPDATE_SOURCE=$UPDATE_SOURCE_VALUE
 PANEL_REPO=$UPDATE_REPO_PREV
 PANEL_REF=$UPDATE_REF_PREV
 PANEL_TOKEN=$UPDATE_TOKEN_PREV
-PANEL_ALERTS=$ALERTS_PREV
-PANEL_ALERT_EMAIL=$ALERT_EMAIL_PREV
 PANEL_ADMIN_IPS=$ADMIN_IPS_PREV
 PANEL_ADMIN_USER=$INSTALL_USER
 PANEL_OFFSITE_CMD="$OFFSITE_CMD_PREV"
-PANEL_WEBHOOK_URL="$WEBHOOK_PREV"
 PANEL_SESSION_MINUTES=$SESSION_MINUTES_PREV
 PANEL_BACKUP_KEEP_DAYS=$BACKUP_KEEP_PREV
 PANEL_WEBMAIL_URL="$WEBMAIL_PREV"

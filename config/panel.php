@@ -92,26 +92,6 @@ return [
     */
     'activity_keep_days' => (int) env('PANEL_ACTIVITY_KEEP_DAYS', 90),
 
-    /*
-    | Turn every alert off. False hides the alert box in the panel and stops
-    | the alert e-mail and webhook.
-    */
-    'alerts' => (bool) env('PANEL_ALERTS', true),
-
-    /*
-    | Where the alert check sends its message. Empty sends no e-mail.
-    */
-    'alert_email' => env('PANEL_ALERT_EMAIL', ''),
-
-    /*
-    | Send new account owner alerts to the account e-mail address too.
-    */
-    'owner_alerts_mail' => (bool) env('PANEL_OWNER_ALERTS_MAIL', false),
-
-    /*
-    | A URL that receives the alert list as JSON, for example a chat webhook.
-    */
-    'webhook_url' => env('PANEL_WEBHOOK_URL', ''),
     'panel_certificate' => env('PANEL_CERTIFICATE', '/etc/ssl/freenetly/panel.crt'),
 
     /*
