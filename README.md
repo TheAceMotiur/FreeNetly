@@ -93,9 +93,9 @@ type choice: stable or beta. Stable is a well-checked release. Beta is a
 release with new code changes that are not fully checked yet. The page shows
 the newest release of each type and a "new version available" badge when a
 release is newer than the panel. The admin picks the type, and the update
-button installs the newest release of that type. The branch button shows only
-when no release of the chosen type is there yet. A tag with `alpha`, `beta` or
-`rc`, or a prerelease mark, is a beta release, and any other release is stable.
+button installs the newest release of that type. The Check for updates button
+reads the release list again. A tag with `alpha`, `beta` or `rc`, or a
+prerelease mark, is a beta release, and any other release is stable.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
 nothing. Then run the installer. It keeps the app key and the panel database

@@ -20,8 +20,6 @@ class UpdateSourceTest extends TestCase
 
     private const BETA_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/tags/v100.0.0-beta.1.tar.gz';
 
-    private const BRANCH_URL = 'https://github.com/TheAceMotiur/FreeNetly/archive/refs/heads/main.tar.gz';
-
     /**
      * @return list<array<string, mixed>>
      */
@@ -55,10 +53,13 @@ class UpdateSourceTest extends TestCase
             ->assertDontSee('Alpha')
             ->assertSee('v99.0.0')
             ->assertSee('v100.0.0-beta.1')
-            ->assertSee('TheAceMotiur/FreeNetly')
             ->assertSee('new version available')
             ->assertSee('Update to stable release v99.0.0')
-            ->assertSee(self::TAG_URL);
+            ->assertSee('Check for updates')
+            ->assertSee(self::TAG_URL)
+            ->assertDontSee('Update source')
+            ->assertDontSee('Update to the newest files')
+            ->assertDontSee('Update from the local folder');
     }
 
     public function test_the_page_shows_up_to_date_when_no_newer_release_exists(): void
@@ -145,7 +146,7 @@ class UpdateSourceTest extends TestCase
         $this->actingAs($this->admin())
             ->from(route('panel-update.index'))
             ->post(route('panel-update.store'), ['channel' => 'beta'])
-            ->assertSessionHas('error', 'There is no beta release yet. Choose another release type, or use the branch update.');
+            ->assertSessionHas('error', 'There is no beta release yet. Try again later.');
 
         $this->assertSame(0, PanelTask::where('type', 'panel-update')->count());
         Queue::assertNothingPushed();
@@ -169,7 +170,7 @@ class UpdateSourceTest extends TestCase
         $this->assertSame('stable', app(UpdateSource::class)->channel());
     }
 
-    public function test_the_page_shows_the_branch_when_the_source_fails(): void
+    public function test_the_page_shows_the_error_when_the_source_fails(): void
     {
         Http::fake([
             'api.github.com/*' => Http::response([], 500),
@@ -179,7 +180,8 @@ class UpdateSourceTest extends TestCase
             ->get(route('panel-update.index'))
             ->assertOk()
             ->assertSee('HTTP 500')
-            ->assertSee('main.tar.gz');
+            ->assertSee('Check for updates')
+            ->assertDontSee('main.tar.gz');
     }
 
     public function test_a_private_source_uses_the_api_and_the_token(): void
@@ -261,18 +263,17 @@ class UpdateSourceTest extends TestCase
         $this->assertSame(0, PanelTask::where('type', 'panel-update')->count());
     }
 
-    public function test_the_plain_button_uses_the_branch_when_no_folder_is_set(): void
+    public function test_a_plain_update_without_a_source_or_type_is_refused(): void
     {
         Queue::fake();
         config(['panel.update_source' => '']);
 
         $this->actingAs($this->admin())
+            ->from(route('panel-update.index'))
             ->post(route('panel-update.store'))
-            ->assertRedirect();
+            ->assertSessionHas('error', 'Choose a release type on the update page, then run the update.');
 
-        $task = PanelTask::where('type', 'panel-update')->first();
-
-        $this->assertNotNull($task);
-        $this->assertSame(self::BRANCH_URL, $task->payload['source']);
+        $this->assertSame(0, PanelTask::where('type', 'panel-update')->count());
+        Queue::assertNothingPushed();
     }
 }

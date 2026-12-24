@@ -16,20 +16,18 @@
             <tr>
                 <td>Version</td>
                 <td>{{ $version }}</td>
-                <td>Update source</td>
-                <td>
-                    {{ $update['repo'] !== '' ? $update['repo'] : 'not set' }}
-                </td>
             </tr>
             <tr>
                 <td>Release type</td>
                 <td>{{ $selected['label'] ?? ucfirst($update['channel']) }}</td>
+            </tr>
+            <tr>
                 <td>Update target</td>
                 <td>
                     @if ($selected && $selected['found'])
                         release {{ $selected['tag'] }}
                     @else
-                        the newest files on the branch
+                        no release yet
                     @endif
                 </td>
             </tr>
@@ -93,6 +91,10 @@
             <button type="submit" class="btn small" style="margin-top:10px">Save release type</button>
         </form>
 
+        <form method="GET" action="{{ route('panel-update.index') }}" class="inline" style="margin-top:8px">
+            <button type="submit" class="btn ghost small">Check for updates</button>
+        </form>
+
         @if ($selected && $selected['found'])
             @if ($selected['newer'])
                 <form method="POST" action="{{ route('panel-update.store') }}" style="margin-top:12px"
@@ -110,38 +112,9 @@
             @endif
         @endif
 
-        @if ($update['sources'] !== [] && ($update['error'] !== '' || ! $selected || ! $selected['found']))
-            <p class="muted" style="font-size:12px;margin:14px 0 0">
-                Use the branch only when a release of this type is not there yet.
-            </p>
-            @foreach ($update['sources'] as $choice)
-                <form method="POST" action="{{ route('panel-update.store') }}" class="inline"
-                      style="margin:8px 8px 0 0"
-                      onsubmit="return confirm('Update the panel? The server downloads the files and keeps a copy of the current version.');">
-                    @csrf
-                    <input type="hidden" name="source" value="{{ $choice['url'] }}">
-                    <button type="submit" class="btn ghost small">{{ $choice['label'] }}</button>
-                </form>
-            @endforeach
-        @endif
-
         <p class="muted" style="font-size:12px;margin:12px 0 0">
             Backups and database snapshots are in {{ config('panel.backup_dir') }}.
         </p>
-    </div>
-
-    <div class="panel">
-        <h2>Update from the local folder</h2>
-        <p class="muted" style="font-size:13px;margin:0 0 14px">
-            The folder the installer was run from. Use this only when the download is not
-            possible.
-        </p>
-        <p class="muted" style="font-size:12px;word-break:break-all">{{ $source !== '' ? $source : 'not set' }}</p>
-
-        <form method="POST" action="{{ route('panel-update.store') }}">
-            @csrf
-            <button type="submit" class="btn" @disabled($source === '')>Update panel</button>
-        </form>
     </div>
 
     <div class="panel">

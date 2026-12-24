@@ -48,8 +48,7 @@ class UpdateSource
      *     repo: string,
      *     channel: string,
      *     channels: array<string, array{label: string, tag: string, when: string, newer: bool, found: bool, url: string}>,
-     *     error: string,
-     *     sources: list<array{label: string, url: string}>
+     *     error: string
      * }
      */
     public function page(): array
@@ -74,20 +73,13 @@ class UpdateSource
             'channel' => $this->channel(),
             'channels' => $channels,
             'error' => '',
-            'sources' => [],
         ];
 
         if ($repo === '') {
-            $page['error'] = 'No update source is set. Set PANEL_REPO in the panel .env file, or use the local update folder.';
+            $page['error'] = 'No update source is set. Set PANEL_REPO in the panel .env file.';
 
             return $page;
         }
-
-        // The branch stays as a fallback when the source has no release yet.
-        $page['sources'][] = [
-            'label' => 'Update to the newest files on '.$this->ref(),
-            'url' => $this->archive('heads', $this->ref()),
-        ];
 
         $releases = $this->releases();
 
@@ -123,7 +115,7 @@ class UpdateSource
         $page['channels'] = $channels;
 
         if (! in_array(true, array_column($channels, 'found'), true)) {
-            $page['error'] = 'The update source has no release yet. The branch update installs the newest files.';
+            $page['error'] = 'The update source has no release yet. Try again later.';
         }
 
         return $page;
@@ -210,15 +202,6 @@ class UpdateSource
         return preg_match('#^https://api\\.github\\.com/repos/'.preg_quote($repo, '#').'/tarball/[A-Za-z0-9._/-]{1,80}$#', $url) === 1;
     }
 
-    /**
-     * The address the plain "Update panel" button uses when the old local
-     * update folder is gone.
-     */
-    public function defaultSource(): string
-    {
-        return $this->repo() === '' ? '' : $this->archive('heads', $this->ref());
-    }
-
     public function repo(): string
     {
         $repo = trim((string) config('panel.repo'));
@@ -268,9 +251,9 @@ class UpdateSource
         if ($response->failed()) {
             return $response->status() === 404
                 ? ($this->token() === ''
-                    ? 'The update source has no release yet, or it is private and PANEL_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
-                    : 'The update source has no release yet. The branch update installs the newest files.')
-                : 'The update source answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
+                    ? 'The update source has no release yet, or it is private and PANEL_TOKEN is missing in the panel .env file.'
+                    : 'The update source has no release yet.')
+                : 'The update source answered with HTTP '.$response->status().'. Try again later.';
         }
 
         $data = $response->json();

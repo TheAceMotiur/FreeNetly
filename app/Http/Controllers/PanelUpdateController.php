@@ -28,7 +28,6 @@ class PanelUpdateController extends Controller
 
         return view('panel-update.index', [
             'version' => (string) config('panel.version'),
-            'source' => (string) config('panel.update_source'),
             'update' => $update->page(),
             'releases' => $list,
             'error' => $error,
@@ -61,7 +60,6 @@ class PanelUpdateController extends Controller
 
         $chosen = trim((string) ($data['source'] ?? ''));
         $channel = trim((string) ($data['channel'] ?? ''));
-        $local = (string) config('panel.update_source');
 
         if ($channel !== '') {
             $update->saveChannel($channel);
@@ -80,18 +78,12 @@ class PanelUpdateController extends Controller
             $latest = $update->latestRelease($channel);
 
             if ($latest === null) {
-                return back()->with('error', 'There is no '.$channel.' release yet. Choose another release type, or use the branch update.');
+                return back()->with('error', 'There is no '.$channel.' release yet. Try again later.');
             }
 
             $source = $latest['url'];
-        } elseif ($local !== '' && is_dir($local)) {
-            $source = $local;
         } else {
-            $source = $update->defaultSource();
-        }
-
-        if ($source === '') {
-            return back()->with('error', 'There is no update address. Set PANEL_REPO or PANEL_UPDATE_SOURCE in the panel .env file.');
+            return back()->with('error', 'Choose a release type on the update page, then run the update.');
         }
 
         // The root helper runs the update in the queue. A running web request
