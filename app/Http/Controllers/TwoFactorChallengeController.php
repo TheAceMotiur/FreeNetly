@@ -71,6 +71,14 @@ class TwoFactorChallengeController extends Controller
                 .(5 - $attempts).' tries left.']);
         }
 
+        if (config('panel.enforce_ports') && PanelPorts::isAdminPort($request) && ! $user->isAdmin()) {
+            $request->session()->invalidate();
+            $log->failed($request->ip());
+
+            return redirect()->route('login')
+                ->withErrors(['email' => 'This is the admin login. Sign in on the user panel on port '.config('panel.port').' to open a hosting account.']);
+        }
+
         $remember = (bool) $request->session()->pull('two_factor_remember', false);
 
         Auth::login($user, $remember);

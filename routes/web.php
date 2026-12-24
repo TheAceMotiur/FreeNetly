@@ -107,6 +107,13 @@ Route::post('/two-factor', [TwoFactorChallengeController::class, 'store'])
     ->middleware('throttle:6,1')
     ->name('two-factor.store');
 
+// The admin panel and the user panel have separate sessions. An impersonation
+// started on the admin port opens the account on the user port with a
+// one-time token.
+Route::get('/impersonate/handoff', [ImpersonationController::class, 'handoff'])
+    ->middleware('user.port')
+    ->name('impersonate.handoff');
+
 Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'password.changed'])->group(function () use ($emailToolRoutes) {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/impersonate/leave', [ImpersonationController::class, 'leave'])->name('impersonate.leave');

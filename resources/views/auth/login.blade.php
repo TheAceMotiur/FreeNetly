@@ -52,6 +52,13 @@
             server password.
         </p>
 
+        @if (config('panel.enforce_ports') && \App\Services\PanelPorts::isAdminPort(request()))
+            <p class="muted" style="font-size:13px;margin:10px 0 0">
+                This is the admin login. Hosting accounts sign in on the user panel:
+                <a href="{{ \App\Services\PanelPorts::userUrl(request(), '/login') }}">{{ \App\Services\PanelPorts::userUrl(request(), '/login') }}</a>
+            </p>
+        @endif
+
         <p style="font-size:13px;margin:10px 0 0"><a href="{{ route('password.request') }}">Forgot a hosting account password?</a></p>
     </div>
 </div>

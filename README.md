@@ -111,8 +111,11 @@ and create them again in the panel to give them their own user and pool.
   can open it. Admin pages opened on 2083 are sent to 2087. Its links,
   including the PHP selector and phpMyAdmin, stay on port 2087.
 
-Both areas share one login and one session. The ports are set in `.env` as
-`PANEL_PORT` and `PANEL_ADMIN_PORT`. The installer enforces them with
+Each area has its own login and its own session. A login or a logout in one
+area does not change the other area. A hosting account signs in on port 2083.
+An admin signs in on port 2087. When an admin opens an account from the admin
+panel, the user panel opens that account on port 2083. The ports are set in
+`.env` as `PANEL_PORT` and `PANEL_ADMIN_PORT`. The installer enforces them with
 `PANEL_ENFORCE_PORTS=true`.
 
 ## Hosting packages and accounts

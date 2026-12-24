@@ -121,6 +121,12 @@ return [
     'session_minutes' => (int) env('PANEL_SESSION_MINUTES', 30),
 
     /*
+    | Set by the SeparatePanelSession middleware at request time. True when
+    | the request is on the admin port, which has its own session cookie.
+    */
+    'admin_session' => false,
+
+    /*
     | Failed panel logins are written here. fail2ban reads this file and
     | blocks the address after 5 tries.
     */

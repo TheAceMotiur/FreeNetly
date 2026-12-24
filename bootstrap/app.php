@@ -13,6 +13,7 @@ use App\Http\Middleware\EnsureUserIsReseller;
 use App\Http\Middleware\EnsureUserPort;
 use App\Http\Middleware\PanelUrl;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SeparatePanelSession;
 use App\Http\Middleware\TrustPanelProxy;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -37,6 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // cached config keeps them.
         $middleware->prepend(PanelUrl::class);
         $middleware->prepend(TrustPanelProxy::class);
+        $middleware->prepend(SeparatePanelSession::class);
         $middleware->append(SecurityHeaders::class);
         $middleware->web(append: [AuthenticateSession::class, EnsureLicenseIsValid::class]);
 

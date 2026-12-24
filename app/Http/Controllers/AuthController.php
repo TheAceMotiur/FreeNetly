@@ -154,6 +154,20 @@ class AuthController extends Controller
 
     private function completeLogin(Request $request, PanelLoginLog $log, User $user, bool $remember): RedirectResponse
     {
+        // Each panel port has its own session. A hosting account signs in on
+        // the user port, so the admin login does not send it to that port.
+        if (config('panel.enforce_ports') && PanelPorts::isAdminPort($request) && ! $user->isAdmin()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            $this->failed(
+                $request,
+                $log,
+                'This is the admin login. Sign in on the user panel on port '.config('panel.port').' to open a hosting account.'
+            );
+        }
+
         if ($user->hasTwoFactor()) {
             Auth::logout();
             $request->session()->invalidate();
