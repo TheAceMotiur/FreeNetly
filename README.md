@@ -88,8 +88,13 @@ The installer writes `PANEL_REPO`, `PANEL_REF` and `PANEL_TOKEN` to `.env`.
 For a fork, run it with `--repo=owner/repo` and `--ref=main`. The admin panel
 then reads the newest release from that source and downloads the update from
 it. The download uses the token when it is set, so set `PANEL_TOKEN` (or run
-the installer again with `--token=`). The Panel update page has a button for
-the newest release and one for the branch.
+the installer again with `--token=`). The Panel update page has a release
+type choice: stable, beta or alpha. It shows the newest release of each type
+and a "new version available" badge when a release is newer than the panel.
+The admin picks the type, and the update button installs the newest release of
+that type. The branch button shows only when no release of the chosen type is
+there yet. A tag with `alpha` is an alpha release, a tag with `beta` or `rc`
+is a beta release, and any other release is stable.
 
 Run `sudo ./install.sh --check` first to see the server state. It changes
 nothing. Then run the installer. It keeps the app key and the panel database
@@ -410,10 +415,12 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Background tasks**: WordPress installs and panel updates run in a queue, so
   the page answers at once and a task cannot start twice. The page shows the
   state and refreshes itself.
-- **Panel update** (admin panel): copy a newer panel from the update folder,
-  make a file backup and a database snapshot, run Composer and the migrations,
-  check the panel health, and go back to the old files and the old database if
-  a step fails. The backups are in `/var/backups/freenetly`.
+- **Panel update** (admin panel): choose the release type (stable, beta or
+  alpha), see the newest release of each type with a new version badge, and
+  update to the release of the chosen type. Then the panel makes a file backup
+  and a database snapshot, run Composer and the migrations, check the panel
+  health, and go back to the old files and the old database if a step fails.
+  The backups are in `/var/backups/freenetly`.
 - **Account actions** (admin panel): suspend, resume, set a new password,
   change the package or remove an account. Each password and package change
   goes into the activity log.

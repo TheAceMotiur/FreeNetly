@@ -36,14 +36,36 @@ class PanelUpdateController extends Controller
         ]);
     }
 
+    /**
+     * Save the release type the panel follows: stable, beta or alpha.
+     */
+    public function channel(Request $request, UpdateSource $update): RedirectResponse
+    {
+        $data = $request->validate([
+            'channel' => ['required', 'string', 'in:'.implode(',', UpdateSource::CHANNELS)],
+        ]);
+
+        $channel = $update->saveChannel($data['channel']);
+
+        Audit::log('panel.update.channel', 'Set the release type of panel updates to '.$channel);
+
+        return back()->with('status', 'The panel updates from '.$channel.' releases.');
+    }
+
     public function store(Request $request, UpdateSource $update): RedirectResponse
     {
         $data = $request->validate([
             'source' => ['nullable', 'string', 'max:200'],
+            'channel' => ['nullable', 'string', 'in:'.implode(',', UpdateSource::CHANNELS)],
         ]);
 
         $chosen = trim((string) ($data['source'] ?? ''));
+        $channel = trim((string) ($data['channel'] ?? ''));
         $local = (string) config('panel.update_source');
+
+        if ($channel !== '') {
+            $update->saveChannel($channel);
+        }
 
         if ($chosen !== '') {
             // The page shows the download addresses. Anything else is refused,
@@ -53,6 +75,15 @@ class PanelUpdateController extends Controller
             }
 
             $source = $chosen;
+        } elseif ($channel !== '') {
+            // The update goes to the newest release of the chosen type.
+            $latest = $update->latestRelease($channel);
+
+            if ($latest === null) {
+                return back()->with('error', 'There is no '.$channel.' release yet. Choose another release type, or use the branch update.');
+            }
+
+            $source = $latest['url'];
         } elseif ($local !== '' && is_dir($local)) {
             $source = $local;
         } else {

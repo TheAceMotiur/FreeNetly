@@ -350,6 +350,7 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
 
         Route::get('/panel-update', [PanelUpdateController::class, 'index'])->name('panel-update.index');
         Route::post('/panel-update', [PanelUpdateController::class, 'store'])->name('panel-update.store');
+        Route::post('/panel-update/channel', [PanelUpdateController::class, 'channel'])->name('panel-update.channel');
         Route::post('/panel-update/rollback', [PanelUpdateController::class, 'rollback'])->name('panel-update.rollback');
 
         Route::get('/admin/php-selector', [PhpSelectorController::class, 'index'])->name('admin.php-selector.index');

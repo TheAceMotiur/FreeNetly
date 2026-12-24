@@ -2,21 +2,52 @@
 
 namespace App\Services;
 
+use App\Models\PanelSetting;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Throwable;
 
 /**
- * The update page reads the newest release from the update source. The root
- * helper downloads the archive. Only the panel's own source is allowed.
+ * The update page reads the releases from the update source. The admin picks
+ * the release type: stable, beta or alpha. The root helper downloads the
+ * archive of the release. Only the panel's own source is allowed.
  */
 class UpdateSource
 {
+    public const CHANNELS = ['stable', 'beta', 'alpha'];
+
+    public const CHANNEL_SETTING = 'update.channel';
+
+    public const DEFAULT_CHANNEL = 'stable';
+
+    /**
+     * The release type the panel follows. The admin sets it on the update page.
+     */
+    public function channel(): string
+    {
+        $channel = strtolower(trim((string) PanelSetting::get(self::CHANNEL_SETTING, self::DEFAULT_CHANNEL)));
+
+        return in_array($channel, self::CHANNELS, true) ? $channel : self::DEFAULT_CHANNEL;
+    }
+
+    public function saveChannel(string $channel): string
+    {
+        $channel = strtolower(trim($channel));
+
+        if (! in_array($channel, self::CHANNELS, true)) {
+            throw new RuntimeException('Use stable, beta or alpha for the release type.');
+        }
+
+        PanelSetting::put(self::CHANNEL_SETTING, $channel);
+
+        return $channel;
+    }
+
     /**
      * @return array{
      *     repo: string,
-     *     tag: string,
-     *     when: string,
-     *     newer: bool,
+     *     channel: string,
+     *     channels: array<string, array{label: string, tag: string, when: string, newer: bool, found: bool, url: string}>,
      *     error: string,
      *     sources: list<array{label: string, url: string}>
      * }
@@ -25,11 +56,23 @@ class UpdateSource
     {
         $repo = $this->repo();
 
+        $channels = [];
+
+        foreach (self::CHANNELS as $name) {
+            $channels[$name] = [
+                'label' => ucfirst($name),
+                'tag' => '',
+                'when' => '',
+                'newer' => false,
+                'found' => false,
+                'url' => '',
+            ];
+        }
+
         $page = [
             'repo' => $repo,
-            'tag' => '',
-            'when' => '',
-            'newer' => false,
+            'channel' => $this->channel(),
+            'channels' => $channels,
             'error' => '',
             'sources' => [],
         ];
@@ -40,59 +83,114 @@ class UpdateSource
             return $page;
         }
 
-        // The branch is always a choice, because a project can publish files
-        // without release tags.
+        // The branch stays as a fallback when the source has no release yet.
         $page['sources'][] = [
             'label' => 'Update to the newest files on '.$this->ref(),
             'url' => $this->archive('heads', $this->ref()),
         ];
 
-        $client = Http::withHeaders([
-            'Accept' => 'application/vnd.github+json',
-            'User-Agent' => 'FreeNetly-Panel',
-        ])->timeout(10);
+        $releases = $this->releases();
 
-        if ($this->token() !== '') {
-            $client = $client->withToken($this->token());
-        }
-
-        try {
-            $response = $client->get('https://api.github.com/repos/'.$repo.'/releases/latest');
-        } catch (Throwable $exception) {
-            $page['error'] = 'The update source cannot be reached: '.$exception->getMessage();
+        if (is_string($releases)) {
+            $page['error'] = $releases;
 
             return $page;
         }
 
-        if ($response->failed()) {
-            $page['error'] = $response->status() === 404
-                ? ($this->token() === ''
-                    ? 'The update source has no release yet, or it is private and PANEL_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
-                    : 'The update source has no release yet. The branch update installs the newest files.')
-                : 'The update source answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
+        foreach ($releases as $release) {
+            $name = $this->channelOf($release);
+            $tag = (string) ($release['tag_name'] ?? '');
 
-            return $page;
+            if (preg_match('/^[A-Za-z0-9._-]{1,40}$/', $tag) !== 1) {
+                continue;
+            }
+
+            if ($channels[$name]['found']
+                && version_compare(ltrim($tag, 'vV'), ltrim($channels[$name]['tag'], 'vV'), '<=')) {
+                continue;
+            }
+
+            $channels[$name] = [
+                'label' => ucfirst($name),
+                'tag' => $tag,
+                'when' => (string) ($release['published_at'] ?? ''),
+                'newer' => $this->isNewer($tag),
+                'found' => true,
+                'url' => $this->archive('tags', $tag),
+            ];
         }
 
-        $data = $response->json();
-        $tag = is_array($data) ? (string) ($data['tag_name'] ?? '') : '';
+        $page['channels'] = $channels;
 
-        if (! preg_match('/^[A-Za-z0-9._-]{1,40}$/', $tag)) {
-            $page['error'] = 'The newest release has no usable tag. Use the branch update.';
-
-            return $page;
+        if (! in_array(true, array_column($channels, 'found'), true)) {
+            $page['error'] = 'The update source has no release yet. The branch update installs the newest files.';
         }
-
-        $page['tag'] = $tag;
-        $page['when'] = (string) ($data['published_at'] ?? '');
-        $page['newer'] = $this->isNewer($tag);
-
-        array_unshift($page['sources'], [
-            'label' => 'Update to release '.$tag,
-            'url' => $this->archive('tags', $tag),
-        ]);
 
         return $page;
+    }
+
+    /**
+     * The newest release of one type, for the update button.
+     *
+     * @return array{tag: string, url: string}|null
+     */
+    public function latestRelease(string $channel): ?array
+    {
+        if ($this->repo() === '' || ! in_array($channel, self::CHANNELS, true)) {
+            return null;
+        }
+
+        $releases = $this->releases();
+
+        if (is_string($releases)) {
+            return null;
+        }
+
+        $best = null;
+
+        foreach ($releases as $release) {
+            if ($this->channelOf($release) !== $channel) {
+                continue;
+            }
+
+            $tag = (string) ($release['tag_name'] ?? '');
+
+            if (preg_match('/^[A-Za-z0-9._-]{1,40}$/', $tag) !== 1) {
+                continue;
+            }
+
+            if ($best === null || version_compare(ltrim($tag, 'vV'), ltrim($best['tag'], 'vV'), '>')) {
+                $best = ['tag' => $tag, 'url' => $this->archive('tags', $tag)];
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * The release type of one GitHub release. A tag or name with alpha is an
+     * alpha release. Beta, rc and other prerelease marks are beta releases.
+     * Every other release is stable.
+     *
+     * @param  array<string, mixed>  $release
+     */
+    public function channelOf(array $release): string
+    {
+        $text = strtolower((string) ($release['tag_name'] ?? '').' '.(string) ($release['name'] ?? ''));
+
+        if (str_contains($text, 'alpha')) {
+            return 'alpha';
+        }
+
+        if (str_contains($text, 'beta') || preg_match('/(^|[^a-z])rc[0-9]*([^a-z]|$)/', $text) === 1) {
+            return 'beta';
+        }
+
+        if (! empty($release['prerelease'])) {
+            return 'beta';
+        }
+
+        return 'stable';
     }
 
     /**
@@ -107,12 +205,12 @@ class UpdateSource
             return false;
         }
 
-        if (preg_match('#^https://github\.com/'.preg_quote($repo, '#').'/archive/refs/(tags|heads)/[A-Za-z0-9._/-]{1,80}\.tar\.gz$#', $url) === 1) {
+        if (preg_match('#^https://github\\.com/'.preg_quote($repo, '#').'/archive/refs/(tags|heads)/[A-Za-z0-9._/-]{1,80}\\.tar\\.gz$#', $url) === 1) {
             return true;
         }
 
         // A private page gives an API address that needs the token.
-        return preg_match('#^https://api\.github\.com/repos/'.preg_quote($repo, '#').'/tarball/[A-Za-z0-9._/-]{1,80}$#', $url) === 1;
+        return preg_match('#^https://api\\.github\\.com/repos/'.preg_quote($repo, '#').'/tarball/[A-Za-z0-9._/-]{1,80}$#', $url) === 1;
     }
 
     /**
@@ -145,6 +243,51 @@ class UpdateSource
     public function token(): string
     {
         return trim((string) config('panel.token'));
+    }
+
+    /**
+     * The release list of the update source. An error text comes back when
+     * the source cannot be read.
+     *
+     * @return list<array<string, mixed>>|string
+     */
+    private function releases(): array|string
+    {
+        $client = Http::withHeaders([
+            'Accept' => 'application/vnd.github+json',
+            'User-Agent' => 'FreeNetly-Panel',
+        ])->timeout(10);
+
+        if ($this->token() !== '') {
+            $client = $client->withToken($this->token());
+        }
+
+        try {
+            $response = $client->get('https://api.github.com/repos/'.$this->repo().'/releases?per_page=50');
+        } catch (Throwable $exception) {
+            return 'The update source cannot be reached: '.$exception->getMessage();
+        }
+
+        if ($response->failed()) {
+            return $response->status() === 404
+                ? ($this->token() === ''
+                    ? 'The update source has no release yet, or it is private and PANEL_TOKEN is missing in the panel .env file. The branch update installs the newest files.'
+                    : 'The update source has no release yet. The branch update installs the newest files.')
+                : 'The update source answered with HTTP '.$response->status().'. Try again later, or use the branch update.';
+        }
+
+        $data = $response->json();
+
+        if (! is_array($data)) {
+            return [];
+        }
+
+        // Also accept one release object in place of a list.
+        if (isset($data['tag_name'])) {
+            $data = [$data];
+        }
+
+        return array_values(array_filter($data, 'is_array'));
     }
 
     private function archive(string $kind, string $name): string

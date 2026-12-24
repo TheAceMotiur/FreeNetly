@@ -3,6 +3,8 @@
 @section('title', 'Panel update')
 
 @section('content')
+    @php($selected = $update['channels'][$update['channel']] ?? null)
+
     @if ($error)
         <div class="flash err">{{ $error }}</div>
     @endif
@@ -19,6 +21,18 @@
                     {{ $update['repo'] !== '' ? $update['repo'] : 'not set' }}
                 </td>
             </tr>
+            <tr>
+                <td>Release type</td>
+                <td>{{ $selected['label'] ?? ucfirst($update['channel']) }}</td>
+                <td>Update target</td>
+                <td>
+                    @if ($selected && $selected['found'])
+                        release {{ $selected['tag'] }}
+                    @else
+                        the newest files on the branch
+                    @endif
+                </td>
+            </tr>
             </tbody>
         </table>
 
@@ -33,37 +47,83 @@
             <div class="flash err">{{ $update['error'] }}</div>
         @endif
 
-        @if ($update['tag'] !== '')
+        <p style="font-size:13px;margin:0 0 8px">
+            <strong>Release type.</strong> Pick the type of release this panel updates to. Stable is
+            the normal release. Beta and alpha are test releases.
+        </p>
+
+        <form method="POST" action="{{ route('panel-update.channel') }}">
+            @csrf
             <table>
-                <tbody>
+                <thead>
                 <tr>
-                    <td>Newest release</td>
-                    <td>{{ $update['tag'] }}</td>
-                    <td>Published</td>
-                    <td class="muted">
-                        {{ $update['when'] !== '' ? \Illuminate\Support\Carbon::parse($update['when'])->format('Y-m-d H:i') : 'unknown' }}
-                    </td>
-                    <td>
-                        @if ($update['newer'])
-                            <span class="badge ok">new version</span>
-                        @else
-                            <span class="badge off">up to date</span>
-                        @endif
-                    </td>
+                    <th></th>
+                    <th>Type</th>
+                    <th>Newest release</th>
+                    <th>Published</th>
+                    <th>Status</th>
                 </tr>
+                </thead>
+                <tbody>
+                @foreach ($update['channels'] as $name => $option)
+                    <tr>
+                        <td>
+                            <input type="radio" name="channel" value="{{ $name }}"
+                                   @checked($update['channel'] === $name)
+                                   aria-label="{{ $option['label'] }} release type">
+                        </td>
+                        <td>{{ $option['label'] }}</td>
+                        <td>{{ $option['found'] ? $option['tag'] : 'None yet' }}</td>
+                        <td class="muted">
+                            {{ $option['found'] && $option['when'] !== '' ? \Illuminate\Support\Carbon::parse($option['when'])->format('Y-m-d H:i') : 'unknown' }}
+                        </td>
+                        <td>
+                            @if (! $option['found'])
+                                <span class="badge off">no release yet</span>
+                            @elseif ($option['newer'])
+                                <span class="badge ok">new version available</span>
+                            @else
+                                <span class="badge off">up to date</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
                 </tbody>
             </table>
+            <button type="submit" class="btn small" style="margin-top:10px">Save release type</button>
+        </form>
+
+        @if ($selected && $selected['found'])
+            @if ($selected['newer'])
+                <form method="POST" action="{{ route('panel-update.store') }}" style="margin-top:12px"
+                      onsubmit="return confirm('Update the panel to {{ $selected['tag'] }}? The server downloads the files and keeps a copy of the current version.');">
+                    @csrf
+                    <input type="hidden" name="channel" value="{{ $update['channel'] }}">
+                    <input type="hidden" name="source" value="{{ $selected['url'] }}">
+                    <button type="submit" class="btn">Update to {{ strtolower($selected['label']) }} release {{ $selected['tag'] }}</button>
+                </form>
+            @else
+                <p class="muted" style="font-size:13px;margin:12px 0 0">
+                    The panel has the newest {{ strtolower($selected['label']) }} release. A newer
+                    {{ strtolower($selected['label']) }} version shows here when it is published.
+                </p>
+            @endif
         @endif
 
-        @foreach ($update['sources'] as $choice)
-            <form method="POST" action="{{ route('panel-update.store') }}" class="inline"
-                  style="margin:8px 8px 0 0"
-                  onsubmit="return confirm('Update the panel? The server downloads the files and keeps a copy of the current version.');">
-                @csrf
-                <input type="hidden" name="source" value="{{ $choice['url'] }}">
-                <button type="submit" class="btn small">{{ $choice['label'] }}</button>
-            </form>
-        @endforeach
+        @if ($update['sources'] !== [] && ($update['error'] !== '' || ! $selected || ! $selected['found']))
+            <p class="muted" style="font-size:12px;margin:14px 0 0">
+                Use the branch only when a release of this type is not there yet.
+            </p>
+            @foreach ($update['sources'] as $choice)
+                <form method="POST" action="{{ route('panel-update.store') }}" class="inline"
+                      style="margin:8px 8px 0 0"
+                      onsubmit="return confirm('Update the panel? The server downloads the files and keeps a copy of the current version.');">
+                    @csrf
+                    <input type="hidden" name="source" value="{{ $choice['url'] }}">
+                    <button type="submit" class="btn ghost small">{{ $choice['label'] }}</button>
+                </form>
+            @endforeach
+        @endif
 
         <p class="muted" style="font-size:12px;margin:12px 0 0">
             Backups and database snapshots are in {{ config('panel.backup_dir') }}.
