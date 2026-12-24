@@ -159,6 +159,71 @@ restart_queue_later() {
     return 0
 }
 
+# The WHM terminal runs a real shell in tmux as root. The output of the pane
+# goes to a log file, so the panel reads only the new bytes and the shell
+# keeps its state between page loads.
+TERMINAL_SESSION="freenetly-whm"
+TERMINAL_LOG_DIR="/run/freenetly-terminal"
+TERMINAL_LOG="$TERMINAL_LOG_DIR/output.log"
+
+terminal_ready() {
+    if ! command -v tmux >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -q tmux >/dev/null 2>&1 || true
+    fi
+
+    command -v tmux >/dev/null 2>&1 \
+        || fail "The terminal needs tmux. Run this command on the server: apt-get install -y tmux"
+
+    install -d -m 0755 "$TERMINAL_LOG_DIR"
+
+    if [ ! -f "$TERMINAL_LOG" ]; then
+        : > "$TERMINAL_LOG"
+        chmod 0600 "$TERMINAL_LOG"
+    fi
+}
+
+terminal_pipe() {
+    tmux pipe-pane -t "$TERMINAL_SESSION" "cat >> '$TERMINAL_LOG'" \
+        || fail "The terminal output cannot be saved."
+}
+
+terminal_start() {
+    local cols="${1:-120}"
+    local rows="${2:-32}"
+
+    if [[ ! "$cols" =~ ^[0-9]+$ ]] || [ "$cols" -lt 20 ] || [ "$cols" -gt 400 ]; then
+        fail "The terminal width is not valid."
+    fi
+
+    if [[ ! "$rows" =~ ^[0-9]+$ ]] || [ "$rows" -lt 5 ] || [ "$rows" -gt 200 ]; then
+        fail "The terminal height is not valid."
+    fi
+
+    terminal_ready
+
+    if tmux has-session -t "$TERMINAL_SESSION" 2>/dev/null; then
+        tmux resize-window -t "$TERMINAL_SESSION" -x "$cols" -y "$rows" >/dev/null 2>&1 || true
+        piped=$(tmux display-message -p -t "$TERMINAL_SESSION" '#{pane_pipe}' 2>/dev/null || true)
+
+        if [ "$piped" != "1" ]; then
+            terminal_pipe
+        fi
+
+        return 0
+    fi
+
+    : > "$TERMINAL_LOG"
+    chmod 0600 "$TERMINAL_LOG"
+
+    tmux new-session -d -s "$TERMINAL_SESSION" -x "$cols" -y "$rows" \
+        "env TERM=xterm-256color bash -l" \
+        || fail "The terminal shell could not start."
+
+    tmux set-window-option -t "$TERMINAL_SESSION" history-limit 5000 >/dev/null 2>&1 || true
+    terminal_pipe
+}
+
 require_domain() {
     local domain="${1:-}"
 
@@ -6527,62 +6592,78 @@ EOF
         echo "The service $name is restarted."
         ;;
 
-    terminal:run)
-        # The WHM terminal. The command comes on stdin, so the panel never
-        # builds a shell line. Only a server admin can reach this action.
-        dir="${1:-/root}"
-
-        if [ ! -d "$dir" ]; then
-            fail "The folder $dir does not exist."
-        fi
-
-        cmd=$(cat)
-
-        if [ -z "${cmd//[[:space:]]/}" ]; then
-            fail "Type a command."
-        fi
-
-        out=$(mktemp /tmp/freenetly-terminal-XXXXXX)
-        code=0
-
-        cd "$dir" || fail "The folder $dir cannot be opened."
-        timeout 60 bash -lc "$cmd" >"$out" 2>&1 || code=$?
-
-        # Stop at 60000 bytes, so one command cannot fill the panel page.
-        head -c 60000 "$out" || true
-        rm -f "$out"
-
-        echo
-        echo "[exit code $code]"
+    terminal:start)
+        # Start the real root shell in tmux, or resize the running shell.
+        terminal_start "${1:-120}" "${2:-32}"
         ;;
 
-    terminal:complete)
-        # Folder names for the Tab key of the WHM terminal. The panel sends
-        # the folder and the typed name part. No shell line is built here.
-        dir="${1:-/root}"
-        prefix="${2:-}"
+    terminal:output)
+        # Print the new bytes of the terminal log as base64. Wait up to one
+        # second for new output, so an idle page needs few requests.
+        offset="${1:-0}"
 
-        if [ ! -d "$dir" ]; then
-            fail "The folder $dir does not exist."
+        if [[ ! "$offset" =~ ^[0-9]+$ ]]; then
+            fail "The output offset is not valid."
         fi
 
-        if [[ ! "$prefix" =~ ^[A-Za-z0-9._@+-]*$ ]]; then
-            fail "The folder name is not valid."
+        if [ ! -f "$TERMINAL_LOG" ]; then
+            exit 0
         fi
 
-        cd -- "$dir" || fail "The folder $dir cannot be opened."
+        for _ in $(seq 1 20); do
+            size=$(stat -c %s "$TERMINAL_LOG" 2>/dev/null || echo 0)
 
-        for entry in "$prefix"*/; do
-            [ -d "$entry" ] || continue
-            name="${entry%/}"
+            if [ "$size" -gt "$offset" ]; then
+                break
+            fi
 
-            # A cd path cannot hold a space or a quote, so skip such names.
-            case "$name" in
-                *[!A-Za-z0-9._@+-]*) continue ;;
-            esac
-
-            printf '%s\n' "$name"
+            sleep 0.05
         done
+
+        { tail -c "+$((offset + 1))" "$TERMINAL_LOG" 2>/dev/null | head -c 65536 | base64 -w0; } || true
+        ;;
+
+    terminal:input)
+        # Send keys to the shell as raw bytes. The panel sends hex pairs on
+        # stdin, so no shell line is built here.
+        hex=$(cat | tr -d '\n')
+
+        if [ -z "$hex" ]; then
+            fail "Type a key first."
+        fi
+
+        if [[ ! "$hex" =~ ^[0-9a-f]{2}( [0-9a-f]{2})*$ ]]; then
+            fail "The keyboard input is not valid."
+        fi
+
+        if ! tmux has-session -t "$TERMINAL_SESSION" 2>/dev/null; then
+            fail "The terminal shell is not running. Reload the page."
+        fi
+
+        tmux send-keys -t "$TERMINAL_SESSION" -H $hex
+        ;;
+
+    terminal:resize)
+        cols="${1:-120}"
+        rows="${2:-32}"
+
+        if [[ ! "$cols" =~ ^[0-9]+$ ]] || [ "$cols" -lt 20 ] || [ "$cols" -gt 400 ]; then
+            fail "The terminal width is not valid."
+        fi
+
+        if [[ ! "$rows" =~ ^[0-9]+$ ]] || [ "$rows" -lt 5 ] || [ "$rows" -gt 200 ]; then
+            fail "The terminal height is not valid."
+        fi
+
+        if tmux has-session -t "$TERMINAL_SESSION" 2>/dev/null; then
+            tmux resize-window -t "$TERMINAL_SESSION" -x "$cols" -y "$rows" >/dev/null 2>&1 || true
+        fi
+        ;;
+
+    terminal:reset)
+        # Stop the shell and remove its output, then the page starts a new one.
+        tmux kill-session -t "$TERMINAL_SESSION" 2>/dev/null || true
+        : > "$TERMINAL_LOG" 2>/dev/null || true
         ;;
 
     *)

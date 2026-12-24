@@ -571,7 +571,8 @@ apt-get install -y -q \
     opendkim-tools \
     git \
     openssh-client \
-    rsync
+    rsync \
+    tmux
 
 # Mail protection and off-site copy tools. The panel still works when one of
 # these is missing; the page shows a clear message.

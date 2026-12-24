@@ -5,242 +5,139 @@ namespace App\Http\Controllers;
 use App\Services\Audit;
 use App\Services\PanelHelper;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 use RuntimeException;
 
 /**
- * The WHM terminal. A server admin types one command and reads the output,
- * in a console that looks like a shell.
- * The command runs as root through the helper, like the terminal in WHM.
+ * The WHM terminal. It runs a real shell in tmux as root, so the admin can
+ * type commands, use full-screen tools and keep the shell open. The browser
+ * draws the screen with xterm.js and reads only the new output bytes.
  */
 class TerminalController extends Controller
 {
-    private const HISTORY = 50;
-
-    private const MAX_OUTPUT_BYTES = 400000;
-
-    private const FOLDER_PATTERN = '#^/[A-Za-z0-9._~!$&()*+,;=:@%/-]*$#';
-
-    private const NAME_PATTERN = '#^[A-Za-z0-9._@+-]*$#';
-
     public function index(Request $request): View
     {
+        abort_unless($request->user()->isAdmin(), 403);
+
         return view('admin.terminal', [
-            'history' => (array) $request->session()->get('terminal.history', []),
-            'folder' => (string) $request->session()->get('terminal.folder', '/root'),
             'host' => gethostname() ?: 'server',
         ]);
     }
 
-    /**
-     * List the folders that match the typed cd path, for Tab completion.
-     */
-    public function complete(Request $request, PanelHelper $helper): JsonResponse
+    public function start(Request $request, PanelHelper $helper): JsonResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        [$cols, $rows] = $this->size($request);
+
+        try {
+            $helper->run('terminal:start', (string) $cols, (string) $rows);
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return response()->json(['ok' => false, 'error' => $exception->getMessage()], 500);
+        }
+
+        Audit::log('terminal.open', 'Opened the WHM terminal');
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function output(Request $request, PanelHelper $helper): JsonResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
 
         $data = $request->validate([
-            'token' => ['nullable', 'string', 'max:255'],
-            'folder' => ['nullable', 'string', 'max:255', 'regex:'.self::FOLDER_PATTERN],
+            'offset' => ['nullable', 'integer', 'min:0', 'max:999999999'],
         ]);
 
-        $folder = trim((string) ($data['folder'] ?? '')) ?: '/root';
-        $token = (string) ($data['token'] ?? '');
-        $slash = strrpos($token, '/');
-
-        if ($slash === false) {
-            $dirPart = '';
-            $prefix = $token;
-            $dir = $folder;
-        } else {
-            $dirPart = substr($token, 0, $slash + 1);
-            $prefix = substr($token, $slash + 1);
-            $dir = $this->resolveFolder($folder, $dirPart);
-        }
-
-        if ($dir === null || ! preg_match(self::NAME_PATTERN, $prefix)) {
-            return response()->json(['matches' => []]);
-        }
+        $offset = (int) ($data['offset'] ?? 0);
 
         try {
-            $output = $helper->run('terminal:complete', $dir, $prefix);
+            $raw = trim($helper->runRaw('terminal:output', (string) $offset));
         } catch (RuntimeException $exception) {
             report($exception);
 
-            return response()->json(['matches' => []]);
+            return response()->json([
+                'ok' => false,
+                'error' => $exception->getMessage(),
+                'offset' => $offset,
+                'data' => '',
+            ]);
         }
 
-        $matches = [];
+        $bytes = base64_decode($raw, true);
+        $bytes = $bytes === false ? '' : $bytes;
 
-        foreach (preg_split('/\R/', $output) ?: [] as $line) {
-            $name = trim($line);
-
-            if ($name === '' || str_contains($name, '/')) {
-                continue;
-            }
-
-            $matches[] = $dirPart.$name;
-        }
-
-        return response()->json(['matches' => array_values(array_unique($matches))]);
-    }
-
-    /**
-     * The text of the terminal screen, as a download.
-     */
-    public function download(Request $request): Response
-    {
-        abort_unless($request->user()->isAdmin(), 403);
-
-        $history = array_reverse((array) $request->session()->get('terminal.history', []));
-        $host = gethostname() ?: 'server';
-        $lines = [];
-
-        foreach ($history as $entry) {
-            $lines[] = 'root@'.$host.':'.$entry['folder'].'# '.$entry['command'];
-
-            if (($entry['output'] ?? '') !== '') {
-                $lines[] = (string) $entry['output'];
-            }
-        }
-
-        $text = $lines === [] ? '' : implode("\n", $lines)."\n";
-        $name = 'terminal-'.now()->format('Y-m-d-His').'.txt';
-
-        return response($text, 200, [
-            'Content-Type' => 'text/plain; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="'.$name.'"',
+        return response()->json([
+            'ok' => true,
+            'offset' => $offset + strlen($bytes),
+            'data' => base64_encode($bytes),
         ]);
     }
 
-    public function run(Request $request, PanelHelper $helper): RedirectResponse
+    public function input(Request $request, PanelHelper $helper): JsonResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
 
         $data = $request->validate([
-            'command' => ['required', 'string', 'max:4000'],
-            'folder' => ['nullable', 'string', 'max:255', 'regex:'.self::FOLDER_PATTERN],
+            'hex' => ['required', 'string', 'max:8192', 'regex:/^([0-9a-f]{2} ?)+$/'],
         ]);
 
-        $command = trim($data['command']);
-        $folder = trim((string) ($data['folder'] ?? '')) ?: '/root';
-
-        if ($command === 'clear') {
-            $request->session()->forget('terminal.history');
-
-            return redirect()->route('admin.terminal.index');
-        }
-
-        if (preg_match('/^cd(?:\s+(.*))?$/', $command, $match)) {
-            return $this->changeFolder($request, $folder, trim((string) ($match[1] ?? '')));
-        }
-
         try {
-            $output = $helper->runInput($command, 'terminal:run', $folder);
+            $helper->runInput(trim($data['hex']), 'terminal:input');
         } catch (RuntimeException $exception) {
             report($exception);
 
-            $this->pushHistory($request, $folder, $command, 'Error: '.$exception->getMessage(), true);
-
-            return redirect()->route('admin.terminal.index');
+            return response()->json(['ok' => false, 'error' => $exception->getMessage()], 500);
         }
 
-        $this->pushHistory($request, $folder, $command, $output, false);
-        $request->session()->put('terminal.folder', $folder);
-
-        Audit::log('terminal.run', 'Ran a command in the WHM terminal: '.Str::limit($command, 200));
-
-        return redirect()->route('admin.terminal.index');
+        return response()->json(['ok' => true]);
     }
 
-    private function changeFolder(Request $request, string $folder, string $target): RedirectResponse
+    public function resize(Request $request, PanelHelper $helper): JsonResponse
     {
-        $next = $this->resolveFolder($folder, $target);
+        abort_unless($request->user()->isAdmin(), 403);
 
-        if ($next === null || ! @is_dir($next)) {
-            $request->session()->put('terminal.folder', $folder);
-            $this->pushHistory($request, $folder, 'cd'.($target === '' ? '' : ' '.$target), 'cd: '.($target === '' ? '~' : $target).': No such folder.', true);
+        [$cols, $rows] = $this->size($request);
 
-            return redirect()->route('admin.terminal.index');
+        try {
+            $helper->run('terminal:resize', (string) $cols, (string) $rows);
+        } catch (RuntimeException $exception) {
+            report($exception);
         }
 
-        $request->session()->put('terminal.folder', $next);
-        $this->pushHistory($request, $next, 'cd'.($target === '' ? '' : ' '.$target), '', false);
+        return response()->json(['ok' => true]);
+    }
 
-        Audit::log('terminal.run', 'Changed the WHM terminal folder to '.$next);
+    public function reset(Request $request, PanelHelper $helper): JsonResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
 
-        return redirect()->route('admin.terminal.index');
+        try {
+            $helper->run('terminal:reset');
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return response()->json(['ok' => false, 'error' => $exception->getMessage()], 500);
+        }
+
+        Audit::log('terminal.reset', 'Started a new root shell in the WHM terminal');
+
+        return response()->json(['ok' => true]);
     }
 
     /**
-     * Turn a cd target into an absolute, clean folder path.
-     * This only reads text. No shell runs here.
+     * @return array{0: int, 1: int}
      */
-    private function resolveFolder(string $current, string $target): ?string
+    private function size(Request $request): array
     {
-        if ($target === '' || $target === '~' || $target === '~root') {
-            $path = '/root';
-        } elseif (str_starts_with($target, '~/')) {
-            $path = '/root/'.substr($target, 2);
-        } elseif (str_starts_with($target, '/')) {
-            $path = $target;
-        } else {
-            $path = rtrim($current, '/').'/'.$target;
-        }
-
-        if (! preg_match(self::FOLDER_PATTERN, $path)) {
-            return null;
-        }
-
-        $parts = [];
-
-        foreach (explode('/', $path) as $part) {
-            if ($part === '' || $part === '.') {
-                continue;
-            }
-
-            if ($part === '..') {
-                array_pop($parts);
-
-                continue;
-            }
-
-            $parts[] = $part;
-        }
-
-        return '/'.implode('/', $parts);
-    }
-
-    private function pushHistory(Request $request, string $folder, string $command, string $output, bool $error): void
-    {
-        $history = (array) $request->session()->get('terminal.history', []);
-
-        array_unshift($history, [
-            'command' => $command,
-            'folder' => $folder,
-            'output' => $output,
-            'error' => $error,
-            'time' => now()->format('Y-m-d H:i:s'),
+        $data = $request->validate([
+            'cols' => ['nullable', 'integer', 'min:20', 'max:400'],
+            'rows' => ['nullable', 'integer', 'min:5', 'max:200'],
         ]);
 
-        $history = array_slice($history, 0, self::HISTORY);
-
-        // Keep the session row small: drop the oldest output first.
-        $bytes = 0;
-
-        foreach ($history as $entry) {
-            $bytes += strlen((string) ($entry['output'] ?? ''));
-        }
-
-        while (count($history) > 1 && $bytes > self::MAX_OUTPUT_BYTES) {
-            $removed = array_pop($history);
-            $bytes -= strlen((string) ($removed['output'] ?? ''));
-        }
-
-        $request->session()->put('terminal.history', $history);
+        return [(int) ($data['cols'] ?? 120), (int) ($data['rows'] ?? 32)];
     }
 }

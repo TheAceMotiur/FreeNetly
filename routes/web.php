@@ -378,9 +378,11 @@ Route::middleware(['auth', 'impersonation', 'active', 'session.timeout', 'passwo
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
 
         Route::get('/admin/terminal', [TerminalController::class, 'index'])->name('admin.terminal.index');
-        Route::post('/admin/terminal', [TerminalController::class, 'run'])->name('admin.terminal.run');
-        Route::get('/admin/terminal/complete', [TerminalController::class, 'complete'])->name('admin.terminal.complete');
-        Route::get('/admin/terminal/download', [TerminalController::class, 'download'])->name('admin.terminal.download');
+        Route::post('/admin/terminal/start', [TerminalController::class, 'start'])->name('admin.terminal.start');
+        Route::post('/admin/terminal/output', [TerminalController::class, 'output'])->name('admin.terminal.output');
+        Route::post('/admin/terminal/input', [TerminalController::class, 'input'])->name('admin.terminal.input');
+        Route::post('/admin/terminal/resize', [TerminalController::class, 'resize'])->name('admin.terminal.resize');
+        Route::post('/admin/terminal/reset', [TerminalController::class, 'reset'])->name('admin.terminal.reset');
 
         Route::get('/admin/services', [ServiceController::class, 'index'])->name('admin.services.index');
         Route::post('/admin/services/restart', [ServiceController::class, 'restart'])->name('admin.services.restart');

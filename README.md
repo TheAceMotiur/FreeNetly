@@ -199,13 +199,13 @@ sudo -u www-data php artisan panel:account example.com owner@example.com \
 - **Cron jobs**: add a schedule and a command. It runs as the site user, or as
   `www-data` when no site is chosen.
 - **Services**: restart Apache and MariaDB, and set the server timezone.
-- **Terminal** (admin panel): a command line with a root prompt. Type a
-  command and press Enter. `cd /path` changes the folder, `clear` empties the
-  screen, Arrow Up shows the last command and Tab completes a folder name.
-  The page keeps the last 50 commands. "Copy output" copies the screen and
-  "Download" saves it as a text file. A command stops after 60 seconds. Only
-  a server admin can open the page. Each command is written to the activity
-  log.
+- **Terminal** (admin panel): a real root shell that runs in tmux. Click the
+  screen and type. Colors, Tab completion, history, full-screen tools such as
+  `nano` and `top`, and Ctrl+C work as in a normal terminal. The shell stays
+  open when you close the page. "Restart shell" stops it and starts a new
+  one. "Copy selection" copies the selected text, or the whole screen when
+  nothing is selected. The page uses xterm.js on the browser side. Only a
+  server admin can open the page. The panel installs tmux when it is missing.
 - **Accounts** (admin panel): create a domain, pick a package, and give the
   owner a login for the user panel.
 - **Hosting packages** (admin panel): add, change or delete packages and pick
