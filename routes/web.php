@@ -52,6 +52,8 @@ Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.d
 Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
 Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
 Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
+Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])->middleware('throttle:20,1')->name('cart.coupon.apply');
+Route::post('/cart/coupon/remove', [CartController::class, 'removeCoupon'])->name('cart.coupon.remove');
 
 // Guest auth
 Route::middleware('guest')->group(function () {
@@ -156,6 +158,9 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/promo-codes', [AdminDiscountController::class, 'index'])->name('discounts.index');
     Route::post('/promo-codes', [AdminDiscountController::class, 'store'])->name('discounts.store');
+    Route::post('/promo-codes/local', [AdminDiscountController::class, 'localStore'])->name('coupons.store');
+    Route::patch('/promo-codes/local/{coupon}', [AdminDiscountController::class, 'localUpdate'])->whereNumber('coupon')->name('coupons.update');
+    Route::delete('/promo-codes/local/{coupon}', [AdminDiscountController::class, 'localDestroy'])->whereNumber('coupon')->name('coupons.destroy');
     Route::patch('/promo-codes/{discount}', [AdminDiscountController::class, 'update'])->whereUuid('discount')->name('discounts.update');
     Route::delete('/promo-codes/{discount}', [AdminDiscountController::class, 'destroy'])->whereUuid('discount')->name('discounts.destroy');
 

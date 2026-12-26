@@ -97,11 +97,39 @@
                         <span class="muted">Subtotal</span>
                         <span class="mono">${{ number_format($subtotal, 2) }}</span>
                     </div>
+                    @if ($discount > 0)
+                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                            <span class="muted">Discount ({{ $coupon?->code }})</span>
+                            <span class="mono">-${{ number_format($discount, 2) }}</span>
+                        </div>
+                    @endif
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                         <span class="muted" style="font-size: 14px;">Total due today</span>
                         <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
                     </div>
-                    <p class="hint" style="margin-top: 12px;">Have a promo code? Enter it on the Polar payment page.</p>
+
+                    @if ($coupon)
+                        <div style="margin-top: 16px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                                <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off)</span>
+                                <form method="POST" action="{{ route('cart.coupon.remove') }}">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+                                </form>
+                            </div>
+                        </div>
+                    @else
+                        <form method="POST" action="{{ route('cart.coupon.apply') }}" style="margin-top: 16px;">
+                            @csrf
+                            <label for="coupon_code" class="eyebrow">Promo code</label>
+                            <div style="display: flex; gap: 8px; margin-top: 8px;">
+                                <input id="coupon_code" type="text" name="code" value="{{ old('code') }}" class="input" maxlength="64" placeholder="Enter code" required autocomplete="off" style="text-transform: uppercase;">
+                                <button type="submit" class="btn btn-outline btn-sm">Apply</button>
+                            </div>
+                            @error('code') <p class="error-text">{{ $message }}</p> @enderror
+                        </form>
+                    @endif
+
                     @auth
                         <a href="{{ route('cart.checkout') }}" class="btn btn-light btn-block" style="margin-top: 22px;">Go to checkout</a>
                     @else

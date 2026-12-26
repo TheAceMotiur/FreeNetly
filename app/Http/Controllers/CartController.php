@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
+use App\Models\Coupon;
 use App\Models\Domain;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Services\InvoicePayment;
 use App\Services\ResellerClubClient;
 use App\Support\Cart;
 use App\Support\Notifier;
@@ -16,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class CartController extends Controller
@@ -25,6 +28,8 @@ class CartController extends Controller
         return view('cart.index', [
             'cart' => Cart::all(),
             'subtotal' => Cart::subtotal(),
+            'discount' => Cart::discount(),
+            'coupon' => Cart::coupon(),
             'total' => Cart::total(),
         ]);
     }
@@ -49,7 +54,9 @@ class CartController extends Controller
         $price = (float) config('domains.tlds.'.$data['tld'].'.price');
         $years = (int) config('domains.registration_years', 1);
 
-        Cart::addDomain($data['name'], $data['tld'], $price, $years);
+        if (! Cart::addDomain($data['name'], $data['tld'], $price, $years)) {
+            return back()->with('status', $full.' is already in your cart.');
+        }
 
         return back()->with('status', $full.' is added to your cart.');
     }
@@ -74,7 +81,9 @@ class CartController extends Controller
 
         $domain = strtolower(preg_replace('/^www\./i', '', trim($data['domain'])) ?? trim($data['domain']));
 
-        Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price);
+        if (! Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price)) {
+            return back()->with('status', $plan->name.' hosting for '.$domain.' is already in your cart.');
+        }
 
         return back()->with('status', $plan->name.' hosting for '.$domain.' is added to your cart.');
     }
@@ -84,6 +93,30 @@ class CartController extends Controller
         Cart::removePlan($index);
 
         return back()->with('status', 'The hosting plan is removed from your cart.');
+    }
+
+    public function applyCoupon(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:64'],
+        ], [
+            'code.required' => 'Enter a promo code.',
+        ]);
+
+        try {
+            $coupon = Cart::applyCoupon($data['code']);
+        } catch (ValidationException $exception) {
+            return back()->withInput()->withErrors($exception->errors());
+        }
+
+        return back()->with('status', 'Promo code '.$coupon->code.' is applied. You save $'.number_format(Cart::discount(), 2).'.');
+    }
+
+    public function removeCoupon(): RedirectResponse
+    {
+        Cart::removeCoupon();
+
+        return back()->with('status', 'The promo code is removed from your cart.');
     }
 
     public function checkout(): View|RedirectResponse
@@ -97,13 +130,15 @@ class CartController extends Controller
         return view('cart.checkout', [
             'cart' => $cart,
             'subtotal' => Cart::subtotal(),
+            'discount' => Cart::discount(),
+            'coupon' => Cart::coupon(),
             'total' => Cart::total(),
             'needsContact' => ! empty($cart['domains']),
             'years' => (int) config('domains.registration_years', 1),
         ]);
     }
 
-    public function place(Request $request, ResellerClubClient $registrar): RedirectResponse
+    public function place(Request $request, ResellerClubClient $registrar, InvoicePayment $payments): RedirectResponse
     {
         $cart = Cart::all();
 
@@ -185,6 +220,30 @@ class CartController extends Controller
             }
         }
 
+        // Rebuild the subtotal from fresh prices and check the saved promo code again.
+        $subtotal = 0.0;
+
+        foreach ($domainLines as $line) {
+            $subtotal += $line['price'] * $line['years'];
+        }
+
+        foreach ($planLines as $line) {
+            $subtotal += (float) $line['plan']->price;
+        }
+
+        $subtotal = round($subtotal, 2);
+
+        $savedCouponCode = Cart::couponCode();
+        $coupon = $savedCouponCode !== null ? Coupon::where('code', $savedCouponCode)->first() : null;
+
+        if ($savedCouponCode !== null && (! $coupon || ! $coupon->isValidFor($subtotal))) {
+            Cart::removeCoupon();
+
+            return back()->withInput()->with('error', 'The promo code '.$savedCouponCode.' is no longer valid. Check the new total and place the order again.');
+        }
+
+        $couponId = $coupon?->id;
+
         $contact = [
             'name' => $data['contact_name'] ?? '',
             'email' => $data['contact_email'] ?? '',
@@ -199,7 +258,7 @@ class CartController extends Controller
         ];
 
         try {
-            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact) {
+            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $couponId) {
                 $total = 0.0;
 
                 foreach ($domainLines as $line) {
@@ -212,12 +271,29 @@ class CartController extends Controller
 
                 $total = round($total, 2);
 
+                $discount = 0.0;
+                $couponCode = null;
+
+                if ($couponId !== null) {
+                    $locked = Coupon::whereKey($couponId)->lockForUpdate()->first();
+
+                    if (! $locked || ! $locked->isValidFor($total)) {
+                        throw ValidationException::withMessages(['code' => 'The promo code is no longer valid. Check the new total and place the order again.']);
+                    }
+
+                    $discount = $locked->discountFor($total);
+                    $couponCode = $locked->code;
+                    $locked->increment('used_count');
+                }
+
+                $amount = round($total - $discount, 2);
+
                 $invoice = Invoice::create([
                     'user_id' => $request->user()->id,
                     'number' => 'TMP-'.Str::uuid(),
-                    'amount' => $total,
-                    'discount' => 0,
-                    'coupon_code' => null,
+                    'amount' => $amount,
+                    'discount' => $discount,
+                    'coupon_code' => $couponCode,
                     'status' => 'unpaid',
                     'due_date' => now()->addDays(7)->toDateString(),
                 ]);
@@ -281,11 +357,22 @@ class CartController extends Controller
             });
         } catch (UniqueConstraintViolationException $exception) {
             return back()->withInput()->with('error', 'A domain in your cart was just taken. Remove it from your cart and try again.');
+        } catch (ValidationException $exception) {
+            Cart::removeCoupon();
+
+            return back()->withInput()->with('error', $exception->validator->errors()->first('code') ?: 'The promo code is no longer valid. Check the new total and place the order again.');
         }
 
         [$invoice, $orders] = $result;
 
         Cart::clear();
+
+        if ((float) $invoice->amount <= 0) {
+            $payments->markPaid($invoice, 'other', 'Promo code '.($invoice->coupon_code ?? ''));
+
+            return redirect()->route('invoices.show', $invoice->refresh())
+                ->with('status', 'Your order is placed. The promo code covered the full amount, so invoice '.$invoice->number.' is paid.');
+        }
 
         foreach ($orders as $order) {
             $order->load('user');

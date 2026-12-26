@@ -23,6 +23,13 @@
             </div>
         @endif
 
+        <form id="promo-form" method="POST" action="{{ route('cart.coupon.apply') }}" style="display: none;">
+            @csrf
+        </form>
+        <form id="promo-remove-form" method="POST" action="{{ route('cart.coupon.remove') }}" style="display: none;">
+            @csrf
+        </form>
+
         <form method="POST" action="{{ route('cart.place') }}" class="grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start;">
             @csrf
 
@@ -109,12 +116,34 @@
                     <span class="muted">Subtotal</span>
                     <span class="mono">${{ number_format($subtotal, 2) }}</span>
                 </div>
+                @if ($discount > 0)
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <span class="muted">Discount ({{ $coupon?->code }})</span>
+                        <span class="mono">-${{ number_format($discount, 2) }}</span>
+                    </div>
+                @endif
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                     <span class="muted" style="font-size: 14px;">Total</span>
                     <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
                 </div>
 
-                <p class="hint" style="margin-top: 16px;">An invoice is created with this order. You can see it on your invoices page. Have a promo code? Enter it on the Polar payment page.</p>
+                <div style="margin-top: 16px;">
+                    @if ($coupon)
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                            <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off)</span>
+                            <button type="submit" form="promo-remove-form" class="btn btn-outline btn-sm">Remove</button>
+                        </div>
+                    @else
+                        <label for="coupon_code" class="eyebrow">Promo code</label>
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <input id="coupon_code" form="promo-form" type="text" name="code" value="{{ old('code') }}" class="input" maxlength="64" placeholder="Enter code" required autocomplete="off" style="text-transform: uppercase;">
+                            <button type="submit" form="promo-form" class="btn btn-outline btn-sm">Apply</button>
+                        </div>
+                        @error('code') <p class="error-text">{{ $message }}</p> @enderror
+                    @endif
+                </div>
+
+                <p class="hint" style="margin-top: 16px;">An invoice is created with this order. You can see it on your invoices page. The total above is the amount due on the invoice.</p>
             </aside>
         </form>
     </div>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
+use App\Models\Coupon;
 use App\Services\PolarClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
@@ -39,7 +40,74 @@ class DiscountController extends Controller
             'environment' => $polar->environment(),
             'discounts' => $discounts,
             'error' => $error,
+            'localCoupons' => Coupon::orderByDesc('id')->get(),
         ]);
+    }
+
+    /**
+     * Promo codes that apply in the OneNetly cart and checkout.
+     */
+    public function localStore(Request $request): RedirectResponse
+    {
+        $request->merge([
+            'code' => strtoupper(trim((string) $request->input('code'))),
+            'type' => $request->input('type') === 'fixed' ? 'fixed' : 'percent',
+        ]);
+
+        $data = $request->validate([
+            'code' => ['required', 'string', 'min:3', 'max:64', 'regex:/^[A-Za-z0-9]+$/', 'unique:coupons,code'],
+            'type' => ['required', Rule::in(['percent', 'fixed'])],
+            'value' => ['required', 'numeric', 'min:0.01', 'max:100000'],
+            'min_total' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'expires_at' => ['nullable', 'date', 'after_or_equal:today'],
+            'max_uses' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+        ], [
+            'code.regex' => 'Use letters and numbers only.',
+            'code.unique' => 'A promo code with this name already exists.',
+        ]);
+
+        if ($data['type'] === 'percent' && (float) $data['value'] > 100) {
+            throw ValidationException::withMessages(['value' => 'A percent discount cannot be more than 100.']);
+        }
+
+        $coupon = Coupon::create([
+            'code' => $data['code'],
+            'type' => $data['type'],
+            'value' => $data['value'],
+            'min_total' => $data['min_total'] ?? null,
+            'expires_at' => $data['expires_at'] ?? null,
+            'max_uses' => $data['max_uses'] ?? null,
+            'used_count' => 0,
+            'is_active' => true,
+        ]);
+
+        Activity::log('coupon.created', 'Created cart promo code '.$coupon->code);
+
+        return redirect()->route('admin.discounts.index')
+            ->with('status', 'Cart promo code '.$coupon->code.' is created.');
+    }
+
+    public function localUpdate(Request $request, Coupon $coupon): RedirectResponse
+    {
+        $data = $request->validate([
+            'active' => ['required', 'boolean'],
+        ]);
+
+        $coupon->update(['is_active' => (bool) $data['active']]);
+
+        Activity::log('coupon.updated', 'Cart promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'paused').'.');
+
+        return back()->with('status', 'Cart promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'paused').'.');
+    }
+
+    public function localDestroy(Coupon $coupon): RedirectResponse
+    {
+        $code = $coupon->code;
+        $coupon->delete();
+
+        Activity::log('coupon.deleted', 'Deleted cart promo code '.$code);
+
+        return back()->with('status', 'Cart promo code '.$code.' is deleted.');
     }
 
     public function store(Request $request, PolarClient $polar): RedirectResponse
