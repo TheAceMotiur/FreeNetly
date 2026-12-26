@@ -19,7 +19,7 @@
 
         <div class="mini-stats">
             <div class="mini-stat">
-                <b>{{ $orders->where('status', 'active')->count() }}</b>
+                <b>{{ $orders->where('status', 'active')->count() + $hostingAccounts->where('status', 'active')->count() }}</b>
                 <span>Active services</span>
             </div>
             <div class="mini-stat">
@@ -133,6 +133,50 @@
         @endif
 
         <p class="hint" style="margin-top: 14px;">New orders stay pending until our team confirms them. Payment is handled by our team after you order. Click Renew on an active service to get a renewal invoice. The service is extended when the invoice is paid.</p>
+    </div>
+</section>
+
+<section class="section-tight" style="padding-top: 10px;">
+    <div class="wrap">
+        <div class="section-head" style="margin-bottom: 22px;">
+            <h2 style="font-size: 26px; margin-top: 0;">Hosting services</h2>
+        </div>
+
+        @if ($hostingAccounts->isEmpty())
+            <div class="card empty">No hosting services are linked to your account yet.</div>
+        @else
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Domain</th>
+                            <th>Panel username</th>
+                            <th>Package</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($hostingAccounts as $account)
+                            <tr>
+                                <td>
+                                    <div class="cell-title">{{ $account->domain }}</div>
+                                    @if ($account->email)
+                                        <div class="cell-sub">{{ $account->email }}</div>
+                                    @endif
+                                </td>
+                                <td class="mono muted">{{ $account->username }}</td>
+                                <td class="muted">{{ $account->package ?? '—' }}</td>
+                                <td>
+                                    <span class="badge badge-{{ $account->isSuspended() ? 'cancelled' : 'active' }}">{{ $account->statusLabel() }}</span>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. Open a support ticket if something looks wrong.</p>
     </div>
 </section>
 
