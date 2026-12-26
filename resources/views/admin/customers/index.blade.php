@@ -11,6 +11,17 @@
     </div>
 </div>
 
+<form method="GET" action="{{ route('admin.customers.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Name or email" aria-label="Search customers" style="flex: 1; min-width: 0;">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    @if ($q !== '')
+        <a href="{{ route('admin.customers.index') }}" class="btn btn-outline btn-sm">Clear</a>
+    @endif
+</form>
+
+@if ($users->isEmpty())
+    <div class="card empty">No customers in this view.</div>
+@else
 <div class="table-wrap">
     <table class="table">
         <thead>
@@ -59,4 +70,5 @@
 </div>
 
 {{ $users->links('partials.pagination') }}
+@endif
 @endsection

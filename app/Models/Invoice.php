@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Invoice extends Model
 {
-    public const STATUSES = ['unpaid', 'paid'];
+    public const STATUSES = ['unpaid', 'paid', 'cancelled'];
 
     protected $fillable = [
         'user_id',
@@ -19,6 +19,8 @@ class Invoice extends Model
         'status',
         'due_date',
         'paid_at',
+        'cancelled_at',
+        'reminded_at',
         'notes',
     ];
 
@@ -32,6 +34,8 @@ class Invoice extends Model
             'discount' => 'decimal:2',
             'due_date' => 'date',
             'paid_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+            'reminded_at' => 'datetime',
         ];
     }
 
@@ -48,5 +52,22 @@ class Invoice extends Model
     public function statusLabel(): string
     {
         return ucfirst($this->status);
+    }
+
+    /**
+     * Cancel every pending order on this invoice and release reserved domains.
+     * Returns the number of orders that were cancelled.
+     */
+    public function cancelPending(): int
+    {
+        $count = 0;
+
+        foreach ($this->orders()->where('status', 'pending')->get() as $order) {
+            Domain::where('order_id', $order->id)->where('status', 'pending')->delete();
+            $order->update(['status' => 'cancelled']);
+            $count++;
+        }
+
+        return $count;
     }
 }

@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">Manage</span>
         <h1>Invoices.</h1>
-        <p>Mark an invoice paid when the customer pays. The customer gets an email.</p>
+        <p>Mark an invoice paid when the customer pays. Send a payment reminder when it is late.</p>
     </div>
 </div>
 
@@ -22,12 +22,23 @@
     </div>
 </div>
 
+<form method="GET" action="{{ route('admin.invoices.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+    @if ($status)
+        <input type="hidden" name="status" value="{{ $status }}">
+    @endif
+    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Invoice, customer, promo code or item" aria-label="Search invoices" style="flex: 1; min-width: 0;">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    @if ($q !== '')
+        <a href="{{ route('admin.invoices.index', array_filter(['status' => $status])) }}" class="btn btn-outline btn-sm">Clear</a>
+    @endif
+</form>
+
 <div class="filter-tabs">
-    <a href="{{ route('admin.invoices.index') }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+    <a href="{{ route('admin.invoices.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
         All <span class="count">{{ $counts->sum() }}</span>
     </a>
-    @foreach (['unpaid', 'paid'] as $tab)
-        <a href="{{ route('admin.invoices.index', ['status' => $tab]) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
+    @foreach (['unpaid', 'paid', 'cancelled'] as $tab)
+        <a href="{{ route('admin.invoices.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
             {{ ucfirst($tab) }} <span class="count">{{ $counts[$tab] ?? 0 }}</span>
         </a>
     @endforeach
@@ -46,7 +57,7 @@
                     <th>Amount</th>
                     <th>Due</th>
                     <th>Status</th>
-                    <th>Change status</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -67,18 +78,29 @@
                         </td>
                         <td class="num">${{ number_format((float) $invoice->amount, 2) }}</td>
                         <td class="num muted">{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</td>
-                        <td><span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : 'pending' }}">{{ $invoice->statusLabel() }}</span></td>
+                        <td>
+                            <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>
+                            @if ($invoice->reminded_at)
+                                <div class="cell-sub" style="margin-top: 4px;">Reminded {{ $invoice->reminded_at->format('M j') }}</div>
+                            @endif
+                        </td>
                         <td>
                             <form method="POST" action="{{ route('admin.invoices.status', $invoice) }}" class="actions">
                                 @csrf
                                 @method('PATCH')
                                 <select name="status" class="select select-sm" aria-label="Status for invoice {{ $invoice->number }}">
-                                    @foreach (['unpaid', 'paid'] as $option)
+                                    @foreach (\App\Models\Invoice::STATUSES as $option)
                                         <option value="{{ $option }}" @selected($invoice->status === $option)>{{ ucfirst($option) }}</option>
                                     @endforeach
                                 </select>
                                 <button type="submit" class="btn btn-outline btn-sm">Update</button>
                             </form>
+                            @if ($invoice->status === 'unpaid')
+                                <form method="POST" action="{{ route('admin.invoices.remind', $invoice) }}" style="margin-top: 8px;">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outline btn-sm">Send reminder</button>
+                                </form>
+                            @endif
                         </td>
                     </tr>
                 @endforeach

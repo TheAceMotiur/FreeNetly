@@ -15,11 +15,25 @@
     <div class="wrap">
         <span class="eyebrow">Invoice</span>
         <h1>{{ $invoice->number }}.</h1>
-        <p>{{ $invoice->status === 'paid' ? 'This invoice is paid.' : 'This invoice waits for payment.' }}</p>
+        <p>
+            @if ($invoice->status === 'paid')
+                This invoice is paid.
+            @elseif ($invoice->status === 'cancelled')
+                This invoice is cancelled.
+            @else
+                This invoice waits for payment.
+            @endif
+        </p>
 
         <div class="form-actions no-print" style="margin-top: 20px;">
             <a href="{{ auth()->user()->is_admin ? route('admin.invoices.index') : route('invoices.index') }}" class="btn btn-outline btn-sm">Back to invoices</a>
             <button type="button" class="btn btn-light btn-sm" onclick="window.print()">Print / Save PDF</button>
+            @if ($invoice->user_id === auth()->id() && $invoice->status === 'unpaid')
+                <form method="POST" action="{{ route('invoices.cancel', $invoice) }}" onsubmit="return confirm('Cancel invoice {{ $invoice->number }}? Pending orders on it are cancelled too.');">
+                    @csrf
+                    <button type="submit" class="btn btn-outline btn-sm">Cancel invoice</button>
+                </form>
+            @endif
         </div>
     </div>
 </section>
@@ -38,7 +52,7 @@
                     <span class="eyebrow">Invoice</span>
                     <div class="mono" style="font-size: 20px; margin-top: 8px;">{{ $invoice->number }}</div>
                     <div style="margin-top: 10px;">
-                        <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : 'pending' }}">{{ $invoice->statusLabel() }}</span>
+                        <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>
                     </div>
                 </div>
             </div>
@@ -59,6 +73,10 @@
                         <dd>{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</dd>
                         <dt>Paid on</dt>
                         <dd>{{ $invoice->paid_at?->format('M j, Y') ?? '—' }}</dd>
+                        @if ($invoice->cancelled_at)
+                            <dt>Cancelled on</dt>
+                            <dd>{{ $invoice->cancelled_at->format('M j, Y') }}</dd>
+                        @endif
                     </dl>
                 </div>
             </div>

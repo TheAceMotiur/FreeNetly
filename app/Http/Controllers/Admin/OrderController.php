@@ -20,9 +20,22 @@ class OrderController extends Controller
     {
         $status = $request->query('status');
         $status = in_array($status, Order::STATUSES, true) ? $status : null;
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
 
         $orders = Order::with('user')
             ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($q !== '', function ($query) use ($q, $like) {
+                $query->where(function ($inner) use ($q, $like) {
+                    $inner->where('item_name', 'like', $like)
+                        ->orWhere('domain', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+
+                    if (ctype_digit($q)) {
+                        $inner->orWhere('id', (int) $q);
+                    }
+                });
+            })
             ->latest()
             ->paginate(15)
             ->withQueryString();
@@ -30,6 +43,7 @@ class OrderController extends Controller
         return view('admin.orders.index', [
             'orders' => $orders,
             'status' => $status,
+            'q' => $q,
             'counts' => Order::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
         ]);
     }

@@ -16,10 +16,22 @@ class TicketController extends Controller
     {
         $status = $request->query('status');
         $status = in_array($status, Ticket::STATUSES, true) ? $status : null;
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
 
         $tickets = Ticket::with('user')
             ->withCount('messages')
             ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($q !== '', function ($query) use ($q, $like) {
+                $query->where(function ($inner) use ($q, $like) {
+                    $inner->where('subject', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+
+                    if (ctype_digit($q)) {
+                        $inner->orWhere('id', (int) $q);
+                    }
+                });
+            })
             ->latest()
             ->paginate(15)
             ->withQueryString();
@@ -27,6 +39,7 @@ class TicketController extends Controller
         return view('admin.tickets.index', [
             'tickets' => $tickets,
             'status' => $status,
+            'q' => $q,
             'counts' => Ticket::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
         ]);
     }

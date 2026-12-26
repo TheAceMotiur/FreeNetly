@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Mail\InvoicePaid;
+use App\Mail\InvoiceReminder;
 use App\Mail\OrderPlaced;
 use App\Mail\TicketActivity;
 use App\Models\Invoice;
@@ -55,6 +56,19 @@ class Notifier
 
             if ($email) {
                 Mail::to($email)->send(new InvoicePaid($invoice));
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    public static function invoiceReminder(Invoice $invoice): void
+    {
+        try {
+            $email = $invoice->user?->email;
+
+            if ($email) {
+                Mail::to($email)->send(new InvoiceReminder($invoice));
             }
         } catch (Throwable $exception) {
             report($exception);

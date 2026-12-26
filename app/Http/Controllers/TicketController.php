@@ -85,4 +85,17 @@ class TicketController extends Controller
 
         return back()->with('status', 'Your reply is added to ticket #'.$ticket->id.'.');
     }
+
+    public function close(Request $request, Ticket $ticket): RedirectResponse
+    {
+        abort_unless($ticket->user_id === $request->user()->id, 403);
+
+        if ($ticket->status === 'closed') {
+            return back()->with('status', 'Ticket #'.$ticket->id.' is already closed.');
+        }
+
+        $ticket->update(['status' => 'closed']);
+
+        return back()->with('status', 'Ticket #'.$ticket->id.' is closed. Open a new ticket if you need more help.');
+    }
 }

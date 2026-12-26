@@ -46,6 +46,11 @@
                         <a href="{{ route('tickets.index') }}" class="btn btn-outline">Back to tickets</a>
                     </div>
                 </form>
+
+                <form method="POST" action="{{ route('tickets.close', $ticket) }}" style="margin-top: 14px;" onsubmit="return confirm('Close ticket #{{ $ticket->id }}? You cannot reply after it is closed.');">
+                    @csrf
+                    <button type="submit" class="btn btn-outline btn-sm">Close this ticket</button>
+                </form>
             @endif
         </div>
     </div>

@@ -30,6 +30,14 @@
                 <b>{{ $domains->where('status', 'active')->count() }}</b>
                 <span>Domains</span>
             </div>
+            <div class="mini-stat">
+                <b>{{ $unpaidInvoices }}</b>
+                <span>Unpaid invoices</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $openTickets }}</b>
+                <span>Open tickets</span>
+            </div>
         </div>
     </div>
 </section>

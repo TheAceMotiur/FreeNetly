@@ -11,12 +11,23 @@
     </div>
 </div>
 
+<form method="GET" action="{{ route('admin.tickets.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+    @if ($status)
+        <input type="hidden" name="status" value="{{ $status }}">
+    @endif
+    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Ticket #, subject or customer" aria-label="Search tickets" style="flex: 1; min-width: 0;">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    @if ($q !== '')
+        <a href="{{ route('admin.tickets.index', array_filter(['status' => $status])) }}" class="btn btn-outline btn-sm">Clear</a>
+    @endif
+</form>
+
 <div class="filter-tabs">
-    <a href="{{ route('admin.tickets.index') }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+    <a href="{{ route('admin.tickets.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
         All <span class="count">{{ $counts->sum() }}</span>
     </a>
     @foreach (['open', 'answered', 'closed'] as $tab)
-        <a href="{{ route('admin.tickets.index', ['status' => $tab]) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
+        <a href="{{ route('admin.tickets.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
             {{ ucfirst($tab) }} <span class="count">{{ $counts[$tab] ?? 0 }}</span>
         </a>
     @endforeach

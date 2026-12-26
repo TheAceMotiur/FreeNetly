@@ -10,10 +10,20 @@ use Illuminate\View\View;
 
 class CustomerController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        $users = User::withCount(['orders', 'domains'])
+            ->when($q !== '', fn ($query) => $query->where(fn ($inner) => $inner->where('name', 'like', $like)->orWhere('email', 'like', $like)))
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
         return view('admin.customers.index', [
-            'users' => User::withCount(['orders', 'domains'])->latest()->paginate(15),
+            'users' => $users,
+            'q' => $q,
         ]);
     }
 
