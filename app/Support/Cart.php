@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use App\Models\Coupon;
+use App\Exceptions\IntegrationException;
 use Illuminate\Validation\ValidationException;
 
 class Cart
@@ -57,7 +57,7 @@ class Cart
      * The saved promo code, but only while it can still be used with the
      * current subtotal. An expired or used-up code is ignored here.
      */
-    public static function coupon(): ?Coupon
+    public static function coupon(): ?Promo
     {
         $code = self::couponCode();
 
@@ -65,13 +65,17 @@ class Cart
             return null;
         }
 
-        $coupon = Coupon::where('code', $code)->first();
-
-        if (! $coupon || ! $coupon->isValidFor(self::subtotal())) {
+        try {
+            $promo = Promo::find($code);
+        } catch (IntegrationException) {
             return null;
         }
 
-        return $coupon;
+        if ($promo === null || ! $promo->isValidFor(self::subtotal())) {
+            return null;
+        }
+
+        return $promo;
     }
 
     public static function discount(): float
@@ -93,20 +97,25 @@ class Cart
     /**
      * Save a promo code for this cart. Throws when the code cannot be used.
      */
-    public static function applyCoupon(string $code): Coupon
+    public static function applyCoupon(string $code): Promo
     {
         $code = strtoupper(trim($code));
-        $coupon = Coupon::where('code', $code)->first();
 
-        if (! $coupon || ! $coupon->is_active) {
+        try {
+            $promo = Promo::find($code, fresh: true);
+        } catch (IntegrationException) {
+            throw ValidationException::withMessages(['code' => 'Polar could not be reached to check this promo code. Try again.']);
+        }
+
+        if (! $promo || ! $promo->active) {
             throw ValidationException::withMessages(['code' => 'This promo code is not valid.']);
         }
 
-        if ($coupon->isExpired()) {
+        if ($promo->isExpired()) {
             throw ValidationException::withMessages(['code' => 'This promo code has expired.']);
         }
 
-        if ($coupon->isExhausted()) {
+        if ($promo->isExhausted()) {
             throw ValidationException::withMessages(['code' => 'This promo code has reached its limit of uses.']);
         }
 
@@ -116,15 +125,15 @@ class Cart
             throw ValidationException::withMessages(['code' => 'Add an item to your cart before you use a promo code.']);
         }
 
-        if ($coupon->min_total !== null && $subtotal < (float) $coupon->min_total) {
+        if ($promo->minTotal !== null && $subtotal < $promo->minTotal) {
             throw ValidationException::withMessages([
-                'code' => 'This promo code needs a subtotal of at least $'.number_format((float) $coupon->min_total, 2).'.',
+                'code' => 'This promo code needs a subtotal of at least $'.number_format($promo->minTotal, 2).'.',
             ]);
         }
 
-        session([self::COUPON_KEY => $coupon->code]);
+        session([self::COUPON_KEY => $promo->code]);
 
-        return $coupon;
+        return $promo;
     }
 
     public static function removeCoupon(): void

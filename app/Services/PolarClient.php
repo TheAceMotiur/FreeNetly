@@ -110,7 +110,7 @@ class PolarClient
             'external_customer_id' => (string) $invoice->user_id,
             'success_url' => $successUrl,
             'return_url' => $returnUrl,
-            'allow_discount_codes' => true,
+            'allow_discount_codes' => blank($invoice->coupon_code),
             'metadata' => [
                 'invoice_id' => (string) $invoice->id,
                 'invoice_number' => $invoice->number,
@@ -161,6 +161,35 @@ class PolarClient
         $data = $this->send('GET', '/v1/discounts/', ['limit' => 100]);
 
         return is_array($data['items'] ?? null) ? array_values($data['items']) : [];
+    }
+
+    /**
+     * Find a Polar discount by its promo code. Returns null when no discount
+     * uses this code.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findDiscountByCode(string $code): ?array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $code = strtoupper(trim($code));
+
+        if ($code === '') {
+            return null;
+        }
+
+        $data = $this->send('GET', '/v1/discounts/', ['query' => $code, 'limit' => 100]);
+
+        foreach (($data['items'] ?? []) as $item) {
+            if (is_array($item) && strtoupper((string) ($item['code'] ?? '')) === $code) {
+                return $item;
+            }
+        }
+
+        return null;
     }
 
     /**

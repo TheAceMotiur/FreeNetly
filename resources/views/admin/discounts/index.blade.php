@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">Manage</span>
         <h1>Promo codes.</h1>
-        <p>Polar promo codes are entered on the Polar checkout page. Cart promo codes are entered in the OneNetly cart and lower the invoice total before payment.</p>
+        <p>Polar promo codes work in the OneNetly cart and on the Polar checkout page. Cart promo codes exist only in OneNetly. Both lower the invoice total before payment.</p>
     </div>
 </div>
 
@@ -131,13 +131,13 @@
                 </tbody>
             </table>
         </div>
-        <p class="hint" style="margin-top: 12px;">Pausing a code sets its end date to now. Activating it clears the end date, so a code that expired on its own must be checked before you activate it again.</p>
+        <p class="hint" style="margin-top: 12px;">Pausing a code sets its end date to now. Activating it clears the end date, so a code that expired on its own must be checked before you activate it again. Customers can also enter Polar codes in the cart; the use count stays in Polar.</p>
     @endif
 @endif
 
 <div class="card" style="margin-top: 28px;">
     <span class="eyebrow">New cart promo code</span>
-    <p class="hint" style="margin-top: 8px;">Customers enter this code in the cart or on the checkout page. The discount is taken off the invoice total. A code that covers the full amount marks the invoice paid and starts the order at once.</p>
+    <p class="hint" style="margin-top: 8px;">Customers enter this code in the cart or on the checkout page. The discount is taken off the invoice total. A code that covers the full amount marks the invoice paid and starts the order at once. Polar promo codes above also work in the cart. When an invoice already has a promo code, Polar checkout does not accept a second code.</p>
 
     <form method="POST" action="{{ route('admin.coupons.store') }}" style="margin-top: 18px;">
         @csrf

@@ -12,6 +12,7 @@ use App\Services\InvoicePayment;
 use App\Services\ResellerClubClient;
 use App\Support\Cart;
 use App\Support\Notifier;
+use App\Support\Promo;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -234,15 +235,21 @@ class CartController extends Controller
         $subtotal = round($subtotal, 2);
 
         $savedCouponCode = Cart::couponCode();
-        $coupon = $savedCouponCode !== null ? Coupon::where('code', $savedCouponCode)->first() : null;
+        $promo = null;
 
-        if ($savedCouponCode !== null && (! $coupon || ! $coupon->isValidFor($subtotal))) {
-            Cart::removeCoupon();
+        if ($savedCouponCode !== null) {
+            try {
+                $promo = Promo::find($savedCouponCode, fresh: true);
+            } catch (IntegrationException) {
+                return back()->withInput()->with('error', 'Polar could not be reached to check the promo code. Try again.');
+            }
 
-            return back()->withInput()->with('error', 'The promo code '.$savedCouponCode.' is no longer valid. Check the new total and place the order again.');
+            if (! $promo || ! $promo->isValidFor($subtotal)) {
+                Cart::removeCoupon();
+
+                return back()->withInput()->with('error', 'The promo code '.$savedCouponCode.' is no longer valid. Check the new total and place the order again.');
+            }
         }
-
-        $couponId = $coupon?->id;
 
         $contact = [
             'name' => $data['contact_name'] ?? '',
@@ -258,7 +265,7 @@ class CartController extends Controller
         ];
 
         try {
-            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $couponId) {
+            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $promo) {
                 $total = 0.0;
 
                 foreach ($domainLines as $line) {
@@ -274,16 +281,27 @@ class CartController extends Controller
                 $discount = 0.0;
                 $couponCode = null;
 
-                if ($couponId !== null) {
-                    $locked = Coupon::whereKey($couponId)->lockForUpdate()->first();
+                if ($promo !== null) {
+                    if ($promo->source === 'local') {
+                        // Lock the coupon row so two orders cannot use the last use at once.
+                        $locked = Coupon::whereKey($promo->localId)->lockForUpdate()->first();
 
-                    if (! $locked || ! $locked->isValidFor($total)) {
-                        throw ValidationException::withMessages(['code' => 'The promo code is no longer valid. Check the new total and place the order again.']);
+                        if (! $locked || ! $locked->isValidFor($total)) {
+                            throw ValidationException::withMessages(['code' => 'The promo code is no longer valid. Check the new total and place the order again.']);
+                        }
+
+                        $discount = $locked->discountFor($total);
+                        $couponCode = $locked->code;
+                        $locked->increment('used_count');
+                    } else {
+                        // Polar keeps the use count. Check it again right before we save the order.
+                        if (! $promo->isValidFor($total)) {
+                            throw ValidationException::withMessages(['code' => 'The promo code is no longer valid. Check the new total and place the order again.']);
+                        }
+
+                        $discount = $promo->discountFor($total);
+                        $couponCode = $promo->code;
                     }
-
-                    $discount = $locked->discountFor($total);
-                    $couponCode = $locked->code;
-                    $locked->increment('used_count');
                 }
 
                 $amount = round($total - $discount, 2);
