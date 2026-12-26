@@ -555,6 +555,11 @@ class FreeNetlyClient
             return '';
         }
 
+        // "1.0 GB" reads better as "1 GB".
+        if (preg_match('/^(\d+)\.0+\s*([a-zA-Z]+)$/', $limit, $matches) === 1) {
+            return $matches[1].' '.$matches[2];
+        }
+
         return $limit;
     }
 
