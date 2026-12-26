@@ -31,8 +31,14 @@
     <dl class="kv">
         <dt>Panel URL</dt>
         <dd>{{ $panel['url'] !== '' ? $panel['url'] : '—' }}</dd>
+        <dt>WHM username</dt>
+        <dd class="muted">{{ $panel['username'] !== '' ? $panel['username'] : 'Not saved' }}</dd>
+        <dt>WHM password</dt>
+        <dd class="muted">{{ $panel['has_password'] ? 'Saved' : 'Not saved' }}</dd>
         <dt>API token</dt>
         <dd class="muted">{{ $panel['has_token'] ? 'Saved' : 'Not saved' }}</dd>
+        <dt>Connection</dt>
+        <dd class="muted">{{ $panel['mode'] }}@if ($panel['insecure']) · SSL check off @endif</dd>
         <dt>Status</dt>
         <dd class="muted">{{ $panel['message'] }}</dd>
     </dl>
@@ -42,14 +48,33 @@
         <div class="form-grid">
             <div class="field">
                 <label for="freenetly_url">Panel URL</label>
-                <input class="input" id="freenetly_url" name="url" type="url" placeholder="https://panel.example.com:2087" value="{{ old('url', $panel['url']) }}">
+                <input class="input" id="freenetly_url" name="url" type="url" placeholder="https://your-server:2087" value="{{ old('url', $panel['url']) }}">
+                <p class="hint">The WHM address, usually <span class="mono">https://server-ip:2087</span>.</p>
                 @error('url') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
+                <label for="freenetly_username">WHM username</label>
+                <input class="input" id="freenetly_username" name="username" type="text" placeholder="root or a reseller username" value="{{ old('username', $panel['username']) }}" autocomplete="off">
+                <p class="hint">The username you use to log in to WHM.</p>
+                @error('username') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="freenetly_password">WHM password</label>
+                <input class="input" id="freenetly_password" name="password" type="password" placeholder="{{ $panel['has_password'] ? 'Saved — leave empty to keep it' : 'WHM password' }}" autocomplete="new-password">
+                <p class="hint">Used with the username when no API token is set.</p>
+                @error('password') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
                 <label for="freenetly_token">API token</label>
-                <input class="input" id="freenetly_token" name="token" type="password" placeholder="{{ $panel['has_token'] ? 'Saved — leave empty to keep it' : 'fn_...' }}" autocomplete="new-password">
-                <p class="hint">Create a token with read and write access in the FreeNetly admin panel (Admin → API).</p>
+                <input class="input" id="freenetly_token" name="token" type="password" placeholder="{{ $panel['has_token'] ? 'Saved — leave empty to keep it' : 'WHM API token (optional)' }}" autocomplete="new-password">
+                <p class="hint">Make one in WHM → Development → Manage API Tokens. It is used instead of the password.</p>
                 @error('token') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field full">
+                <label class="check">
+                    <input type="checkbox" name="insecure" value="1" @checked(old('insecure', $panel['insecure']))> Allow self-signed certificate (skip SSL check)
+                </label>
+                <p class="hint">Tick this when the panel shows a certificate error for your server IP.</p>
             </div>
         </div>
         <div class="form-actions">
@@ -58,7 +83,7 @@
     </form>
 
     <p class="hint" style="margin-top: 14px;">
-        When an admin sets a hosting order to active, OneNetly finds the FreeNetly account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in the FreeNetly admin panel (Accounts page, or <span class="mono">php artisan panel:account yourdomain.com</span>) before you activate the order.
+        OneNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, OneNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order.
     </p>
 
     @if ($panel['ok'] === true)

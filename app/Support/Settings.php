@@ -19,6 +19,7 @@ class Settings
      */
     public const SECRET_KEYS = [
         'freenetly_token',
+        'freenetly_password',
         'resellerclub_api_key',
         'mail_password',
     ];
@@ -30,7 +31,10 @@ class Settings
      */
     private const CONFIG_MAP = [
         'freenetly.url' => 'freenetly_url',
+        'freenetly.username' => 'freenetly_username',
+        'freenetly.password' => 'freenetly_password',
         'freenetly.token' => 'freenetly_token',
+        'freenetly.insecure' => 'freenetly_insecure',
         'resellerclub.reseller_id' => 'resellerclub_reseller_id',
         'resellerclub.api_key' => 'resellerclub_api_key',
         'resellerclub.environment' => 'resellerclub_env',

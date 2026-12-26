@@ -4,15 +4,21 @@ namespace App\Services;
 
 use App\Exceptions\IntegrationException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Client for the FreeNetly Control Panel JSON API (v1).
+ * Client for the hosting control panel.
  *
- * Every route lives under /api/v1 and uses "Authorization: Bearer fn_...".
- * An admin token can list every account and suspend or resume accounts.
- * The API cannot create a hosting account: the panel creates accounts from
- * the admin panel (Accounts) or with "php artisan panel:account".
+ * Two modes are supported:
+ *
+ * 1. WHM / cPanel (recommended): set the panel URL (https://host:2087), the
+ *    WHM username and either a WHM API token or the WHM password. The client
+ *    uses the WHM API 1 (json-api) functions listaccts, suspendacct and
+ *    unsuspendacct.
+ *
+ * 2. Legacy FreeNetly JSON API (v1): only an API token is set. Every route
+ *    lives under /api/v1 and uses "Authorization: Bearer fn_...".
  */
 class FreeNetlyClient
 {
@@ -21,23 +27,62 @@ class FreeNetlyClient
         return rtrim((string) config('freenetly.url'), '/');
     }
 
+    public function username(): string
+    {
+        return trim((string) config('freenetly.username'));
+    }
+
+    public function password(): string
+    {
+        return (string) config('freenetly.password');
+    }
+
     public function token(): string
     {
-        return (string) config('freenetly.token');
+        return trim((string) config('freenetly.token'));
+    }
+
+    public function insecure(): bool
+    {
+        return filter_var(config('freenetly.insecure', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public function usesWhm(): bool
+    {
+        return $this->username() !== '' && ($this->token() !== '' || $this->password() !== '');
+    }
+
+    public function usesLegacyApi(): bool
+    {
+        return ! $this->usesWhm() && $this->token() !== '';
     }
 
     public function configured(): bool
     {
-        return $this->baseUrl() !== '' && $this->token() !== '';
+        return $this->baseUrl() !== '' && ($this->usesWhm() || $this->usesLegacyApi());
     }
 
     /**
-     * All hosting accounts known to the panel (admin token needed).
+     * All hosting accounts known to the panel.
      *
      * @return list<array<string, mixed>>
      */
     public function accounts(): array
     {
+        if ($this->usesWhm()) {
+            $data = $this->whm('listaccts');
+            $rows = $data['data']['acct'] ?? [];
+
+            if (! is_array($rows)) {
+                return [];
+            }
+
+            return array_values(array_map(
+                fn (array $row) => $this->normalizeWhmAccount($row),
+                array_filter($rows, 'is_array')
+            ));
+        }
+
         $data = $this->send('GET', '/api/v1/accounts');
         $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
 
@@ -64,6 +109,15 @@ class FreeNetlyClient
 
     public function suspendAccount(int|string $accountId): string
     {
+        if ($this->usesWhm()) {
+            $this->whm('suspendacct', [
+                'user' => (string) $accountId,
+                'reason' => 'Suspended from the OneNetly admin panel',
+            ]);
+
+            return 'Hosting account '.$accountId.' is suspended on the WHM panel.';
+        }
+
         $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/suspend');
 
         return (string) ($data['message'] ?? 'The account is suspended.');
@@ -71,9 +125,93 @@ class FreeNetlyClient
 
     public function resumeAccount(int|string $accountId): string
     {
+        if ($this->usesWhm()) {
+            $this->whm('unsuspendacct', ['user' => (string) $accountId]);
+
+            return 'Hosting account '.$accountId.' is resumed on the WHM panel.';
+        }
+
         $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/resume');
 
         return (string) ($data['message'] ?? 'The account is resumed.');
+    }
+
+    /**
+     * Map a WHM listaccts row to the account shape used by OneNetly.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function normalizeWhmAccount(array $row): array
+    {
+        $suspended = filter_var($row['suspended'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        return [
+            'id' => (string) ($row['user'] ?? ''),
+            'domain' => (string) ($row['domain'] ?? ''),
+            'name' => (string) ($row['user'] ?? ''),
+            'email' => (string) ($row['email'] ?? ''),
+            'package' => (string) ($row['plan'] ?? $row['package'] ?? ''),
+            'suspended_at' => $suspended ? 'suspended' : null,
+        ];
+    }
+
+    /**
+     * Call a WHM API 1 function through the json-api endpoint.
+     *
+     * @param  array<string, string>  $params
+     * @return array<string, mixed>
+     */
+    private function whm(string $function, array $params = []): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('The panel is not configured. Add the panel URL, WHM username and WHM password or API token in the admin panel (Integrations).');
+        }
+
+        $url = $this->baseUrl().'/json-api/'.$function.'?api.version=1';
+
+        if ($params !== []) {
+            $url .= '&'.http_build_query($params);
+        }
+
+        $request = $this->http();
+
+        if ($this->token() !== '') {
+            $request = $request->withHeaders([
+                'Authorization' => 'whm '.$this->username().':'.$this->token(),
+            ]);
+        } else {
+            $request = $request->withBasicAuth($this->username(), $this->password());
+        }
+
+        try {
+            $response = $request->get($url);
+        } catch (ConnectionException $exception) {
+            throw new IntegrationException($this->connectionMessage($exception));
+        }
+
+        $json = null;
+        try {
+            $json = $response->json();
+        } catch (\Throwable) {
+            // Not JSON: handled below.
+        }
+
+        if (is_array($json) && isset($json['metadata']['result']) && (string) $json['metadata']['result'] !== '1') {
+            $reason = $json['metadata']['reason'] ?? 'The panel refused the request.';
+
+            throw new IntegrationException('The panel refused '.$function.': '.(is_string($reason) ? $reason : json_encode($reason)));
+        }
+
+        if (! $response->successful()) {
+            throw new IntegrationException('The panel refused the request (HTTP '.$response->status().'). Check the WHM username, password or API token.');
+        }
+
+        if (! is_array($json)) {
+            throw new IntegrationException('The panel returned an unexpected response. Check that the URL points to WHM (port 2087).');
+        }
+
+        return $json;
     }
 
     /**
@@ -82,19 +220,17 @@ class FreeNetlyClient
     private function send(string $method, string $path): array
     {
         if (! $this->configured()) {
-            throw new IntegrationException('FreeNetly is not configured. Add the panel URL and API token in the admin panel (Integrations).');
+            throw new IntegrationException('The panel is not configured. Add the panel URL, WHM username and WHM password or API token in the admin panel (Integrations).');
         }
 
         $url = $this->baseUrl().$path;
 
         try {
-            $request = Http::acceptJson()
-                ->withToken($this->token())
-                ->timeout((int) config('freenetly.timeout', 15));
+            $request = $this->http()->withToken($this->token());
 
             $response = $method === 'GET' ? $request->get($url) : $request->post($url);
         } catch (ConnectionException $exception) {
-            throw new IntegrationException('FreeNetly could not be reached: '.$exception->getMessage());
+            throw new IntegrationException($this->connectionMessage($exception));
         }
 
         $json = null;
@@ -108,14 +244,36 @@ class FreeNetlyClient
             $message = is_array($json) ? ($json['message'] ?? null) : null;
 
             throw new IntegrationException(
-                'FreeNetly refused the request (HTTP '.$response->status().')'.($message ? ': '.$message : '.')
+                'The panel refused the request (HTTP '.$response->status().')'.($message ? ': '.$message : '.')
             );
         }
 
         if (! is_array($json)) {
-            throw new IntegrationException('FreeNetly returned an unexpected response. Check that FREENETLY_URL points to the panel.');
+            throw new IntegrationException('The panel returned an unexpected response. Check the panel URL.');
         }
 
         return $json;
+    }
+
+    private function http(): PendingRequest
+    {
+        $request = Http::acceptJson()->timeout((int) config('freenetly.timeout', 15));
+
+        if ($this->insecure()) {
+            $request = $request->withoutVerifying();
+        }
+
+        return $request;
+    }
+
+    private function connectionMessage(ConnectionException $exception): string
+    {
+        $message = 'The panel could not be reached: '.$exception->getMessage();
+
+        if (stripos($message, 'certificate') !== false || str_contains($message, 'cURL error 60')) {
+            $message .= ' If the panel uses a self-signed certificate, tick "Allow self-signed certificate" in the form below and save again.';
+        }
+
+        return $message;
     }
 }

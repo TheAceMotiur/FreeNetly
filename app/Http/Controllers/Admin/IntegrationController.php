@@ -19,7 +19,11 @@ class IntegrationController extends Controller
         $panel = [
             'configured' => $freenetly->configured(),
             'url' => $freenetly->baseUrl(),
+            'username' => $freenetly->username(),
+            'has_password' => $freenetly->password() !== '',
             'has_token' => $freenetly->token() !== '',
+            'insecure' => $freenetly->insecure(),
+            'mode' => $freenetly->usesWhm() ? 'WHM API' : ($freenetly->usesLegacyApi() ? 'FreeNetly API' : 'Not set'),
             'ok' => null,
             'message' => null,
         ];
@@ -29,13 +33,13 @@ class IntegrationController extends Controller
             try {
                 $accounts = $freenetly->accounts();
                 $panel['ok'] = true;
-                $panel['message'] = count($accounts).' account(s) loaded from FreeNetly.';
+                $panel['message'] = count($accounts).' account(s) loaded from the panel ('.$panel['mode'].').';
             } catch (IntegrationException $exception) {
                 $panel['ok'] = false;
                 $panel['message'] = $exception->getMessage();
             }
         } else {
-            $panel['message'] = 'Add the panel URL and API token below to connect.';
+            $panel['message'] = 'Add the panel URL, WHM username and the WHM password or API token below to connect.';
         }
 
         $registrar = [
@@ -61,16 +65,26 @@ class IntegrationController extends Controller
     {
         $data = $request->validate([
             'url' => ['nullable', 'url', 'max:255'],
+            'username' => ['nullable', 'string', 'max:120'],
+            'password' => ['nullable', 'string', 'max:500'],
             'token' => ['nullable', 'string', 'max:500'],
+            'insecure' => ['nullable', 'boolean'],
         ]);
 
         Settings::set('freenetly_url', rtrim(trim((string) ($data['url'] ?? '')), '/'));
+        Settings::set('freenetly_username', trim((string) ($data['username'] ?? '')));
+
+        if (trim((string) ($data['password'] ?? '')) !== '') {
+            Settings::set('freenetly_password', (string) $data['password']);
+        }
 
         if (trim((string) ($data['token'] ?? '')) !== '') {
             Settings::set('freenetly_token', (string) $data['token']);
         }
 
-        Activity::log('integration.freenetly', 'Saved FreeNetly panel details.');
+        Settings::set('freenetly_insecure', $request->boolean('insecure') ? '1' : null);
+
+        Activity::log('integration.freenetly', 'Saved FreeNetly / WHM panel details.');
 
         return back()->with('status', 'FreeNetly details saved.');
     }
