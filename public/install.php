@@ -1138,28 +1138,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'run_update') {
-        $notes = [];
+        @set_time_limit(900);
+        @ignore_user_abort(true);
+
+        while (ob_get_level() > 0) {
+            @ob_end_flush();
+        }
+
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-cache, no-store');
+        header('X-Accel-Buffering: no');
+
+        $log = static function (string $line = ''): void {
+            echo e($line)."\n";
+
+            if (ob_get_level() > 0) {
+                @ob_flush();
+            }
+
+            @flush();
+        };
+
+        pageStart('Updating', $baseUrl);
+        ?>
+        <div class="install-head">
+            <span class="eyebrow">OneNetly installer · Update</span>
+            <h1>Running the update.</h1>
+            <p>The commands run one by one. The output shows below as it comes.</p>
+        </div>
+
+        <div class="install-card">
+            <h2>Command output</h2>
+            <pre class="cmd-log"><?php
 
         try {
-            @set_time_limit(900);
-
             if (! is_file($basePath.'/vendor/autoload.php')) {
-                installComposer($basePath);
-                $notes[] = 'PHP packages are installed.';
+                $log('$ composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader --no-progress');
+                $output = installComposer($basePath);
+
+                if ($output !== '') {
+                    $log($output);
+                }
+
+                $log('');
             }
 
             bootLaravel($basePath);
+
+            $log('$ php artisan optimize:clear');
             \Illuminate\Support\Facades\Artisan::call('optimize:clear');
+            $output = trim(\Illuminate\Support\Facades\Artisan::output());
+            $log($output !== '' ? $output : 'Done.');
+            $log('');
+
+            $log('$ php artisan migrate --force');
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
             $output = trim(\Illuminate\Support\Facades\Artisan::output());
+            $log($output !== '' ? $output : 'Nothing to migrate.');
+            $log('');
+
             writeLock($lockPath);
-            $notes[] = $output !== '' ? $output : 'Nothing to migrate.';
-            flash('success', 'Update finished. '.implode("\n", $notes));
+            $log('Update finished.');
         } catch (Throwable $exception) {
-            flash('error', 'Update failed: '.$exception->getMessage());
+            $log('Update failed: '.$exception->getMessage());
         }
 
-        redirectSelf($self);
+        ?></pre>
+        </div>
+
+        <div class="install-actions">
+            <a href="<?= e($self) ?>" class="btn btn-light">Back to updater</a>
+            <a href="<?= e($homeUrl) ?>" class="btn btn-outline">Open site</a>
+        </div>
+        <?php
+        pageEnd();
+        exit;
     }
 
     redirectSelf($self);
@@ -1281,6 +1334,7 @@ function pageStart(string $title, string $baseUrl): void
         .check-row .ok { color: var(--green); }
         .check-row .bad { color: var(--red); }
         .install-card .alert { margin-top: 0; }
+        .cmd-log { margin: 0; padding: 16px; min-height: 140px; background: #0a0a0a; border: 1px solid var(--border-soft); border-radius: 10px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; line-height: 1.65; color: #e6e6e6; white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
         @media (max-width: 640px) { .install-grid { grid-template-columns: 1fr; } .install-card { padding: 20px; } }
     </style>
 </head>
