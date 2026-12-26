@@ -1,6 +1,46 @@
-/* OneNetly — dark, monochrome interface in a Grok-like style */
+/* OneNetly — monochrome interface. Light mode is the default; dark mode uses [data-theme="dark"]. */
 
 :root {
+    color-scheme: light;
+    --bg: #fafafa;
+    --bg-soft: #f2f2f2;
+    --surface: #ffffff;
+    --surface-2: #f0f0f0;
+    --border: #e2e2e2;
+    --border-soft: #ededed;
+    --border-strong: #d4d4d4;
+    --border-hover: #bdbdbd;
+    --border-focus: #999999;
+    --text: #0a0a0a;
+    --text-soft: #333333;
+    --muted: #666666;
+    --muted-2: #8a8a8a;
+    --white: #0a0a0a;
+    --black: #ffffff;
+    --green: #15803d;
+    --amber: #b45309;
+    --red: #dc2626;
+    --header-bg: rgba(255, 255, 255, 0.82);
+    --hero-glow: rgba(0, 0, 0, 0.06);
+    --grid-line: rgba(0, 0, 0, 0.04);
+    --focus-ring: rgba(0, 0, 0, 0.07);
+    --featured-from: #ffffff;
+    --featured-to: #f1f1f1;
+    --btn-light-hover: #2b2b2b;
+    --btn-dark-hover: #e8e8e8;
+    --admin-side-bg: #f5f5f5;
+    --row-hover: rgba(0, 0, 0, 0.03);
+    --cta-dots: rgba(255, 255, 255, 0.16);
+    --cta-text: #c9c9c9;
+    --cta-line: rgba(255, 255, 255, 0.3);
+    --cta-line-hover: rgba(255, 255, 255, 0.6);
+    --cta-hover-bg: rgba(255, 255, 255, 0.08);
+    --radius: 18px;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
     color-scheme: dark;
     --bg: #050505;
     --bg-soft: #0a0a0a;
@@ -40,42 +80,6 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-[data-theme="light"] {
-    color-scheme: light;
-    --bg: #fafafa;
-    --bg-soft: #f2f2f2;
-    --surface: #ffffff;
-    --surface-2: #f0f0f0;
-    --border: #e2e2e2;
-    --border-soft: #ededed;
-    --border-strong: #d4d4d4;
-    --border-hover: #bdbdbd;
-    --border-focus: #999999;
-    --text: #0a0a0a;
-    --text-soft: #333333;
-    --muted: #666666;
-    --muted-2: #8a8a8a;
-    --white: #0a0a0a;
-    --black: #ffffff;
-    --green: #15803d;
-    --amber: #b45309;
-    --red: #dc2626;
-    --header-bg: rgba(255, 255, 255, 0.82);
-    --hero-glow: rgba(0, 0, 0, 0.06);
-    --grid-line: rgba(0, 0, 0, 0.04);
-    --focus-ring: rgba(0, 0, 0, 0.07);
-    --featured-from: #ffffff;
-    --featured-to: #f1f1f1;
-    --btn-light-hover: #2b2b2b;
-    --btn-dark-hover: #e8e8e8;
-    --admin-side-bg: #f5f5f5;
-    --row-hover: rgba(0, 0, 0, 0.03);
-    --cta-dots: rgba(255, 255, 255, 0.16);
-    --cta-text: #c9c9c9;
-    --cta-line: rgba(255, 255, 255, 0.3);
-    --cta-line-hover: rgba(255, 255, 255, 0.6);
-    --cta-hover-bg: rgba(255, 255, 255, 0.08);
-}
 
 *,
 *::before,
@@ -240,16 +244,16 @@ p {
     height: 16px;
 }
 
-.theme-toggle .icon-moon {
+.theme-toggle .icon-sun {
     display: none;
 }
 
-[data-theme="light"] .theme-toggle .icon-sun {
-    display: none;
-}
-
-[data-theme="light"] .theme-toggle .icon-moon {
+[data-theme="dark"] .theme-toggle .icon-sun {
     display: block;
+}
+
+[data-theme="dark"] .theme-toggle .icon-moon {
+    display: none;
 }
 
 .nav-user {

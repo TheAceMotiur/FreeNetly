@@ -12,12 +12,12 @@
             var theme = null;
             try { theme = localStorage.getItem('theme'); } catch (e) {}
             if (theme !== 'light' && theme !== 'dark') {
-                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+                theme = 'light';
             }
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=5">
+    <link rel="stylesheet" href="/css/app.css?v=6">
 </head>
 <body>
     <div class="admin-shell">
