@@ -33,7 +33,12 @@ class IntegrationController extends Controller
             try {
                 $accounts = $freenetly->accounts();
                 $panel['ok'] = true;
+                $panel['mode'] = $freenetly->modeLabel();
                 $panel['message'] = count($accounts).' account(s) loaded from the panel ('.$panel['mode'].').';
+
+                if ($freenetly->usesWhm() && $panel['mode'] === 'FreeNetly API') {
+                    $panel['message'] .= ' WHM is not available on this server, so OneNetly uses the FreeNetly API. You can clear the WHM username and WHM password.';
+                }
             } catch (IntegrationException $exception) {
                 $panel['ok'] = false;
                 $panel['message'] = $exception->getMessage();
@@ -124,8 +129,13 @@ class IntegrationController extends Controller
 
         try {
             $accounts = $freenetly->accounts();
+            $message = 'Connection works ('.$freenetly->modeLabel().'). '.count($accounts).' account(s) found.';
 
-            return back()->with('status', 'Connection works ('.$freenetly->modeLabel().'). '.count($accounts).' account(s) found.');
+            if ($freenetly->usesWhm() && $freenetly->modeLabel() === 'FreeNetly API') {
+                $message .= ' WHM is not available on this server, so OneNetly uses the FreeNetly API. You can clear the WHM username and WHM password.';
+            }
+
+            return back()->with('status', $message);
         } catch (IntegrationException $exception) {
             $errors[] = $freenetly->modeLabel().': '.$exception->getMessage();
         }

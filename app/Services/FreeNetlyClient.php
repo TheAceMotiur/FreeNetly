@@ -22,6 +22,12 @@ use Illuminate\Support\Facades\Http;
  */
 class FreeNetlyClient
 {
+    /**
+     * True when WHM is not available on this server and the client switched
+     * to the legacy FreeNetly API (/api/v1) for this request.
+     */
+    private bool $legacyFallback = false;
+
     public function baseUrl(): string
     {
         return rtrim((string) config('freenetly.url'), '/');
@@ -64,6 +70,10 @@ class FreeNetlyClient
 
     public function modeLabel(): string
     {
+        if ($this->legacyFallback) {
+            return 'FreeNetly API';
+        }
+
         return $this->usesWhm() ? 'WHM API' : ($this->usesLegacyApi() ? 'FreeNetly API' : 'Not set');
     }
 
@@ -74,18 +84,26 @@ class FreeNetlyClient
      */
     public function accounts(): array
     {
-        if ($this->usesWhm()) {
-            $data = $this->whm('listaccts');
-            $rows = $data['data']['acct'] ?? [];
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $data = $this->whm('listaccts');
+                $rows = $data['data']['acct'] ?? [];
 
-            if (! is_array($rows)) {
-                return [];
+                if (! is_array($rows)) {
+                    return [];
+                }
+
+                return array_values(array_map(
+                    fn (array $row) => $this->normalizeWhmAccount($row),
+                    array_filter($rows, 'is_array')
+                ));
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
             }
-
-            return array_values(array_map(
-                fn (array $row) => $this->normalizeWhmAccount($row),
-                array_filter($rows, 'is_array')
-            ));
         }
 
         return $this->legacyAccounts();
@@ -124,13 +142,21 @@ class FreeNetlyClient
 
     public function suspendAccount(int|string $accountId): string
     {
-        if ($this->usesWhm()) {
-            $this->whm('suspendacct', [
-                'user' => (string) $accountId,
-                'reason' => 'Suspended from the OneNetly admin panel',
-            ]);
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $this->whm('suspendacct', [
+                    'user' => (string) $accountId,
+                    'reason' => 'Suspended from the OneNetly admin panel',
+                ]);
 
-            return 'Hosting account '.$accountId.' is suspended on the WHM panel.';
+                return 'Hosting account '.$accountId.' is suspended on the WHM panel.';
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
         }
 
         $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/suspend');
@@ -140,15 +166,32 @@ class FreeNetlyClient
 
     public function resumeAccount(int|string $accountId): string
     {
-        if ($this->usesWhm()) {
-            $this->whm('unsuspendacct', ['user' => (string) $accountId]);
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $this->whm('unsuspendacct', ['user' => (string) $accountId]);
 
-            return 'Hosting account '.$accountId.' is resumed on the WHM panel.';
+                return 'Hosting account '.$accountId.' is resumed on the WHM panel.';
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
         }
 
         $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/resume');
 
         return (string) ($data['message'] ?? 'The account is resumed.');
+    }
+
+    /**
+     * Fall back to the FreeNetly API only when WHM answers 404 and a panel
+     * token is saved. A wrong WHM login (401, 403, refused login) still fails.
+     */
+    private function canFallbackToLegacy(IntegrationException $exception): bool
+    {
+        return $this->token() !== '' && str_contains($exception->getMessage(), 'HTTP 404');
     }
 
     /**
@@ -212,14 +255,19 @@ class FreeNetlyClient
             // Not JSON: handled below.
         }
 
+        if (! $response->successful()) {
+            $reason = is_array($json) ? ($json['metadata']['reason'] ?? $json['message'] ?? null) : null;
+
+            throw new IntegrationException(
+                'The panel refused the request (HTTP '.$response->status().')'.($reason ? ': '.(is_string($reason) ? $reason : json_encode($reason)) : '.')
+                .' Check the WHM username, password or API token.'
+            );
+        }
+
         if (is_array($json) && isset($json['metadata']['result']) && (string) $json['metadata']['result'] !== '1') {
             $reason = $json['metadata']['reason'] ?? 'The panel refused the request.';
 
             throw new IntegrationException('The panel refused '.$function.': '.(is_string($reason) ? $reason : json_encode($reason)));
-        }
-
-        if (! $response->successful()) {
-            throw new IntegrationException('The panel refused the request (HTTP '.$response->status().'). Check the WHM username, password or API token.');
         }
 
         if (! is_array($json)) {
