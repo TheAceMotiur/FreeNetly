@@ -351,6 +351,14 @@ function phpCli(string $basePath): string
     }
 
     $candidates[] = 'php';
+    $candidates[] = 'php8.3';
+    $candidates[] = 'php83';
+    $candidates[] = '/usr/local/bin/php';
+    $candidates[] = '/usr/bin/php';
+    $candidates[] = '/usr/bin/php8.3';
+    $candidates[] = '/usr/bin/php8.4';
+    $candidates[] = '/opt/alt/php83/usr/bin/php';
+    $candidates[] = '/opt/alt/php84/usr/bin/php';
 
     foreach (array_values(array_unique($candidates)) as $candidate) {
         try {
@@ -1130,15 +1138,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'run_update') {
+        $notes = [];
+
         try {
             @set_time_limit(900);
-            installComposer($basePath);
+
+            if (! is_file($basePath.'/vendor/autoload.php')) {
+                installComposer($basePath);
+                $notes[] = 'PHP packages are installed.';
+            } else {
+                try {
+                    installComposer($basePath);
+                    $notes[] = 'PHP packages are up to date.';
+                } catch (Throwable $exception) {
+                    $notes[] = 'PHP packages were not changed: '.$exception->getMessage();
+                }
+            }
+
             bootLaravel($basePath);
             \Illuminate\Support\Facades\Artisan::call('optimize:clear');
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
             $output = trim(\Illuminate\Support\Facades\Artisan::output());
             writeLock($lockPath);
-            flash('success', 'Update finished. PHP packages are up to date. '.($output !== '' ? $output : 'Nothing to migrate.'));
+            $notes[] = $output !== '' ? $output : 'Nothing to migrate.';
+            flash('success', 'Update finished. '.implode("\n", $notes));
         } catch (Throwable $exception) {
             flash('error', 'Update failed: '.$exception->getMessage());
         }
