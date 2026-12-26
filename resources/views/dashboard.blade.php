@@ -202,7 +202,7 @@
             </div>
         @endif
 
-        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons open the control panel and webmail login pages; use your panel username and password. Open a support ticket if something looks wrong.</p>
+        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons sign you in to the control panel and webmail automatically. If auto login is not available, the login page opens; use your panel username and password. Open a support ticket if something looks wrong.</p>
     </div>
 </section>
 

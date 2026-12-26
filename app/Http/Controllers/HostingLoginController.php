@@ -29,7 +29,7 @@ class HostingLoginController extends Controller
         }
 
         try {
-            $login = $freenetly->loginUrl($account->username ?: $account->remote_id, $service);
+            $login = $freenetly->loginUrl($account->username ?: $account->remote_id, $service, $account->remote_id);
         } catch (IntegrationException $exception) {
             return back()->with('error', 'Auto login failed. '.$exception->getMessage());
         }

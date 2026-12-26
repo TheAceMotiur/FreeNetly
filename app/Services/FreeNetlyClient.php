@@ -145,12 +145,13 @@ class FreeNetlyClient
      * Build a login link for an account on the panel's default hostname.
      *
      * WHM answers with a one-time session URL (auto login). The FreeNetly
-     * panel API has no session endpoint, so its normal login pages are
-     * returned: the user panel on port 2083 and Roundcube at /webmail.
+     * panel API makes a one-time link with POST
+     * /api/v1/accounts/{account}/login-link (user panel or webmail). When
+     * that route is missing, the normal login pages are returned.
      *
      * @return array{url: string, auto: bool}
      */
-    public function loginUrl(string $username, string $service = 'cpanel'): array
+    public function loginUrl(string $username, string $service = 'cpanel', int|string|null $accountId = null): array
     {
         $username = trim($username);
 
@@ -201,6 +202,24 @@ class FreeNetlyClient
 
         if ($host === '') {
             throw new IntegrationException('The panel hostname is not known. Check the panel URL in Integrations.');
+        }
+
+        // FreeNetly panel API: ask for a one-time login link. Older panels
+        // answer 404: then open the normal login page below.
+        try {
+            $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) ($accountId ?? $username)).'/login-link', [
+                'service' => $isWebmail ? 'webmail' : 'panel',
+            ]);
+
+            $url = $data['data']['url'] ?? $data['url'] ?? null;
+
+            if (is_string($url) && $url !== '') {
+                return ['url' => $this->checkedLoginUrl($url), 'auto' => true];
+            }
+        } catch (IntegrationException $exception) {
+            if (! str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw $exception;
+            }
         }
 
         // FreeNetly panel: the user panel is on port 2083 and webmail is
@@ -401,9 +420,10 @@ class FreeNetlyClient
     }
 
     /**
+     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function send(string $method, string $path): array
+    private function send(string $method, string $path, array $data = []): array
     {
         if (! $this->configured()) {
             throw new IntegrationException('The panel is not configured. Add the panel URL, WHM username and WHM password or API token in the admin panel (Integrations).');
@@ -414,7 +434,7 @@ class FreeNetlyClient
         try {
             $request = $this->http()->withToken($this->token());
 
-            $response = $method === 'GET' ? $request->get($url) : $request->post($url);
+            $response = $method === 'GET' ? $request->get($url) : $request->post($url, $data);
         } catch (ConnectionException $exception) {
             throw new IntegrationException($this->connectionMessage($exception));
         }
