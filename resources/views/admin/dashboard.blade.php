@@ -11,7 +11,7 @@
     </div>
     <div class="actions">
         <a href="{{ route('admin.plans.create') }}" class="btn btn-light btn-sm">+ New hosting plan</a>
-        <a href="{{ route('admin.coupons.index') }}" class="btn btn-outline btn-sm">New promo code</a>
+        <a href="{{ route('admin.discounts.index') }}" class="btn btn-outline btn-sm">New promo code</a>
         <a href="{{ route('admin.tickets.index') }}" class="btn btn-outline btn-sm">Tickets</a>
         <a href="{{ route('admin.invoices.index') }}" class="btn btn-outline btn-sm">Invoices</a>
     </div>

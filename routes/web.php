@@ -3,8 +3,8 @@
 use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\ArticleController;
-use App\Http\Controllers\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\DiscountController as AdminDiscountController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
 use App\Http\Controllers\Admin\HostingAccountController;
@@ -52,8 +52,6 @@ Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.d
 Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
 Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
 Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
-Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])->name('cart.coupon.apply');
-Route::delete('/cart/coupon', [CartController::class, 'removeCoupon'])->name('cart.coupon.remove');
 
 // Guest auth
 Route::middleware('guest')->group(function () {
@@ -156,10 +154,10 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::put('/articles/{article}', [ArticleController::class, 'update'])->name('articles.update');
     Route::delete('/articles/{article}', [ArticleController::class, 'destroy'])->name('articles.destroy');
 
-    Route::get('/coupons', [AdminCouponController::class, 'index'])->name('coupons.index');
-    Route::post('/coupons', [AdminCouponController::class, 'store'])->name('coupons.store');
-    Route::patch('/coupons/{coupon}/toggle', [AdminCouponController::class, 'toggle'])->name('coupons.toggle');
-    Route::delete('/coupons/{coupon}', [AdminCouponController::class, 'destroy'])->name('coupons.destroy');
+    Route::get('/promo-codes', [AdminDiscountController::class, 'index'])->name('discounts.index');
+    Route::post('/promo-codes', [AdminDiscountController::class, 'store'])->name('discounts.store');
+    Route::patch('/promo-codes/{discount}', [AdminDiscountController::class, 'update'])->whereUuid('discount')->name('discounts.update');
+    Route::delete('/promo-codes/{discount}', [AdminDiscountController::class, 'destroy'])->whereUuid('discount')->name('discounts.destroy');
 
     Route::get('/tickets', [AdminTicketController::class, 'index'])->name('tickets.index');
     Route::get('/tickets/{ticket}', [AdminTicketController::class, 'show'])->name('tickets.show');

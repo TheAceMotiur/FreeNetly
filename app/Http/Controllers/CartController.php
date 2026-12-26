@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
-use App\Models\Coupon;
 use App\Models\Domain;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
@@ -26,48 +25,8 @@ class CartController extends Controller
         return view('cart.index', [
             'cart' => Cart::all(),
             'subtotal' => Cart::subtotal(),
-            'discount' => Cart::discount(),
-            'coupon' => Cart::coupon(),
             'total' => Cart::total(),
         ]);
-    }
-
-    public function applyCoupon(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:50'],
-        ], [
-            'code.required' => 'Enter a promo code.',
-        ]);
-
-        if (Cart::count() === 0) {
-            return back()->with('error', 'Your cart is empty.');
-        }
-
-        $code = strtoupper(trim($data['code']));
-        $coupon = Coupon::where('code', $code)->first();
-        $subtotal = Cart::subtotal();
-
-        if (! $coupon) {
-            return back()->with('error', 'That promo code is not valid.');
-        }
-
-        $problem = $coupon->problem($subtotal);
-
-        if ($problem !== null) {
-            return back()->with('error', $problem);
-        }
-
-        Cart::setCoupon($coupon->code);
-
-        return back()->with('status', 'Promo code '.$coupon->code.' applied. You save $'.number_format($coupon->discountFor($subtotal), 2).'.');
-    }
-
-    public function removeCoupon(): RedirectResponse
-    {
-        Cart::setCoupon(null);
-
-        return back()->with('status', 'Promo code removed.');
     }
 
     public function addDomain(Request $request): RedirectResponse
@@ -138,8 +97,6 @@ class CartController extends Controller
         return view('cart.checkout', [
             'cart' => $cart,
             'subtotal' => Cart::subtotal(),
-            'discount' => Cart::discount(),
-            'coupon' => Cart::coupon(),
             'total' => Cart::total(),
             'needsContact' => ! empty($cart['domains']),
             'years' => (int) config('domains.registration_years', 1),
@@ -241,10 +198,8 @@ class CartController extends Controller
             'phone' => $data['contact_phone'] ?? '',
         ];
 
-        $couponCode = Cart::couponCode();
-
         try {
-            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $couponCode) {
+            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact) {
                 $total = 0.0;
 
                 foreach ($domainLines as $line) {
@@ -257,32 +212,15 @@ class CartController extends Controller
 
                 $total = round($total, 2);
 
-                // Rebuild the promo code from the database. Never trust the session for money.
-                $coupon = null;
-
-                if ($couponCode !== null) {
-                    $candidate = Coupon::where('code', $couponCode)->lockForUpdate()->first();
-
-                    if ($candidate && $candidate->problem($total) === null) {
-                        $coupon = $candidate;
-                    }
-                }
-
-                $discount = $coupon ? $coupon->discountFor($total) : 0.0;
-
                 $invoice = Invoice::create([
                     'user_id' => $request->user()->id,
                     'number' => 'TMP-'.Str::uuid(),
-                    'amount' => round($total - $discount, 2),
-                    'discount' => $discount,
-                    'coupon_code' => $coupon?->code,
+                    'amount' => $total,
+                    'discount' => 0,
+                    'coupon_code' => null,
                     'status' => 'unpaid',
                     'due_date' => now()->addDays(7)->toDateString(),
                 ]);
-
-                if ($coupon && $discount > 0) {
-                    $coupon->increment('used_count');
-                }
 
                 $invoice->update([
                     'number' => 'INV-'.now()->format('Ym').'-'.str_pad((string) $invoice->id, 4, '0', STR_PAD_LEFT),

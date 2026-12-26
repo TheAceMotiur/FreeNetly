@@ -23,29 +23,6 @@
             </div>
         @endif
 
-        <div class="card" style="margin-bottom: 18px;">
-            <span class="eyebrow">Promo code</span>
-            @if ($coupon)
-                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 14px;">
-                    <span style="font-size: 14px;">Code <b class="mono">{{ $coupon->code }}</b> applied. You save <b>${{ number_format($discount, 2) }}</b>.</span>
-                    <form method="POST" action="{{ route('cart.coupon.remove') }}">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="btn btn-outline btn-sm">Remove code</button>
-                    </form>
-                </div>
-            @else
-                <form method="POST" action="{{ route('cart.coupon.apply') }}" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px;">
-                    @csrf
-                    <div class="field" style="flex: 1 1 220px; margin-bottom: 0;">
-                        <label for="coupon_code">Have a promo code?</label>
-                        <input id="coupon_code" type="text" name="code" class="input" placeholder="SAVE10" maxlength="50" style="text-transform: uppercase;">
-                    </div>
-                    <button type="submit" class="btn btn-outline">Apply code</button>
-                </form>
-            @endif
-        </div>
-
         <form method="POST" action="{{ route('cart.place') }}" class="grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start;">
             @csrf
 
@@ -132,18 +109,12 @@
                     <span class="muted">Subtotal</span>
                     <span class="mono">${{ number_format($subtotal, 2) }}</span>
                 </div>
-                @if ($discount > 0)
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
-                        <span class="muted">Discount{{ $coupon ? ' ('.$coupon->code.')' : '' }}</span>
-                        <span class="mono">-${{ number_format($discount, 2) }}</span>
-                    </div>
-                @endif
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                     <span class="muted" style="font-size: 14px;">Total</span>
                     <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
                 </div>
 
-                <p class="hint" style="margin-top: 16px;">An invoice is created with this order. You can see it on your invoices page.</p>
+                <p class="hint" style="margin-top: 16px;">An invoice is created with this order. You can see it on your invoices page. Have a promo code? Enter it on the Polar payment page.</p>
             </aside>
         </form>
     </div>

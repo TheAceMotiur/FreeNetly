@@ -29,7 +29,7 @@
                 <a href="{{ route('admin.customers.index') }}" class="admin-link {{ request()->routeIs('admin.customers.*') ? 'active' : '' }}">Customers</a>
                 <a href="{{ route('admin.invoices.index') }}" class="admin-link {{ request()->routeIs('admin.invoices.*') ? 'active' : '' }}">Invoices</a>
                 <a href="{{ route('admin.tickets.index') }}" class="admin-link {{ request()->routeIs('admin.tickets.*') ? 'active' : '' }}">Tickets</a>
-                <a href="{{ route('admin.coupons.index') }}" class="admin-link {{ request()->routeIs('admin.coupons.*') ? 'active' : '' }}">Promo codes</a>
+                <a href="{{ route('admin.discounts.index') }}" class="admin-link {{ request()->routeIs('admin.discounts.*') ? 'active' : '' }}">Promo codes</a>
                 <a href="{{ route('admin.articles.index') }}" class="admin-link {{ request()->routeIs('admin.articles.*') ? 'active' : '' }}">Help articles</a>
                 <a href="{{ route('admin.announcements.index') }}" class="admin-link {{ request()->routeIs('admin.announcements.*') ? 'active' : '' }}">Announcements</a>
 

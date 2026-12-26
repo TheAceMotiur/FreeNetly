@@ -110,7 +110,7 @@ class PolarClient
             'external_customer_id' => (string) $invoice->user_id,
             'success_url' => $successUrl,
             'return_url' => $returnUrl,
-            'allow_discount_codes' => false,
+            'allow_discount_codes' => true,
             'metadata' => [
                 'invoice_id' => (string) $invoice->id,
                 'invoice_number' => $invoice->number,
@@ -145,6 +145,57 @@ class PolarClient
         $count = is_array($data['items'] ?? null) ? count($data['items']) : 0;
 
         return 'Polar connection works ('.$this->environment().'). Products visible: '.$count.'.';
+    }
+
+    /**
+     * Promo codes are Polar discounts.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listDiscounts(): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $data = $this->send('GET', '/v1/discounts/', ['limit' => 100]);
+
+        return is_array($data['items'] ?? null) ? array_values($data['items']) : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function createDiscount(array $payload): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('POST', '/v1/discounts/', $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function updateDiscount(string $id, array $payload): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('PATCH', '/v1/discounts/'.rawurlencode($id), $payload);
+    }
+
+    public function deleteDiscount(string $id): void
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $this->send('DELETE', '/v1/discounts/'.rawurlencode($id));
     }
 
     /**
@@ -211,7 +262,12 @@ class PolarClient
                 ->withToken($this->accessToken())
                 ->withHeaders(['Polar-Version' => self::API_VERSION]);
 
-            $response = $method === 'GET' ? $request->get($url, $data) : $request->post($url, $data);
+            $response = match ($method) {
+                'GET' => $request->get($url, $data),
+                'PATCH' => $request->patch($url, $data),
+                'DELETE' => $request->delete($url, $data ?: null),
+                default => $request->post($url, $data),
+            };
         } catch (ConnectionException $exception) {
             throw new IntegrationException('Polar could not be reached: '.$exception->getMessage());
         }
@@ -237,6 +293,10 @@ class PolarClient
         }
 
         if (! is_array($json)) {
+            if ($method === 'DELETE' && trim($response->body()) === '') {
+                return [];
+            }
+
             throw new IntegrationException('Polar returned an unexpected response.');
         }
 
