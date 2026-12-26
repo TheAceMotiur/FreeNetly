@@ -58,7 +58,12 @@
                                 </td>
                                 <td class="num">${{ number_format((float) $invoice->amount, 2) }}</td>
                                 <td class="num muted">{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</td>
-                                <td><span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span></td>
+                                <td>
+                                    <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>
+                                    @if ($invoice->isOverdue())
+                                        <span class="badge badge-cancelled">Overdue</span>
+                                    @endif
+                                </td>
                                 <td class="num muted">{{ $invoice->paid_at?->format('M j, Y') ?? '—' }}</td>
                             </tr>
                         @endforeach

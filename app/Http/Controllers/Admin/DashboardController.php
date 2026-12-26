@@ -27,6 +27,7 @@ class DashboardController extends Controller
                 'open_tickets' => Ticket::where('status', '!=', 'closed')->count(),
                 'unpaid_invoices' => Invoice::where('status', 'unpaid')->count(),
                 'unpaid_total' => (float) Invoice::where('status', 'unpaid')->sum('amount'),
+                'overdue_invoices' => Invoice::where('status', 'unpaid')->whereNotNull('due_date')->whereDate('due_date', '<', today())->count(),
             ],
             'recentOrders' => Order::with('user')->latest()->take(8)->get(),
             'recentCustomers' => User::latest()->take(5)->get(),

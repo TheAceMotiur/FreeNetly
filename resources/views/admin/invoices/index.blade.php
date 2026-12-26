@@ -9,6 +9,7 @@
         <h1>Invoices.</h1>
         <p>Mark an invoice paid when the customer pays. Send a payment reminder when it is late.</p>
     </div>
+    <a href="{{ route('admin.invoices.export', array_filter(['status' => $overdue ? 'overdue' : $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
 </div>
 
 <div class="admin-stats">
@@ -20,28 +21,38 @@
         <b>${{ number_format($totals['unpaid'], 2) }}</b>
         <span>Unpaid</span>
     </div>
+    <div class="mini-stat">
+        <b>{{ $overdueCount }}</b>
+        <span>Overdue unpaid</span>
+    </div>
 </div>
 
 <form method="GET" action="{{ route('admin.invoices.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
-    @if ($status)
+    @if ($overdue)
+        <input type="hidden" name="status" value="overdue">
+    @elseif ($status)
         <input type="hidden" name="status" value="{{ $status }}">
     @endif
     <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Invoice, customer, promo code or item" aria-label="Search invoices" style="flex: 1; min-width: 0;">
     <button type="submit" class="btn btn-outline btn-sm">Search</button>
     @if ($q !== '')
-        <a href="{{ route('admin.invoices.index', array_filter(['status' => $status])) }}" class="btn btn-outline btn-sm">Clear</a>
+        <a href="{{ route('admin.invoices.index', array_filter(['status' => $overdue ? 'overdue' : $status])) }}" class="btn btn-outline btn-sm">Clear</a>
     @endif
 </form>
 
+@php($currentFilter = $overdue ? 'overdue' : $status)
 <div class="filter-tabs">
-    <a href="{{ route('admin.invoices.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+    <a href="{{ route('admin.invoices.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $currentFilter === null ? 'active' : '' }}">
         All <span class="count">{{ $counts->sum() }}</span>
     </a>
     @foreach (['unpaid', 'paid', 'cancelled'] as $tab)
-        <a href="{{ route('admin.invoices.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
+        <a href="{{ route('admin.invoices.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $currentFilter === $tab ? 'active' : '' }}">
             {{ ucfirst($tab) }} <span class="count">{{ $counts[$tab] ?? 0 }}</span>
         </a>
     @endforeach
+    <a href="{{ route('admin.invoices.index', array_filter(['status' => 'overdue', 'q' => $q])) }}" class="filter-tab {{ $currentFilter === 'overdue' ? 'active' : '' }}">
+        Overdue <span class="count">{{ $overdueCount }}</span>
+    </a>
 </div>
 
 @if ($invoices->isEmpty())
@@ -85,6 +96,9 @@
                         <td class="num muted">{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</td>
                         <td>
                             <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>
+                            @if ($invoice->isOverdue())
+                                <span class="badge badge-cancelled">Overdue</span>
+                            @endif
                             @if ($invoice->reminded_at)
                                 <div class="cell-sub" style="margin-top: 4px;">Reminded {{ $invoice->reminded_at->format('M j') }}</div>
                             @endif

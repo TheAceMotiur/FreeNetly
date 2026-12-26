@@ -9,22 +9,76 @@ use App\Models\Order;
 use App\Services\FreeNetlyClient;
 use App\Services\ResellerClubClient;
 use App\Support\Activity;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
     public function index(Request $request): View
     {
-        $status = $request->query('status');
-        $status = in_array($status, Order::STATUSES, true) ? $status : null;
+        [$query, $status, $q] = $this->buildQuery($request);
+
+        $orders = $query->with('user')
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('admin.orders.index', [
+            'orders' => $orders,
+            'status' => $status,
+            'q' => $q,
+            'counts' => Order::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+        ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        [$query] = $this->buildQuery($request);
+
+        $orders = $query->with(['user', 'invoice'])->latest()->get();
+
+        return response()->streamDownload(function () use ($orders) {
+            $out = fopen('php://output', 'w');
+
+            fputcsv($out, ['ID', 'Customer', 'Email', 'Type', 'Item', 'Domain', 'Amount', 'Status', 'Invoice', 'Renewal', 'Renews', 'Created']);
+
+            foreach ($orders as $order) {
+                fputcsv($out, [
+                    $order->id,
+                    $order->user->name ?? 'Deleted user',
+                    $order->user->email ?? '',
+                    $order->type,
+                    $order->item_name,
+                    $order->domain ?? '',
+                    number_format((float) $order->amount, 2, '.', ''),
+                    $order->status,
+                    $order->invoice->number ?? '',
+                    ! empty($order->meta['renewal']) ? 'yes' : 'no',
+                    $order->renews_at?->format('Y-m-d') ?? '',
+                    $order->created_at->format('Y-m-d H:i'),
+                ]);
+            }
+
+            fclose($out);
+        }, 'orders-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * @return array{0: Builder<Order>, 1: ?string, 2: string}
+     */
+    private function buildQuery(Request $request): array
+    {
+        $raw = (string) $request->query('status', '');
+        $status = in_array($raw, Order::STATUSES, true) ? $raw : null;
         $q = trim((string) $request->query('q', ''));
         $like = '%'.addcslashes($q, '%_\\').'%';
 
-        $orders = Order::with('user')
+        $query = Order::query()
             ->when($status, fn ($query) => $query->where('status', $status))
             ->when($q !== '', function ($query) use ($q, $like) {
                 $query->where(function ($inner) use ($q, $like) {
@@ -36,17 +90,9 @@ class OrderController extends Controller
                         $inner->orWhere('id', (int) $q);
                     }
                 });
-            })
-            ->latest()
-            ->paginate(15)
-            ->withQueryString();
+            });
 
-        return view('admin.orders.index', [
-            'orders' => $orders,
-            'status' => $status,
-            'q' => $q,
-            'counts' => Order::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
-        ]);
+        return [$query, $status, $q];
     }
 
     public function updateStatus(

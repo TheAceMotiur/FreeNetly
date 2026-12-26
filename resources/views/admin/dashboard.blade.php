@@ -51,6 +51,10 @@
         <span>{{ $stats['unpaid_invoices'] }} unpaid invoice(s)</span>
     </div>
     <div class="mini-stat">
+        <b>{{ $stats['overdue_invoices'] }}</b>
+        <span>Overdue invoices</span>
+    </div>
+    <div class="mini-stat">
         <b>{{ $stats['admins'] }}</b>
         <span>Administrators</span>
     </div>

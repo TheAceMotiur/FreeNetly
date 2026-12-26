@@ -9,6 +9,7 @@
         <h1>Customers.</h1>
         <p>All accounts. Give or remove admin access with the is_admin flag.</p>
     </div>
+    <a href="{{ route('admin.customers.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
 </div>
 
 <form method="GET" action="{{ route('admin.customers.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">

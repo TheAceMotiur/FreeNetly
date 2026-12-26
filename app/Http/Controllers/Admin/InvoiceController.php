@@ -6,36 +6,21 @@ use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Support\Activity;
 use App\Support\Notifier;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InvoiceController extends Controller
 {
     public function index(Request $request): View
     {
-        $status = $request->query('status');
-        $status = in_array($status, Invoice::STATUSES, true) ? $status : null;
-        $q = trim((string) $request->query('q', ''));
-        $like = '%'.addcslashes($q, '%_\\').'%';
+        [$query, $status, $overdue, $q] = $this->buildQuery($request);
 
-        $invoices = Invoice::with(['user', 'orders'])
-            ->when($status, fn ($query) => $query->where('status', $status))
-            ->when($q !== '', function ($query) use ($q, $like) {
-                $query->where(function ($inner) use ($q, $like) {
-                    $inner->where('number', 'like', $like)
-                        ->orWhere('coupon_code', 'like', $like)
-                        ->orWhere('payment_reference', 'like', $like)
-                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like))
-                        ->orWhereHas('orders', fn ($order) => $order->where('item_name', 'like', $like)->orWhere('domain', 'like', $like));
-
-                    if (ctype_digit($q)) {
-                        $inner->orWhere('id', (int) $q);
-                    }
-                });
-            })
+        $invoices = $query->with(['user', 'orders'])
             ->latest()
             ->paginate(15)
             ->withQueryString();
@@ -43,13 +28,51 @@ class InvoiceController extends Controller
         return view('admin.invoices.index', [
             'invoices' => $invoices,
             'status' => $status,
+            'overdue' => $overdue,
             'q' => $q,
             'counts' => Invoice::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+            'overdueCount' => $this->overdueCount(),
             'totals' => [
                 'paid' => (float) Invoice::where('status', 'paid')->sum('amount'),
                 'unpaid' => (float) Invoice::where('status', 'unpaid')->sum('amount'),
             ],
         ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        [$query] = $this->buildQuery($request);
+
+        $invoices = $query->with(['user', 'orders'])->latest()->get();
+
+        return response()->streamDownload(function () use ($invoices) {
+            $out = fopen('php://output', 'w');
+
+            fputcsv($out, [
+                'Invoice', 'Status', 'Customer', 'Email', 'Items', 'Amount', 'Discount',
+                'Promo code', 'Due date', 'Paid on', 'Payment method', 'Payment reference', 'Created',
+            ]);
+
+            foreach ($invoices as $invoice) {
+                fputcsv($out, [
+                    $invoice->number,
+                    $invoice->isOverdue() ? 'overdue' : $invoice->status,
+                    $invoice->user->name ?? 'Deleted user',
+                    $invoice->user->email ?? '',
+                    $invoice->orders->pluck('item_name')->implode('; '),
+                    number_format((float) $invoice->amount, 2, '.', ''),
+                    number_format((float) $invoice->discount, 2, '.', ''),
+                    $invoice->coupon_code ?? '',
+                    $invoice->due_date?->format('Y-m-d') ?? '',
+                    $invoice->paid_at?->format('Y-m-d H:i') ?? '',
+                    $invoice->payment_method ?? '',
+                    $invoice->payment_reference ?? '',
+                    $invoice->created_at->format('Y-m-d H:i'),
+                ]);
+            }
+
+            fclose($out);
+        }, 'invoices-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function updateStatus(Request $request, Invoice $invoice): RedirectResponse
@@ -129,6 +152,21 @@ class InvoiceController extends Controller
         return back()->with('status', 'Payment details saved for invoice '.$invoice->number.'.');
     }
 
+    public function updateNotes(Request $request, Invoice $invoice): RedirectResponse
+    {
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $invoice->update([
+            'notes' => trim((string) ($data['notes'] ?? '')) ?: null,
+        ]);
+
+        Activity::log('invoice.notes', 'Invoice note saved for '.$invoice->number, ['invoice_id' => $invoice->id]);
+
+        return back()->with('status', 'Invoice note saved for '.$invoice->number.'.');
+    }
+
     public function remind(Invoice $invoice): RedirectResponse
     {
         if ($invoice->status !== 'unpaid') {
@@ -146,5 +184,46 @@ class InvoiceController extends Controller
         Activity::log('invoice.reminded', 'Payment reminder sent for invoice '.$invoice->number, ['invoice_id' => $invoice->id]);
 
         return back()->with('status', 'Payment reminder for '.$invoice->number.' sent to '.$invoice->user->email.'.');
+    }
+
+    /**
+     * Build the filtered invoice query from the request.
+     *
+     * @return array{0: Builder<Invoice>, 1: ?string, 2: bool, 3: string}
+     */
+    private function buildQuery(Request $request): array
+    {
+        $raw = (string) $request->query('status', '');
+        $overdue = $raw === 'overdue';
+        $status = in_array($raw, Invoice::STATUSES, true) ? $raw : null;
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        $query = Invoice::query()
+            ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($overdue, fn ($query) => $query->where('status', 'unpaid')->whereNotNull('due_date')->whereDate('due_date', '<', today()))
+            ->when($q !== '', function ($query) use ($q, $like) {
+                $query->where(function ($inner) use ($q, $like) {
+                    $inner->where('number', 'like', $like)
+                        ->orWhere('coupon_code', 'like', $like)
+                        ->orWhere('payment_reference', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like))
+                        ->orWhereHas('orders', fn ($order) => $order->where('item_name', 'like', $like)->orWhere('domain', 'like', $like));
+
+                    if (ctype_digit($q)) {
+                        $inner->orWhere('id', (int) $q);
+                    }
+                });
+            });
+
+        return [$query, $status, $overdue, $q];
+    }
+
+    private function overdueCount(): int
+    {
+        return Invoice::where('status', 'unpaid')
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', today())
+            ->count();
     }
 }

@@ -5,19 +5,20 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Activity;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends Controller
 {
     public function index(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
-        $like = '%'.addcslashes($q, '%_\\').'%';
 
-        $users = User::withCount(['orders', 'domains'])
-            ->when($q !== '', fn ($query) => $query->where(fn ($inner) => $inner->where('name', 'like', $like)->orWhere('email', 'like', $like)))
+        $users = $this->query($q)
+            ->withCount(['orders', 'domains'])
             ->latest()
             ->paginate(15)
             ->withQueryString();
@@ -26,6 +27,32 @@ class CustomerController extends Controller
             'users' => $users,
             'q' => $q,
         ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $q = trim((string) $request->query('q', ''));
+        $users = $this->query($q)->withCount(['orders', 'domains'])->latest()->get();
+
+        return response()->streamDownload(function () use ($users) {
+            $out = fopen('php://output', 'w');
+
+            fputcsv($out, ['ID', 'Name', 'Email', 'Admin', 'Orders', 'Domains', 'Joined']);
+
+            foreach ($users as $user) {
+                fputcsv($out, [
+                    $user->id,
+                    $user->name,
+                    $user->email,
+                    $user->is_admin ? 'yes' : 'no',
+                    $user->orders_count,
+                    $user->domains_count,
+                    $user->created_at->format('Y-m-d H:i'),
+                ]);
+            }
+
+            fclose($out);
+        }, 'customers-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function toggleAdmin(Request $request, User $user): RedirectResponse
@@ -38,5 +65,16 @@ class CustomerController extends Controller
         Activity::log('customer.admin', $user->name.($user->is_admin ? ' became an administrator.' : ' lost administrator access.'), ['user_id' => $user->id]);
 
         return back()->with('status', $user->name.($user->is_admin ? ' is now an administrator.' : ' is no longer an administrator.'));
+    }
+
+    /**
+     * @return Builder<User>
+     */
+    private function query(string $q): Builder
+    {
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        return User::query()
+            ->when($q !== '', fn ($query) => $query->where(fn ($inner) => $inner->where('name', 'like', $like)->orWhere('email', 'like', $like)));
     }
 }

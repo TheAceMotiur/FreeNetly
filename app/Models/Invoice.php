@@ -74,6 +74,13 @@ class Invoice extends Model
         return self::PAYMENT_METHODS[$this->payment_method] ?? ucfirst(str_replace('_', ' ', $this->payment_method));
     }
 
+    public function isOverdue(): bool
+    {
+        return $this->status === 'unpaid'
+            && $this->due_date !== null
+            && $this->due_date->lt(today());
+    }
+
     /**
      * Cancel every pending order on this invoice and release reserved domains.
      * Returns the number of orders that were cancelled.

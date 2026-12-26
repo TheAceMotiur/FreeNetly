@@ -39,6 +39,28 @@
                 <span>Open tickets</span>
             </div>
         </div>
+
+        @if ($overdueInvoices > 0)
+            <div class="card" style="margin-top: 20px; max-width: 720px; border-color: rgba(248, 113, 113, 0.35);">
+                <div class="cell-title">You have {{ $overdueInvoices }} overdue invoice(s).</div>
+                <p class="hint" style="margin-top: 6px;">Please pay them soon to keep your services active.</p>
+                <div class="form-actions" style="margin-top: 12px;">
+                    <a href="{{ route('invoices.index') }}" class="btn btn-outline btn-sm">View invoices</a>
+                </div>
+            </div>
+        @endif
+
+        @if ($announcements->isNotEmpty())
+            <div style="margin-top: 20px; max-width: 720px;">
+                @foreach ($announcements as $announcement)
+                    <div class="card" style="margin-bottom: 10px;">
+                        <span class="eyebrow">Announcement</span>
+                        <div class="cell-title" style="margin-top: 8px;">{{ $announcement->title }}</div>
+                        <p class="muted" style="font-size: 14px; margin-top: 6px; white-space: pre-line;">{{ $announcement->body }}</p>
+                    </div>
+                @endforeach
+            </div>
+        @endif
     </div>
 </section>
 

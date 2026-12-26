@@ -9,6 +9,7 @@
         <h1>Domains.</h1>
         <p>Registered and reserved domain names. Release a domain to make the name available again.</p>
     </div>
+    <a href="{{ route('admin.domains.export') }}" class="btn btn-outline btn-sm">Export CSV</a>
 </div>
 
 @if ($domains->isEmpty())

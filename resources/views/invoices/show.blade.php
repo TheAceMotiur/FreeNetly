@@ -20,6 +20,8 @@
                 This invoice is paid.
             @elseif ($invoice->status === 'cancelled')
                 This invoice is cancelled.
+            @elseif ($invoice->isOverdue())
+                This invoice is overdue. Please pay it as soon as possible.
             @else
                 This invoice waits for payment.
             @endif
@@ -53,6 +55,9 @@
                     <div class="mono" style="font-size: 20px; margin-top: 8px;">{{ $invoice->number }}</div>
                     <div style="margin-top: 10px;">
                         <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>
+                        @if ($invoice->isOverdue())
+                            <span class="badge badge-cancelled">Overdue</span>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -181,6 +186,20 @@
                 </div>
                 <div class="form-actions" style="margin-top: 16px;">
                     <button type="submit" class="btn btn-outline btn-sm">Save payment details</button>
+                </div>
+            </form>
+
+            <form method="POST" action="{{ route('admin.invoices.notes', $invoice) }}" class="card no-print" style="max-width: 820px; margin-top: 18px;">
+                @csrf
+                <span class="eyebrow">Invoice note</span>
+                <p class="hint" style="margin-top: 8px;">The customer sees this note on the invoice.</p>
+                <div class="field" style="margin-top: 14px;">
+                    <label for="notes">Note</label>
+                    <textarea id="notes" name="notes" class="input" rows="3" maxlength="2000" placeholder="Payment instructions or a short message for the customer">{{ old('notes', $invoice->notes) }}</textarea>
+                    @error('notes') <p class="error-text">{{ $message }}</p> @enderror
+                </div>
+                <div class="form-actions" style="margin-top: 14px;">
+                    <button type="submit" class="btn btn-outline btn-sm">Save note</button>
                 </div>
             </form>
         @endif

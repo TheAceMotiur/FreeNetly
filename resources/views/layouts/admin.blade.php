@@ -30,6 +30,7 @@
                 <a href="{{ route('admin.tickets.index') }}" class="admin-link {{ request()->routeIs('admin.tickets.*') ? 'active' : '' }}">Tickets</a>
                 <a href="{{ route('admin.coupons.index') }}" class="admin-link {{ request()->routeIs('admin.coupons.*') ? 'active' : '' }}">Promo codes</a>
                 <a href="{{ route('admin.articles.index') }}" class="admin-link {{ request()->routeIs('admin.articles.*') ? 'active' : '' }}">Help articles</a>
+                <a href="{{ route('admin.announcements.index') }}" class="admin-link {{ request()->routeIs('admin.announcements.*') ? 'active' : '' }}">Announcements</a>
 
                 <span class="group-label">System</span>
                 <a href="{{ route('admin.activity.index') }}" class="admin-link {{ request()->routeIs('admin.activity.*') ? 'active' : '' }}">Activity log</a>

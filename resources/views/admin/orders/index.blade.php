@@ -9,6 +9,7 @@
         <h1>Orders.</h1>
         <p>Confirm a pending order to activate hosting or register a domain. Cancel a domain order to release the name.</p>
     </div>
+    <a href="{{ route('admin.orders.export', array_filter(['status' => $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
 </div>
 
 <form method="GET" action="{{ route('admin.orders.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">

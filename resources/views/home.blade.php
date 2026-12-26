@@ -1,6 +1,18 @@
 @extends('layouts.app')
 
 @section('content')
+@if ($announcements->isNotEmpty())
+<section class="wrap" style="padding-top: 26px;">
+    @foreach ($announcements as $announcement)
+        <div class="card" style="margin-bottom: 12px;">
+            <span class="eyebrow">Announcement</span>
+            <div class="cell-title" style="margin-top: 8px;">{{ $announcement->title }}</div>
+            <p class="muted" style="font-size: 14px; margin-top: 6px; white-space: pre-line;">{{ $announcement->body }}</p>
+        </div>
+    @endforeach
+</section>
+@endif
+
 <section class="hero">
     <div class="wrap">
         <span class="eyebrow">OneNetly — hosting + domains</span>
