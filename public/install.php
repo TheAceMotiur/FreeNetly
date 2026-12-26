@@ -1146,13 +1146,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (! is_file($basePath.'/vendor/autoload.php')) {
                 installComposer($basePath);
                 $notes[] = 'PHP packages are installed.';
-            } else {
-                try {
-                    installComposer($basePath);
-                    $notes[] = 'PHP packages are up to date.';
-                } catch (Throwable $exception) {
-                    $notes[] = 'PHP packages were not changed: '.$exception->getMessage();
-                }
             }
 
             bootLaravel($basePath);
@@ -1229,7 +1222,7 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
                 <button type="submit" class="btn btn-outline btn-sm">Log out</button>
             </form>
         </div>
-        <p class="muted" style="font-size: 14px;">Use this after you upload new files. It runs Composer to update the PHP packages, applies new database migrations and clears the cached config, routes and views. Your data is not removed.</p>
+        <p class="muted" style="font-size: 14px;">Use this after you upload new files. It clears the cached config, routes and views and applies new database migrations. It runs Composer only when the PHP packages are missing. Your data is not removed.</p>
         <dl class="kv">
             <dt>Installed</dt>
             <dd class="mono muted"><?= e($lock['installed_at'] ?? '—') ?></dd>
