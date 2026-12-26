@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Order extends Model
+{
+    public const STATUSES = ['pending', 'active', 'cancelled'];
+
+    protected $fillable = [
+        'user_id',
+        'hosting_plan_id',
+        'type',
+        'domain',
+        'item_name',
+        'amount',
+        'status',
+        'meta',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'decimal:2',
+            'meta' => 'array',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function statusLabel(): string
+    {
+        return ucfirst($this->status);
+    }
+}

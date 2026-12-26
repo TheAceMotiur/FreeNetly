@@ -1,0 +1,93 @@
+name: Deploy to OneNetly
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-onenetly
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy site over FTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install PHP packages
+        run: composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader --no-progress
+
+      # The FTP account is /var/www/onenetly.com.
+      # The app root goes there. The web root (public_html) is inside it,
+      # so public/index.php can find ../vendor and ../bootstrap.
+      - name: Upload app files to the account root
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./
+          server-dir: ./
+          log-level: standard
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            .github/**
+            .env
+            .env.backup
+            .env.local
+            .env.production
+            .env.staging
+            .env.testing
+            .ftp-deploy-sync-state.json
+            .phpunit*
+            public/**
+            tests/**
+            screenshots/**
+            database/*.sqlite
+            database/*.sqlite-*
+            storage/logs/*.log
+            storage/framework/views/*.php
+            storage/framework/cache/data/**
+            storage/app/installed.lock
+            bootstrap/cache/*.php
+            *.log
+            .DS_Store
+            Thumbs.db
+
+      # Put the website files from public/ in public_html.
+      - name: Put public files in public_html
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftp
+          local-dir: ./public/
+          server-dir: ./public_html/
+          log-level: standard
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            storage/**
+            .DS_Store
+            Thumbs.db
+            *.log

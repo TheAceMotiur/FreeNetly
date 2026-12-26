@@ -1,0 +1,64 @@
+<?php
+
+use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DomainController as AdminDomainController;
+use App\Http\Controllers\Admin\IntegrationController;
+use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\PlanController;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\DashboardController as CustomerDashboardController;
+use App\Http\Controllers\DomainController;
+use App\Http\Controllers\HomeController;
+use App\Http\Controllers\HostingController;
+use Illuminate\Support\Facades\Route;
+
+// Public pages
+Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/hosting', [HostingController::class, 'index'])->name('hosting.index');
+Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
+
+// Guest auth
+Route::middleware('guest')->group(function () {
+    Route::get('/register', [RegisteredUserController::class, 'create'])->name('register');
+    Route::post('/register', [RegisteredUserController::class, 'store']);
+    Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
+    Route::post('/login', [AuthenticatedSessionController::class, 'store']);
+});
+
+// Signed-in customers
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::get('/dashboard', CustomerDashboardController::class)->name('dashboard');
+
+    Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
+    Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
+    Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
+});
+
+// Admin panel (is_admin only)
+Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+    Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
+    Route::get('/plans/create', [PlanController::class, 'create'])->name('plans.create');
+    Route::post('/plans', [PlanController::class, 'store'])->name('plans.store');
+    Route::get('/plans/{plan}/edit', [PlanController::class, 'edit'])->name('plans.edit');
+    Route::put('/plans/{plan}', [PlanController::class, 'update'])->name('plans.update');
+    Route::delete('/plans/{plan}', [PlanController::class, 'destroy'])->name('plans.destroy');
+
+    Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
+    Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+
+    Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
+    Route::delete('/domains/{domain}', [AdminDomainController::class, 'destroy'])->name('domains.destroy');
+
+    Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
+    Route::patch('/customers/{user}/admin', [CustomerController::class, 'toggleAdmin'])->name('customers.admin');
+
+    Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+    Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
+    Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
+    Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');
+});

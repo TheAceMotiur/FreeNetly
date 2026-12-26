@@ -1,0 +1,233 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exceptions\IntegrationException;
+use App\Models\Domain;
+use App\Models\Order;
+use App\Services\ResellerClubClient;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class DomainController extends Controller
+{
+    public const NAME_PATTERN = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/';
+
+    public function index(Request $request, ResellerClubClient $registrar): View
+    {
+        $tlds = config('domains.tlds');
+        $raw = strtolower(trim((string) $request->query('q', '')));
+
+        // Strip scheme, path and "www." so people can paste a full URL.
+        $raw = preg_replace('#^https?://#', '', $raw) ?? '';
+        $raw = explode('/', $raw)[0];
+        $raw = preg_replace('/^www\./', '', $raw) ?? '';
+
+        $name = '';
+        $error = null;
+        $notice = null;
+        $results = [];
+
+        if ($raw !== '') {
+            $name = explode('.', $raw)[0];
+
+            if (! preg_match(self::NAME_PATTERN, $name)) {
+                $error = 'Use only letters, numbers and hyphens. The name must start and end with a letter or number.';
+            } else {
+                $availability = $this->checkAvailability($name, $tlds, $registrar, $notice);
+
+                foreach ($tlds as $tld => $info) {
+                    $full = $name.'.'.$tld;
+                    $results[] = [
+                        'name' => $name,
+                        'tld' => $tld,
+                        'full' => $full,
+                        'price' => $info['price'],
+                        'label' => $info['label'],
+                        'available' => $availability[$full]['available'],
+                    ];
+                }
+            }
+        }
+
+        return view('domains.index', [
+            'tlds' => $tlds,
+            'query' => $name,
+            'rawQuery' => $raw,
+            'error' => $error,
+            'notice' => $notice,
+            'results' => $results,
+            'registrarConfigured' => $registrar->configured(),
+        ]);
+    }
+
+    public function checkout(Request $request, ResellerClubClient $registrar): View|RedirectResponse
+    {
+        $tlds = config('domains.tlds');
+        $name = strtolower(trim((string) $request->query('name', '')));
+        $tld = strtolower(trim((string) $request->query('tld', '')));
+
+        if (! preg_match(self::NAME_PATTERN, $name) || ! array_key_exists($tld, $tlds)) {
+            return redirect()->route('domains.index')->with('error', 'Pick a domain name and an extension first.');
+        }
+
+        $full = $name.'.'.$tld;
+        $notice = null;
+        $availability = $this->checkAvailability($name, [$tld => $tlds[$tld]], $registrar, $notice);
+
+        if (! $availability[$full]['available']) {
+            return redirect()->route('domains.index', ['q' => $name])->with('error', $full.' is not available. Try another name.');
+        }
+
+        return view('domains.checkout', [
+            'name' => $name,
+            'tld' => $tld,
+            'full' => $full,
+            'price' => $tlds[$tld]['price'],
+            'years' => (int) config('domains.registration_years', 1),
+            'notice' => $notice,
+            'registrarConfigured' => $registrar->configured(),
+        ]);
+    }
+
+    public function buy(Request $request, ResellerClubClient $registrar): RedirectResponse
+    {
+        $tlds = array_keys(config('domains.tlds'));
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:63', 'regex:'.self::NAME_PATTERN],
+            'tld' => ['required', 'string', Rule::in($tlds)],
+            'contact_name' => ['required', 'string', 'max:100'],
+            'contact_email' => ['required', 'email', 'max:190'],
+            'contact_company' => ['nullable', 'string', 'max:100'],
+            'contact_address' => ['required', 'string', 'max:64'],
+            'contact_city' => ['required', 'string', 'max:64'],
+            'contact_state' => ['required', 'string', 'max:64'],
+            'contact_postal_code' => ['required', 'string', 'max:16'],
+            'contact_country' => ['required', 'string', 'regex:/^[A-Za-z]{2}$/'],
+            'contact_phone_cc' => ['required', 'string', 'regex:/^[0-9]{1,3}$/'],
+            'contact_phone' => ['required', 'string', 'regex:/^[0-9]{5,15}$/'],
+        ], [
+            'name.regex' => 'Use only letters, numbers and hyphens for the domain name.',
+            'contact_country.regex' => 'Use the two-letter country code, for example US or GB.',
+            'contact_phone_cc.regex' => 'Use digits only for the country code, for example 1 or 44.',
+            'contact_phone.regex' => 'Use digits only for the phone number.',
+        ]);
+
+        $full = $data['name'].'.'.$data['tld'];
+        $price = config('domains.tlds.'.$data['tld'].'.price');
+        $years = (int) config('domains.registration_years', 1);
+
+        $notice = null;
+        $availability = $this->checkAvailability($data['name'], [$data['tld'] => ['price' => $price]], $registrar, $notice);
+
+        if (! $availability[$full]['available']) {
+            return back()->withInput()->withErrors([
+                'name' => $full.' is already taken. Try another name.',
+            ]);
+        }
+
+        $contact = [
+            'name' => $data['contact_name'],
+            'email' => $data['contact_email'],
+            'company' => $data['contact_company'] ?? '',
+            'address_line_1' => $data['contact_address'],
+            'city' => $data['contact_city'],
+            'state' => $data['contact_state'],
+            'postal_code' => $data['contact_postal_code'],
+            'country' => strtoupper($data['contact_country']),
+            'phone_cc' => $data['contact_phone_cc'],
+            'phone' => $data['contact_phone'],
+        ];
+
+        try {
+            DB::transaction(function () use ($request, $data, $full, $price, $years, $contact) {
+                if (Domain::where('name', $full)->lockForUpdate()->exists()) {
+                    throw new UniqueConstraintViolationException('domains', 'name', $full);
+                }
+
+                $order = Order::create([
+                    'user_id' => $request->user()->id,
+                    'type' => 'domain',
+                    'item_name' => $full,
+                    'domain' => $full,
+                    'amount' => $price * $years,
+                    'status' => 'pending',
+                    'meta' => [
+                        'name' => $data['name'],
+                        'tld' => $data['tld'],
+                        'years' => $years,
+                        'contact' => $contact,
+                    ],
+                ]);
+
+                // Reserve the name until an administrator confirms payment.
+                Domain::create([
+                    'user_id' => $request->user()->id,
+                    'order_id' => $order->id,
+                    'name' => $full,
+                    'tld' => $data['tld'],
+                    'status' => 'pending',
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            return back()->withInput()->withErrors([
+                'name' => $full.' is already taken. Try another name.',
+            ]);
+        }
+
+        return redirect()->route('dashboard')->with('status', $full.' is reserved for you. Your order is waiting for confirmation.');
+    }
+
+    /**
+     * Availability of name.tld combinations. Uses the ResellerClub API when it
+     * is configured and falls back to local records when it is not.
+     *
+     * @param  array<string, array{price: float|int|string, label?: string}>  $tlds
+     * @return array<string, array{available: bool, registrar_status: string|null}>
+     */
+    private function checkAvailability(string $name, array $tlds, ResellerClubClient $registrar, ?string &$notice = null): array
+    {
+        $map = [];
+        $useRegistrar = $registrar->configured();
+
+        if ($useRegistrar) {
+            try {
+                $statuses = $registrar->availability([$name], array_map('strval', array_keys($tlds)));
+
+                foreach ($tlds as $tld => $info) {
+                    $full = $name.'.'.$tld;
+                    $status = $statuses[$full] ?? 'unknown';
+                    $map[$full] = [
+                        'registrar_status' => $status,
+                        'available' => $status === 'available',
+                    ];
+                }
+            } catch (IntegrationException $exception) {
+                $useRegistrar = false;
+                $notice = 'Registrar lookup is not available right now ('.$exception->getMessage().'). Showing names that are free in our own records.';
+            }
+        }
+
+        if (! $useRegistrar) {
+            foreach ($tlds as $tld => $info) {
+                $map[$name.'.'.$tld] = ['registrar_status' => null, 'available' => true];
+            }
+        }
+
+        // A name that is reserved or owned in OneNetly is never available.
+        foreach ($tlds as $tld => $info) {
+            $full = $name.'.'.$tld;
+
+            if (Domain::where('name', $full)->exists()) {
+                $map[$full]['available'] = false;
+            }
+        }
+
+        return $map;
+    }
+}
