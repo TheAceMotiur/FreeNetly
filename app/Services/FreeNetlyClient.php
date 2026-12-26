@@ -62,6 +62,11 @@ class FreeNetlyClient
         return $this->baseUrl() !== '' && ($this->usesWhm() || $this->usesLegacyApi());
     }
 
+    public function modeLabel(): string
+    {
+        return $this->usesWhm() ? 'WHM API' : ($this->usesLegacyApi() ? 'FreeNetly API' : 'Not set');
+    }
+
     /**
      * All hosting accounts known to the panel.
      *
@@ -83,6 +88,16 @@ class FreeNetlyClient
             ));
         }
 
+        return $this->legacyAccounts();
+    }
+
+    /**
+     * Accounts from the legacy FreeNetly JSON API (/api/v1/accounts).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function legacyAccounts(): array
+    {
         $data = $this->send('GET', '/api/v1/accounts');
         $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
 

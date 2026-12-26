@@ -82,8 +82,15 @@
         </div>
     </form>
 
+    @if ($panel['configured'])
+        <form method="POST" action="{{ route('admin.integrations.freenetly.test') }}" style="margin-top: 12px;">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
+        </form>
+    @endif
+
     <p class="hint" style="margin-top: 14px;">
-        OneNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, OneNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order.
+        OneNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, OneNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order. If WHM answers 404, the server is not WHM: clear the WHM username and WHM password, keep only the panel API token, save, and test again.
     </p>
 
     @if ($panel['ok'] === true)

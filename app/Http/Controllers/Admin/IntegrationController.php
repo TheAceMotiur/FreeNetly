@@ -23,7 +23,7 @@ class IntegrationController extends Controller
             'has_password' => $freenetly->password() !== '',
             'has_token' => $freenetly->token() !== '',
             'insecure' => $freenetly->insecure(),
-            'mode' => $freenetly->usesWhm() ? 'WHM API' : ($freenetly->usesLegacyApi() ? 'FreeNetly API' : 'Not set'),
+            'mode' => $freenetly->modeLabel(),
             'ok' => null,
             'message' => null,
         ];
@@ -112,6 +112,36 @@ class IntegrationController extends Controller
         Activity::log('integration.resellerclub', 'Saved ResellerClub details ('.$data['environment'].').');
 
         return back()->with('status', 'ResellerClub details saved.');
+    }
+
+    public function testPanel(FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Add the panel URL, WHM username and the WHM password or API token first.');
+        }
+
+        $errors = [];
+
+        try {
+            $accounts = $freenetly->accounts();
+
+            return back()->with('status', 'Connection works ('.$freenetly->modeLabel().'). '.count($accounts).' account(s) found.');
+        } catch (IntegrationException $exception) {
+            $errors[] = $freenetly->modeLabel().': '.$exception->getMessage();
+        }
+
+        // WHM failed. If a panel token is saved, try the legacy FreeNetly API too.
+        if ($freenetly->usesWhm() && $freenetly->token() !== '') {
+            try {
+                $accounts = $freenetly->legacyAccounts();
+
+                return back()->with('status', 'Connection works with the FreeNetly API (/api/v1). '.count($accounts).' account(s) found. Clear the WHM username and the WHM password, then save, to use this mode.');
+            } catch (IntegrationException $exception) {
+                $errors[] = 'FreeNetly API: '.$exception->getMessage();
+            }
+        }
+
+        return back()->with('error', 'Connection failed. '.implode(' | ', $errors));
     }
 
     public function suspend(string $account, FreeNetlyClient $freenetly): RedirectResponse
