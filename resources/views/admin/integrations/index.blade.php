@@ -83,10 +83,17 @@
     </form>
 
     @if ($panel['configured'])
-        <form method="POST" action="{{ route('admin.integrations.freenetly.test') }}" style="margin-top: 12px;">
-            @csrf
-            <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
-        </form>
+        <div class="actions" style="margin-top: 12px;">
+            <form method="POST" action="{{ route('admin.integrations.freenetly.test') }}">
+                @csrf
+                <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
+            </form>
+            <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
+                @csrf
+                <button type="submit" class="btn btn-outline btn-sm">Import accounts from WHM</button>
+            </form>
+            <a href="{{ route('admin.hosting-accounts.index') }}" class="btn btn-outline btn-sm">View imported accounts</a>
+        </div>
     @endif
 
     <p class="hint" style="margin-top: 14px;">

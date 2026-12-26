@@ -1,0 +1,135 @@
+@extends('layouts.admin')
+
+@section('title', 'Hosting accounts')
+
+@section('content')
+<div class="admin-head">
+    <div>
+        <span class="eyebrow">Manage</span>
+        <h1>Hosting accounts.</h1>
+        <p>Accounts imported from FreeNetly / WHM. Assign them to customers, and suspend or resume them on the panel.</p>
+    </div>
+    <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
+        @csrf
+        <button type="submit" class="btn btn-light btn-sm">Import from WHM</button>
+    </form>
+</div>
+
+<div class="admin-stats">
+    <div class="mini-stat">
+        <b>{{ $counts->sum() }}</b>
+        <span>Imported accounts</span>
+    </div>
+    <div class="mini-stat">
+        <b>{{ $counts['active'] ?? 0 }}</b>
+        <span>Active</span>
+    </div>
+    <div class="mini-stat">
+        <b>{{ $counts['suspended'] ?? 0 }}</b>
+        <span>Suspended</span>
+    </div>
+</div>
+
+<form method="GET" action="{{ route('admin.hosting-accounts.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+    @if ($status)
+        <input type="hidden" name="status" value="{{ $status }}">
+    @endif
+    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Domain, username, customer or package" aria-label="Search hosting accounts" style="flex: 1; min-width: 0;">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    @if ($q !== '')
+        <a href="{{ route('admin.hosting-accounts.index', array_filter(['status' => $status])) }}" class="btn btn-outline btn-sm">Clear</a>
+    @endif
+</form>
+
+<div class="filter-tabs">
+    <a href="{{ route('admin.hosting-accounts.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+        All <span class="count">{{ $counts->sum() }}</span>
+    </a>
+    @foreach (['active', 'suspended'] as $tab)
+        <a href="{{ route('admin.hosting-accounts.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
+            {{ ucfirst($tab) }} <span class="count">{{ $counts[$tab] ?? 0 }}</span>
+        </a>
+    @endforeach
+</div>
+
+@if ($accounts->isEmpty())
+    <div class="card empty">
+        No imported hosting accounts yet. Click "Import from WHM" to load them from the panel.
+    </div>
+@else
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Domain</th>
+                    <th>Panel username</th>
+                    <th>Package</th>
+                    <th>Customer</th>
+                    <th>Status</th>
+                    <th>Synced</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($accounts as $account)
+                    <tr>
+                        <td>
+                            <div class="cell-title">{{ $account->domain }}</div>
+                            @if ($account->email)
+                                <div class="cell-sub">{{ $account->email }}</div>
+                            @endif
+                        </td>
+                        <td class="mono muted">{{ $account->username }}</td>
+                        <td class="muted">{{ $account->package ?? '—' }}</td>
+                        <td>
+                            @if ($account->user)
+                                <div class="cell-title">{{ $account->user->name }}</div>
+                                <div class="cell-sub">{{ $account->user->email }}</div>
+                            @else
+                                <div class="cell-sub">Unassigned</div>
+                            @endif
+                            <form method="POST" action="{{ route('admin.hosting-accounts.assign', $account) }}" class="actions" style="margin-top: 6px;">
+                                @csrf
+                                @method('PATCH')
+                                <select name="user_id" class="select select-sm" aria-label="Customer for {{ $account->domain }}">
+                                    <option value="">— Unassigned —</option>
+                                    @foreach ($users as $user)
+                                        <option value="{{ $user->id }}" @selected($account->user_id === $user->id)>{{ $user->name }} ({{ $user->email }})</option>
+                                    @endforeach
+                                </select>
+                                <button type="submit" class="btn btn-outline btn-sm">Assign</button>
+                            </form>
+                        </td>
+                        <td>
+                            <span class="badge badge-{{ $account->isSuspended() ? 'cancelled' : 'active' }}">{{ $account->statusLabel() }}</span>
+                        </td>
+                        <td class="num muted">{{ $account->last_synced_at?->format('M j, Y H:i') ?? '—' }}</td>
+                        <td>
+                            <div class="actions">
+                                @if ($account->isSuspended())
+                                    <form method="POST" action="{{ route('admin.hosting-accounts.resume', $account) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline btn-sm">Resume</button>
+                                    </form>
+                                @else
+                                    <form method="POST" action="{{ route('admin.hosting-accounts.suspend', $account) }}" onsubmit="return confirm('Suspend {{ $account->domain }} on the panel?');">
+                                        @csrf
+                                        <button type="submit" class="btn btn-danger btn-sm">Suspend</button>
+                                    </form>
+                                @endif
+                                <form method="POST" action="{{ route('admin.hosting-accounts.destroy', $account) }}" onsubmit="return confirm('Remove {{ $account->domain }} from OneNetly? The panel account is not changed.');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+
+    {{ $accounts->links('partials.pagination') }}
+@endif
+@endsection

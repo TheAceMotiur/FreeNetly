@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Exceptions\IntegrationException;
+use App\Http\Controllers\Controller;
+use App\Models\Domain;
+use App\Models\HostingAccount;
+use App\Models\User;
+use App\Services\FreeNetlyClient;
+use App\Support\Activity;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class HostingAccountController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $raw = (string) $request->query('status', '');
+        $status = in_array($raw, HostingAccount::STATUSES, true) ? $raw : null;
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        $accounts = HostingAccount::with('user')
+            ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($q !== '', function ($query) use ($like) {
+                $query->where(function ($inner) use ($like) {
+                    $inner->where('domain', 'like', $like)
+                        ->orWhere('username', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhere('package', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+                });
+            })
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('admin.hosting-accounts.index', [
+            'accounts' => $accounts,
+            'status' => $status,
+            'q' => $q,
+            'counts' => HostingAccount::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+            'users' => User::orderBy('name')->get(['id', 'name', 'email']),
+        ]);
+    }
+
+    public function import(FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        }
+
+        try {
+            $rows = $freenetly->accounts();
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Import failed. '.$exception->getMessage());
+        }
+
+        $created = 0;
+        $updated = 0;
+        $linked = 0;
+        $skipped = 0;
+
+        foreach ($rows as $row) {
+            $remoteId = trim((string) ($row['id'] ?? ''));
+            $domain = strtolower(trim((string) ($row['domain'] ?? '')));
+
+            if ($remoteId === '' || $domain === '') {
+                $skipped++;
+
+                continue;
+            }
+
+            $email = strtolower(trim((string) ($row['email'] ?? '')));
+            $package = $row['package'] ?? '';
+            $package = is_array($package) ? (string) ($package['name'] ?? '') : (string) $package;
+            $suspended = ! empty($row['suspended_at']);
+
+            $account = HostingAccount::firstOrNew(['remote_id' => $remoteId]);
+            $isNew = ! $account->exists;
+
+            $account->fill([
+                'username' => (string) ($row['name'] ?? $row['user'] ?? $remoteId),
+                'domain' => $domain,
+                'email' => $email !== '' ? $email : null,
+                'package' => trim($package) !== '' ? trim($package) : null,
+                'status' => $suspended ? 'suspended' : 'active',
+                'suspended_at' => $suspended ? ($account->suspended_at ?? now()) : null,
+                'last_synced_at' => now(),
+            ]);
+
+            if (! $account->user_id) {
+                $account->user_id = $this->matchUser($email, $domain);
+
+                if ($account->user_id) {
+                    $linked++;
+                }
+            }
+
+            $account->save();
+            $isNew ? $created++ : $updated++;
+        }
+
+        Activity::log('hosting.accounts.imported', 'Imported hosting accounts from the panel: '.$created.' new, '.$updated.' updated.', [
+            'created' => $created,
+            'updated' => $updated,
+            'skipped' => $skipped,
+        ]);
+
+        $message = 'Import finished: '.$created.' new, '.$updated.' updated, '.$linked.' linked to customers.';
+
+        if ($skipped > 0) {
+            $message .= ' '.$skipped.' skipped (missing username or domain).';
+        }
+
+        return redirect()->route('admin.hosting-accounts.index')->with('status', $message);
+    }
+
+    public function assign(Request $request, HostingAccount $account): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+        ]);
+
+        $userId = $data['user_id'] ?? null;
+        $account->update(['user_id' => $userId]);
+
+        if (! $userId) {
+            Activity::log('hosting.account.unassigned', 'Account '.$account->domain.' is no longer linked to a customer.', ['account_id' => $account->id]);
+
+            return back()->with('status', 'Account '.$account->domain.' is now unassigned.');
+        }
+
+        $user = User::find($userId);
+        Activity::log('hosting.account.assigned', 'Account '.$account->domain.' is assigned to '.($user->name ?? 'a customer').'.', ['account_id' => $account->id, 'user_id' => $userId]);
+
+        return back()->with('status', 'Account '.$account->domain.' is assigned to '.($user->name ?? 'the customer').'.');
+    }
+
+    public function suspend(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        }
+
+        try {
+            $message = $freenetly->suspendAccount($account->remote_id);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $account->update(['status' => 'suspended', 'suspended_at' => now()]);
+        Activity::log('hosting.account.suspended', 'Hosting account '.$account->domain.' is suspended.', ['account_id' => $account->id]);
+
+        return back()->with('status', $message);
+    }
+
+    public function resume(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        }
+
+        try {
+            $message = $freenetly->resumeAccount($account->remote_id);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $account->update(['status' => 'active', 'suspended_at' => null]);
+        Activity::log('hosting.account.resumed', 'Hosting account '.$account->domain.' is resumed.', ['account_id' => $account->id]);
+
+        return back()->with('status', $message);
+    }
+
+    public function destroy(HostingAccount $account): RedirectResponse
+    {
+        $domain = $account->domain;
+        $account->delete();
+        Activity::log('hosting.account.deleted', 'Removed imported account '.$domain.' from OneNetly.');
+
+        return back()->with('status', 'Account '.$domain.' is removed from OneNetly. The account on the panel is not changed.');
+    }
+
+    /**
+     * Try to link an imported account to a OneNetly customer by email, then by domain owner.
+     */
+    private function matchUser(string $email, string $domain): ?int
+    {
+        if ($email !== '') {
+            $userId = User::where('email', $email)->value('id');
+
+            if ($userId) {
+                return (int) $userId;
+            }
+        }
+
+        $userId = Domain::where('name', $domain)->value('user_id');
+
+        return $userId ? (int) $userId : null;
+    }
+}

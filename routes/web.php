@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
+use App\Http\Controllers\Admin\HostingAccountController;
 use App\Http\Controllers\Admin\IntegrationController;
 use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -110,6 +111,13 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
     Route::get('/domains/export', [AdminDomainController::class, 'export'])->name('domains.export');
+
+    Route::get('/hosting-accounts', [HostingAccountController::class, 'index'])->name('hosting-accounts.index');
+    Route::post('/hosting-accounts/import', [HostingAccountController::class, 'import'])->name('hosting-accounts.import');
+    Route::patch('/hosting-accounts/{account}/assign', [HostingAccountController::class, 'assign'])->name('hosting-accounts.assign');
+    Route::post('/hosting-accounts/{account}/suspend', [HostingAccountController::class, 'suspend'])->name('hosting-accounts.suspend');
+    Route::post('/hosting-accounts/{account}/resume', [HostingAccountController::class, 'resume'])->name('hosting-accounts.resume');
+    Route::delete('/hosting-accounts/{account}', [HostingAccountController::class, 'destroy'])->name('hosting-accounts.destroy');
     Route::delete('/domains/{domain}', [AdminDomainController::class, 'destroy'])->name('domains.destroy');
 
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
