@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Support\Activity;
 use App\Support\Notifier;
 use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +58,7 @@ class SettingsController extends Controller
         Settings::set('mail_from_address', (string) ($data['from_address'] ?? ''));
         Settings::set('mail_from_name', (string) ($data['from_name'] ?? ''));
         Settings::set('admin_email', (string) ($data['admin_email'] ?? ''));
+        Activity::log('settings.updated', 'Email settings saved (mailer: '.$data['mailer'].').');
 
         return back()->with('status', 'Email settings saved.');
     }

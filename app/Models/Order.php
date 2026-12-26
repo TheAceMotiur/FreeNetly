@@ -18,6 +18,7 @@ class Order extends Model
         'item_name',
         'amount',
         'status',
+        'renews_at',
         'meta',
     ];
 
@@ -29,6 +30,7 @@ class Order extends Model
         return [
             'amount' => 'decimal:2',
             'meta' => 'array',
+            'renews_at' => 'datetime',
         ];
     }
 

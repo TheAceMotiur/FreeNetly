@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Domain;
+use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -20,6 +21,7 @@ class DomainController extends Controller
     {
         $name = $domain->name;
         $domain->delete();
+        Activity::log('domain.released', 'Released domain '.$name);
 
         return back()->with('status', $name.' is released and can be sold again.');
     }

@@ -76,7 +76,12 @@
                                 <span class="muted">—</span>
                             @endforelse
                         </td>
-                        <td class="num">${{ number_format((float) $invoice->amount, 2) }}</td>
+                        <td class="num">
+                            ${{ number_format((float) $invoice->amount, 2) }}
+                            @if ($invoice->paymentMethodLabel())
+                                <div class="cell-sub">{{ $invoice->paymentMethodLabel() }}@if ($invoice->payment_reference) · {{ $invoice->payment_reference }}@endif</div>
+                            @endif
+                        </td>
                         <td class="num muted">{{ $invoice->due_date?->format('M j, Y') ?? '—' }}</td>
                         <td>
                             <span class="badge badge-{{ $invoice->status === 'paid' ? 'active' : ($invoice->status === 'cancelled' ? 'cancelled' : 'pending') }}">{{ $invoice->statusLabel() }}</span>

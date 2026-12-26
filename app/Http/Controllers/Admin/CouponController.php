@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Coupon;
+use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -25,6 +26,7 @@ class CouponController extends Controller
         $data = $this->validated($request);
 
         Coupon::create($data);
+        Activity::log('coupon.created', 'Created promo code '.$data['code']);
 
         return redirect()->route('admin.coupons.index')
             ->with('status', 'Promo code '.$data['code'].' created.');
@@ -33,6 +35,7 @@ class CouponController extends Controller
     public function toggle(Coupon $coupon): RedirectResponse
     {
         $coupon->update(['is_active' => ! $coupon->is_active]);
+        Activity::log('coupon.toggled', 'Promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'inactive').'.');
 
         return back()->with('status', 'Promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'inactive').'.');
     }
@@ -41,6 +44,7 @@ class CouponController extends Controller
     {
         $code = $coupon->code;
         $coupon->delete();
+        Activity::log('coupon.deleted', 'Deleted promo code '.$code);
 
         return back()->with('status', 'Promo code '.$code.' deleted.');
     }

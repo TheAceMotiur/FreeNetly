@@ -66,6 +66,7 @@
                             <th>Amount</th>
                             <th>Status</th>
                             <th>Date</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -75,15 +76,33 @@
                                 <td>
                                     <div class="cell-title">{{ $order->item_name }}</div>
                                     @if ($order->type === 'hosting')
-                                        <div class="cell-sub">{{ $order->domain ? $order->domain.' · ' : '' }}Monthly billing</div>
+                                        @php
+                                            $hostingNote = $order->domain ? $order->domain.' · Monthly billing' : 'Monthly billing';
+                                            if ($order->status === 'active') {
+                                                $hostingNote .= empty($order->meta['renewal'])
+                                                    ? ' · Renews '.($order->renews_at ?? $order->created_at->copy()->addMonth())->format('M j, Y')
+                                                    : ' · Renewal invoice';
+                                            }
+                                        @endphp
+                                        <div class="cell-sub">{{ $hostingNote }}</div>
                                     @else
-                                        <div class="cell-sub">{{ $order->meta['years'] ?? 1 }} year registration</div>
+                                        <div class="cell-sub">{{ $order->meta['years'] ?? 1 }} year {{ ! empty($order->meta['renewal']) ? 'renewal' : 'registration' }}</div>
                                     @endif
                                 </td>
                                 <td><span class="badge">{{ $order->type }}</span></td>
                                 <td class="num">${{ number_format((float) $order->amount, 2) }}</td>
                                 <td><span class="badge badge-{{ $order->status }}">{{ $order->statusLabel() }}</span></td>
                                 <td class="num muted">{{ $order->created_at->format('M j, Y') }}</td>
+                                <td>
+                                    @if ($order->type === 'hosting' && $order->status === 'active' && empty($order->meta['renewal']))
+                                        <form method="POST" action="{{ route('renewals.order', $order) }}">
+                                            @csrf
+                                            <button type="submit" class="btn btn-outline btn-sm">Renew</button>
+                                        </form>
+                                    @else
+                                        <span class="muted">—</span>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -91,7 +110,7 @@
             </div>
         @endif
 
-        <p class="hint" style="margin-top: 14px;">New orders stay pending until our team confirms them. Payment is handled by our team after you order.</p>
+        <p class="hint" style="margin-top: 14px;">New orders stay pending until our team confirms them. Payment is handled by our team after you order. Click Renew on an active service to get a renewal invoice. The service is extended when the invoice is paid.</p>
     </div>
 </section>
 
@@ -115,6 +134,7 @@
                             <th>Status</th>
                             <th>Registered</th>
                             <th>Expires</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -124,6 +144,16 @@
                                 <td><span class="badge badge-{{ $domain->status === 'active' ? 'active' : 'pending' }}">{{ $domain->status }}</span></td>
                                 <td class="num muted">{{ $domain->registered_at?->format('M j, Y') ?? '—' }}</td>
                                 <td class="num muted">{{ $domain->expires_at?->format('M j, Y') ?? '—' }}</td>
+                                <td>
+                                    @if ($domain->status === 'active')
+                                        <form method="POST" action="{{ route('renewals.domain', $domain) }}">
+                                            @csrf
+                                            <button type="submit" class="btn btn-outline btn-sm">Renew</button>
+                                        </form>
+                                    @else
+                                        <span class="muted">—</span>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>

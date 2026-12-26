@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Mail\ContactMessage;
 use App\Mail\InvoicePaid;
 use App\Mail\InvoiceReminder;
 use App\Mail\OrderPlaced;
@@ -69,6 +70,19 @@ class Notifier
 
             if ($email) {
                 Mail::to($email)->send(new InvoiceReminder($invoice));
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    public static function contactMessage(string $name, string $email, string $topic, string $body): void
+    {
+        try {
+            $admin = self::adminEmail();
+
+            if ($admin !== '') {
+                Mail::to($admin)->send(new ContactMessage($name, $email, $topic, $body));
             }
         } catch (Throwable $exception) {
             report($exception);

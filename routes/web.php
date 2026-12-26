@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityController;
+use App\Http\Controllers\Admin\ArticleController;
 use App\Http\Controllers\Admin\CouponController as AdminCouponController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -16,6 +18,9 @@ use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\ContactController;
+use App\Http\Controllers\KbController;
+use App\Http\Controllers\RenewalController;
 use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\HomeController;
@@ -29,6 +34,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/hosting', [HostingController::class, 'index'])->name('hosting.index');
 Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
+Route::get('/help', [KbController::class, 'index'])->name('kb.index');
+Route::get('/help/{article}', [KbController::class, 'show'])->name('kb.show');
+Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
+Route::post('/contact', [ContactController::class, 'send'])->name('contact.send');
 
 // Cart (works for guests too; checkout needs a login)
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
@@ -60,6 +69,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
     Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
+
+    Route::post('/domains/{domain}/renew', [RenewalController::class, 'domain'])->name('renewals.domain');
+    Route::post('/orders/{order}/renew', [RenewalController::class, 'order'])->name('renewals.order');
 
     Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
     Route::post('/cart/checkout', [CartController::class, 'place'])->name('cart.place');
@@ -103,6 +115,14 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
     Route::patch('/invoices/{invoice}/status', [AdminInvoiceController::class, 'updateStatus'])->name('invoices.status');
     Route::post('/invoices/{invoice}/remind', [AdminInvoiceController::class, 'remind'])->name('invoices.remind');
+    Route::post('/invoices/{invoice}/payment', [AdminInvoiceController::class, 'updatePayment'])->name('invoices.payment');
+
+    Route::get('/articles', [ArticleController::class, 'index'])->name('articles.index');
+    Route::get('/articles/create', [ArticleController::class, 'create'])->name('articles.create');
+    Route::post('/articles', [ArticleController::class, 'store'])->name('articles.store');
+    Route::get('/articles/{article}/edit', [ArticleController::class, 'edit'])->name('articles.edit');
+    Route::put('/articles/{article}', [ArticleController::class, 'update'])->name('articles.update');
+    Route::delete('/articles/{article}', [ArticleController::class, 'destroy'])->name('articles.destroy');
 
     Route::get('/coupons', [AdminCouponController::class, 'index'])->name('coupons.index');
     Route::post('/coupons', [AdminCouponController::class, 'store'])->name('coupons.store');
@@ -115,6 +135,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::patch('/tickets/{ticket}/status', [AdminTicketController::class, 'updateStatus'])->name('tickets.status');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');
 
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
     Route::post('/integrations/resellerclub', [IntegrationController::class, 'updateResellerClub'])->name('integrations.resellerclub.update');

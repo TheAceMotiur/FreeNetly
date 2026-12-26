@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -34,6 +35,7 @@ class CustomerController extends Controller
         }
 
         $user->update(['is_admin' => ! $user->is_admin]);
+        Activity::log('customer.admin', $user->name.($user->is_admin ? ' became an administrator.' : ' lost administrator access.'), ['user_id' => $user->id]);
 
         return back()->with('status', $user->name.($user->is_admin ? ' is now an administrator.' : ' is no longer an administrator.'));
     }

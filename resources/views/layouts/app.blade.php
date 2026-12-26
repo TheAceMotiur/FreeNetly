@@ -76,6 +76,7 @@
                     <ul>
                         <li><a href="{{ route('hosting.index') }}">Web hosting</a></li>
                         <li><a href="{{ route('domains.index') }}">Domain names</a></li>
+                        <li><a href="{{ route('kb.index') }}">Help center</a></li>
                         <li><a href="{{ route('home') }}#features">Features</a></li>
                     </ul>
                 </div>
@@ -99,7 +100,8 @@
                     <ul>
                         <li><a href="{{ route('home') }}#features">Why OneNetly</a></li>
                         <li><a href="{{ route('hosting.index') }}">Pricing</a></li>
-                        <li><a href="mailto:hello@onenetly.test">Contact</a></li>
+                        <li><a href="{{ route('kb.index') }}">Help center</a></li>
+                        <li><a href="{{ route('contact.show') }}">Contact</a></li>
                     </ul>
                 </div>
             </div>

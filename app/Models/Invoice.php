@@ -10,6 +10,14 @@ class Invoice extends Model
 {
     public const STATUSES = ['unpaid', 'paid', 'cancelled'];
 
+    public const PAYMENT_METHODS = [
+        'bank_transfer' => 'Bank transfer',
+        'card' => 'Card',
+        'paypal' => 'PayPal',
+        'cash' => 'Cash',
+        'other' => 'Other',
+    ];
+
     protected $fillable = [
         'user_id',
         'number',
@@ -21,6 +29,9 @@ class Invoice extends Model
         'paid_at',
         'cancelled_at',
         'reminded_at',
+        'payment_method',
+        'payment_reference',
+        'payment_note',
         'notes',
     ];
 
@@ -54,6 +65,15 @@ class Invoice extends Model
         return ucfirst($this->status);
     }
 
+    public function paymentMethodLabel(): ?string
+    {
+        if (! $this->payment_method) {
+            return null;
+        }
+
+        return self::PAYMENT_METHODS[$this->payment_method] ?? ucfirst(str_replace('_', ' ', $this->payment_method));
+    }
+
     /**
      * Cancel every pending order on this invoice and release reserved domains.
      * Returns the number of orders that were cancelled.
@@ -65,6 +85,58 @@ class Invoice extends Model
         foreach ($this->orders()->where('status', 'pending')->get() as $order) {
             Domain::where('order_id', $order->id)->where('status', 'pending')->delete();
             $order->update(['status' => 'cancelled']);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Apply paid renewal orders: extend domain expiry dates and hosting renewal dates.
+     * Returns the number of renewal orders that were applied.
+     */
+    public function applyRenewals(): int
+    {
+        $count = 0;
+
+        foreach ($this->orders()->where('status', 'pending')->get() as $order) {
+            $meta = $order->meta ?? [];
+
+            if (empty($meta['renewal'])) {
+                continue;
+            }
+
+            $targetId = $meta['target_id'] ?? null;
+            $years = max(1, (int) ($meta['years'] ?? 1));
+
+            if (($meta['target_type'] ?? null) === 'domain') {
+                $domain = Domain::find($targetId);
+
+                if ($domain && $domain->user_id === $order->user_id) {
+                    $base = $domain->expires_at && $domain->expires_at->isFuture()
+                        ? $domain->expires_at->copy()
+                        : now();
+
+                    $domain->update(['expires_at' => $base->addYears($years)]);
+                }
+            } elseif (($meta['target_type'] ?? null) === 'hosting') {
+                $original = Order::find($targetId);
+
+                if ($original && $original->user_id === $order->user_id) {
+                    $base = $original->renews_at && $original->renews_at->isFuture()
+                        ? $original->renews_at->copy()
+                        : now();
+
+                    $original->update(['renews_at' => $base->addMonth()]);
+
+                    if ($order->hosting_plan_id === null) {
+                        $order->hosting_plan_id = $original->hosting_plan_id;
+                    }
+                }
+            }
+
+            $order->status = 'active';
+            $order->save();
             $count++;
         }
 

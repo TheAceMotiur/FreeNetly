@@ -8,6 +8,7 @@ use App\Models\Domain;
 use App\Models\Order;
 use App\Services\FreeNetlyClient;
 use App\Services\ResellerClubClient;
+use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -115,8 +116,19 @@ class OrderController extends Controller
                 }
             }
 
-            $order->update(['status' => $new, 'meta' => $meta]);
+            $update = ['status' => $new, 'meta' => $meta];
+
+            if ($order->type === 'hosting' && $new === 'active' && ! $order->renews_at) {
+                $update['renews_at'] = now()->addMonth();
+            }
+
+            $order->update($update);
         });
+
+        Activity::log('order.status', 'Order #'.$order->id.' ('.$order->item_name.') changed from '.$original.' to '.$new, [
+            'order_id' => $order->id,
+            'to' => $new,
+        ]);
 
         $message = 'Order #'.$order->id.' is now '.$new.'.';
 

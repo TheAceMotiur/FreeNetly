@@ -6,6 +6,7 @@ use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Services\FreeNetlyClient;
 use App\Services\ResellerClubClient;
+use App\Support\Activity;
 use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -69,6 +70,8 @@ class IntegrationController extends Controller
             Settings::set('freenetly_token', (string) $data['token']);
         }
 
+        Activity::log('integration.freenetly', 'Saved FreeNetly panel details.');
+
         return back()->with('status', 'FreeNetly details saved.');
     }
 
@@ -91,6 +94,8 @@ class IntegrationController extends Controller
         Settings::set('resellerclub_env', (string) $data['environment']);
         Settings::set('resellerclub_ns1', (string) ($data['ns1'] ?? ''));
         Settings::set('resellerclub_ns2', (string) ($data['ns2'] ?? ''));
+
+        Activity::log('integration.resellerclub', 'Saved ResellerClub details ('.$data['environment'].').');
 
         return back()->with('status', 'ResellerClub details saved.');
     }

@@ -7,7 +7,7 @@
     <div class="wrap">
         <span class="eyebrow">Support</span>
         <h1>Open a new ticket.</h1>
-        <p>Tell us what you need help with. Add as much detail as you can.</p>
+        <p>Tell us what you need help with. Add as much detail as you can. Many answers are already in the <a href="{{ route('kb.index') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">help center</a>.</p>
     </div>
 </section>
 

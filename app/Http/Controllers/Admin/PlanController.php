@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\HostingPlan;
+use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -26,7 +27,8 @@ class PlanController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        HostingPlan::create($this->validated($request));
+        $plan = HostingPlan::create($this->validated($request));
+        Activity::log('plan.created', 'Created hosting plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan created.');
     }
@@ -39,13 +41,16 @@ class PlanController extends Controller
     public function update(Request $request, HostingPlan $plan): RedirectResponse
     {
         $plan->update($this->validated($request));
+        Activity::log('plan.updated', 'Updated hosting plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan updated.');
     }
 
     public function destroy(HostingPlan $plan): RedirectResponse
     {
+        $name = $plan->name;
         $plan->delete();
+        Activity::log('plan.deleted', 'Deleted hosting plan "'.$name.'"');
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan deleted.');
     }

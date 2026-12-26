@@ -77,6 +77,18 @@
                             <dt>Cancelled on</dt>
                             <dd>{{ $invoice->cancelled_at->format('M j, Y') }}</dd>
                         @endif
+                        @if ($invoice->paymentMethodLabel())
+                            <dt>Payment method</dt>
+                            <dd>{{ $invoice->paymentMethodLabel() }}</dd>
+                        @endif
+                        @if ($invoice->payment_reference)
+                            <dt>Reference</dt>
+                            <dd>{{ $invoice->payment_reference }}</dd>
+                        @endif
+                        @if ($invoice->payment_note)
+                            <dt>Payment note</dt>
+                            <dd style="white-space: pre-line;">{{ $invoice->payment_note }}</dd>
+                        @endif
                     </dl>
                 </div>
             </div>
@@ -139,6 +151,39 @@
 
             <p class="hint" style="margin-top: 22px;">Questions about this invoice? Open a support ticket from your dashboard.</p>
         </div>
+
+        @if (auth()->user()->is_admin)
+            <form method="POST" action="{{ route('admin.invoices.payment', $invoice) }}" class="card no-print" style="max-width: 820px; margin-top: 22px;">
+                @csrf
+                <span class="eyebrow">Payment details</span>
+                <p class="hint" style="margin-top: 8px;">The customer sees these details on this invoice. Set the invoice status to paid from Admin → Invoices.</p>
+                <div class="form-grid" style="margin-top: 16px;">
+                    <div class="field">
+                        <label for="payment_method">Method</label>
+                        <select id="payment_method" name="payment_method" class="select">
+                            <option value="">— Not set —</option>
+                            @foreach (\App\Models\Invoice::PAYMENT_METHODS as $value => $label)
+                                <option value="{{ $value }}" @selected(old('payment_method', $invoice->payment_method) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        @error('payment_method') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="field">
+                        <label for="payment_reference">Reference</label>
+                        <input id="payment_reference" type="text" name="payment_reference" value="{{ old('payment_reference', $invoice->payment_reference) }}" class="input" maxlength="190" placeholder="Transaction ID or transfer note">
+                        @error('payment_reference') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="field full">
+                        <label for="payment_note">Note</label>
+                        <textarea id="payment_note" name="payment_note" class="input" rows="3" maxlength="1000">{{ old('payment_note', $invoice->payment_note) }}</textarea>
+                        @error('payment_note') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+                <div class="form-actions" style="margin-top: 16px;">
+                    <button type="submit" class="btn btn-outline btn-sm">Save payment details</button>
+                </div>
+            </form>
+        @endif
     </div>
 </section>
 @endsection
