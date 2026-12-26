@@ -92,7 +92,39 @@
 
                 <aside class="card">
                     <span class="eyebrow">Summary</span>
-                    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border-soft);">
+
+                    @if ($coupon)
+                        <div style="margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 12px;">
+                            <div style="font-size: 14px;">Code <b class="mono">{{ $coupon->code }}</b> applied</div>
+                            <div class="hint" style="margin-top: 4px;">You save ${{ number_format($discount, 2) }}.</div>
+                            <form method="POST" action="{{ route('cart.coupon.remove') }}" style="margin-top: 10px;">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-outline btn-sm">Remove code</button>
+                            </form>
+                        </div>
+                    @else
+                        <form method="POST" action="{{ route('cart.coupon.apply') }}" style="margin-top: 16px;">
+                            @csrf
+                            <div class="field" style="margin-bottom: 10px;">
+                                <label for="coupon_code">Promo code</label>
+                                <input id="coupon_code" type="text" name="code" class="input" placeholder="SAVE10" maxlength="50" style="text-transform: uppercase;">
+                            </div>
+                            <button type="submit" class="btn btn-outline btn-sm">Apply code</button>
+                        </form>
+                    @endif
+
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-soft);">
+                        <span class="muted">Subtotal</span>
+                        <span class="mono">${{ number_format($subtotal, 2) }}</span>
+                    </div>
+                    @if ($discount > 0)
+                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                            <span class="muted">Discount</span>
+                            <span class="mono">-${{ number_format($discount, 2) }}</span>
+                        </div>
+                    @endif
+                    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                         <span class="muted" style="font-size: 14px;">Total due today</span>
                         <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
                     </div>

@@ -1,0 +1,92 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Support\Notifier;
+use App\Support\Settings;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\View\View;
+use Throwable;
+
+class SettingsController extends Controller
+{
+    public function index(): View
+    {
+        return view('admin.settings.index', [
+            'mail' => [
+                'mailer' => Settings::get('mail_mailer', (string) config('mail.default')),
+                'host' => Settings::get('mail_host', (string) config('mail.mailers.smtp.host')),
+                'port' => Settings::get('mail_port', (string) config('mail.mailers.smtp.port')),
+                'username' => Settings::get('mail_username', (string) config('mail.mailers.smtp.username')),
+                'has_password' => Settings::get('mail_password') !== null,
+                'encryption' => Settings::get('mail_encryption', 'tls'),
+                'from_address' => Settings::get('mail_from_address', (string) config('mail.from.address')),
+                'from_name' => Settings::get('mail_from_name', (string) config('mail.from.name')),
+            ],
+            'adminEmail' => Notifier::adminEmail(),
+        ]);
+    }
+
+    public function update(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'mailer' => ['required', 'in:log,smtp'],
+            'host' => ['nullable', 'string', 'max:255'],
+            'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'username' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'max:500'],
+            'encryption' => ['required', 'in:none,tls,ssl'],
+            'from_address' => ['nullable', 'email', 'max:190'],
+            'from_name' => ['nullable', 'string', 'max:190'],
+            'admin_email' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        Settings::set('mail_mailer', $data['mailer']);
+        Settings::set('mail_host', (string) ($data['host'] ?? ''));
+        Settings::set('mail_port', isset($data['port']) ? (string) $data['port'] : '');
+        Settings::set('mail_username', (string) ($data['username'] ?? ''));
+
+        if (trim((string) ($data['password'] ?? '')) !== '') {
+            Settings::set('mail_password', (string) $data['password']);
+        }
+
+        Settings::set('mail_encryption', $data['encryption']);
+        Settings::set('mail_from_address', (string) ($data['from_address'] ?? ''));
+        Settings::set('mail_from_name', (string) ($data['from_name'] ?? ''));
+        Settings::set('admin_email', (string) ($data['admin_email'] ?? ''));
+
+        return back()->with('status', 'Email settings saved.');
+    }
+
+    public function test(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'to' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        $to = trim((string) ($data['to'] ?? '')) ?: Notifier::adminEmail();
+
+        if ($to === '') {
+            return back()->with('error', 'Add a recipient email first.');
+        }
+
+        try {
+            Mail::raw('This is a test email from OneNetly. Your email settings work.', function ($message) use ($to) {
+                $message->to($to)->subject('OneNetly test email');
+            });
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'Test email failed: '.$exception->getMessage());
+        }
+
+        $hint = config('mail.default') === 'smtp'
+            ? 'Check the inbox.'
+            : 'The log mailer is on, so the email was written to storage/logs/laravel.log.';
+
+        return back()->with('status', 'Test email sent to '.$to.'. '.$hint);
+    }
+}

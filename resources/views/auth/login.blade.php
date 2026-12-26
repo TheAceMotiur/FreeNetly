@@ -26,6 +26,10 @@
                 <input id="password" type="password" name="password" class="input" placeholder="••••••••" required autocomplete="current-password">
             </div>
 
+            <p class="hint" style="margin: 0 0 14px;">
+                <a href="{{ route('password.request') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Forgot password?</a>
+            </p>
+
             <label class="check">
                 <input type="checkbox" name="remember" value="1" @checked(old('remember'))> Remember me
             </label>

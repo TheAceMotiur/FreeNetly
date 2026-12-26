@@ -2,9 +2,13 @@
 
 namespace App\Support;
 
+use App\Models\Coupon;
+
 class Cart
 {
     private const KEY = 'cart';
+
+    private const COUPON_KEY = 'cart_coupon';
 
     /**
      * @return array{domains: list<array{name: string, tld: string, full: string, price: float, years: int}>, plans: list<array{plan_id: int, plan_name: string, domain: string, price: float}>}
@@ -26,7 +30,7 @@ class Cart
         return count($cart['domains']) + count($cart['plans']);
     }
 
-    public static function total(): float
+    public static function subtotal(): float
     {
         $total = 0.0;
 
@@ -39,6 +43,54 @@ class Cart
         }
 
         return round($total, 2);
+    }
+
+    public static function couponCode(): ?string
+    {
+        $code = session(self::COUPON_KEY);
+
+        return is_string($code) && $code !== '' ? $code : null;
+    }
+
+    /**
+     * The saved promo code, only when it can still be used.
+     */
+    public static function coupon(): ?Coupon
+    {
+        $code = self::couponCode();
+
+        if ($code === null) {
+            return null;
+        }
+
+        $coupon = Coupon::where('code', $code)->first();
+
+        if (! $coupon || $coupon->problem(self::subtotal()) !== null) {
+            return null;
+        }
+
+        return $coupon;
+    }
+
+    public static function discount(): float
+    {
+        return self::coupon()?->discountFor(self::subtotal()) ?? 0.0;
+    }
+
+    public static function total(): float
+    {
+        return round(max(0.0, self::subtotal() - self::discount()), 2);
+    }
+
+    public static function setCoupon(?string $code): void
+    {
+        if ($code === null || trim($code) === '') {
+            session()->forget(self::COUPON_KEY);
+
+            return;
+        }
+
+        session([self::COUPON_KEY => strtoupper(trim($code))]);
     }
 
     public static function addDomain(string $name, string $tld, float $price, int $years = 1): void
@@ -108,6 +160,6 @@ class Cart
 
     public static function clear(): void
     {
-        session()->forget(self::KEY);
+        session()->forget([self::KEY, self::COUPON_KEY]);
     }
 }

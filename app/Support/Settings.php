@@ -20,6 +20,7 @@ class Settings
     public const SECRET_KEYS = [
         'freenetly_token',
         'resellerclub_api_key',
+        'mail_password',
     ];
 
     /**
@@ -33,6 +34,12 @@ class Settings
         'resellerclub.reseller_id' => 'resellerclub_reseller_id',
         'resellerclub.api_key' => 'resellerclub_api_key',
         'resellerclub.environment' => 'resellerclub_env',
+        'mail.default' => 'mail_mailer',
+        'mail.mailers.smtp.host' => 'mail_host',
+        'mail.mailers.smtp.username' => 'mail_username',
+        'mail.mailers.smtp.password' => 'mail_password',
+        'mail.from.address' => 'mail_from_address',
+        'mail.from.name' => 'mail_from_name',
     ];
 
     public static function get(string $key, ?string $default = null): ?string
@@ -104,6 +111,22 @@ class Settings
                 $ns1 ?? ($current[0] ?? 'ns1.onenetly.com'),
                 $ns2 ?? ($current[1] ?? 'ns2.onenetly.com'),
             ]))]);
+        }
+
+        $port = self::valueFrom($rows, 'mail_port');
+
+        if ($port !== null) {
+            config(['mail.mailers.smtp.port' => (int) $port]);
+        }
+
+        $encryption = self::valueFrom($rows, 'mail_encryption');
+
+        if ($encryption !== null) {
+            config(['mail.mailers.smtp.scheme' => match (strtolower($encryption)) {
+                'ssl', 'smtps' => 'smtps',
+                'tls', 'smtp' => 'smtp',
+                default => null,
+            }]);
         }
     }
 

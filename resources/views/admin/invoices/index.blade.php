@@ -52,7 +52,7 @@
             <tbody>
                 @foreach ($invoices as $invoice)
                     <tr>
-                        <td class="num" style="font-size: 14px;">{{ $invoice->number }}</td>
+                        <td class="num" style="font-size: 14px;"><a href="{{ route('invoices.show', $invoice) }}" style="text-decoration: underline; text-underline-offset: 3px;">{{ $invoice->number }}</a></td>
                         <td>
                             <div class="cell-title">{{ $invoice->user->name ?? 'Deleted user' }}</div>
                             <div class="cell-sub">{{ $invoice->user->email ?? '' }}</div>

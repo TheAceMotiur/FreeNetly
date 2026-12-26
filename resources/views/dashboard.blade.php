@@ -14,6 +14,7 @@
             <a href="{{ route('invoices.index') }}" class="btn btn-outline btn-sm">Invoices</a>
             <a href="{{ route('tickets.index') }}" class="btn btn-outline btn-sm">Support tickets</a>
             <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">New ticket</a>
+            <a href="{{ route('profile.edit') }}" class="btn btn-outline btn-sm">Profile</a>
         </div>
 
         <div class="mini-stats">

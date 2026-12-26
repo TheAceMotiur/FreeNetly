@@ -47,7 +47,7 @@
                     <tbody>
                         @foreach ($invoices as $invoice)
                             <tr>
-                                <td class="num" style="font-size: 14px;">{{ $invoice->number }}</td>
+                                <td class="num" style="font-size: 14px;"><a href="{{ route('invoices.show', $invoice) }}" style="text-decoration: underline; text-underline-offset: 3px;">{{ $invoice->number }}</a></td>
                                 <td>
                                     @forelse ($invoice->orders as $order)
                                         <div class="cell-title">{{ $order->item_name }}</div>

@@ -33,7 +33,7 @@
 
             <div class="nav-right">
                 @auth
-                    <span class="nav-user">{{ auth()->user()->name }}</span>
+                    <a href="{{ route('profile.edit') }}" class="nav-user" title="Your profile">{{ auth()->user()->name }}</a>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
                         <button type="submit" class="btn btn-outline btn-sm">Log out</button>
@@ -84,6 +84,7 @@
                     <ul>
                         @auth
                             <li><a href="{{ route('dashboard') }}">Dashboard</a></li>
+                            <li><a href="{{ route('profile.edit') }}">Profile</a></li>
                             <li><a href="{{ route('invoices.index') }}">Invoices</a></li>
                             <li><a href="{{ route('tickets.index') }}">Support tickets</a></li>
                             <li><a href="{{ route('admin.dashboard') }}">Admin panel</a></li>

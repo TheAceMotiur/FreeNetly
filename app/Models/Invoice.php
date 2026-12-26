@@ -14,6 +14,8 @@ class Invoice extends Model
         'user_id',
         'number',
         'amount',
+        'discount',
+        'coupon_code',
         'status',
         'due_date',
         'paid_at',
@@ -27,6 +29,7 @@ class Invoice extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'discount' => 'decimal:2',
             'due_date' => 'date',
             'paid_at' => 'datetime',
         ];

@@ -1,0 +1,76 @@
+@extends('layouts.app')
+
+@section('title', 'Profile')
+
+@section('content')
+<section class="page-header">
+    <div class="wrap">
+        <span class="eyebrow">Account</span>
+        <h1>Your profile.</h1>
+        <p>Change your name, email and password.</p>
+    </div>
+</section>
+
+<section class="section-tight">
+    <div class="wrap">
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start;">
+            <div class="card">
+                <span class="eyebrow">Details</span>
+                <h2 style="margin-top: 14px; font-size: 24px;">Profile</h2>
+
+                <form method="POST" action="{{ route('profile.update') }}" style="margin-top: 18px;">
+                    @csrf
+                    @method('PATCH')
+
+                    <div class="field">
+                        <label for="name">Name</label>
+                        <input id="name" type="text" name="name" value="{{ old('name', $user->name) }}" class="input" required maxlength="255" autocomplete="name">
+                        @error('name') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="email">Email</label>
+                        <input id="email" type="email" name="email" value="{{ old('email', $user->email) }}" class="input" required maxlength="255" autocomplete="email">
+                        @error('email') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-light">Save profile</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="card">
+                <span class="eyebrow">Security</span>
+                <h2 style="margin-top: 14px; font-size: 24px;">Change password</h2>
+
+                <form method="POST" action="{{ route('profile.password') }}" style="margin-top: 18px;">
+                    @csrf
+                    @method('PUT')
+
+                    <div class="field">
+                        <label for="current_password">Current password</label>
+                        <input id="current_password" type="password" name="current_password" class="input" required autocomplete="current-password">
+                        @error('current_password') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="password">New password</label>
+                        <input id="password" type="password" name="password" class="input" required autocomplete="new-password" placeholder="At least 8 characters">
+                        @error('password') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="password_confirmation">Confirm new password</label>
+                        <input id="password_confirmation" type="password" name="password_confirmation" class="input" required autocomplete="new-password">
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-light">Change password</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+@endsection
