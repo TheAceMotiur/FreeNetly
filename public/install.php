@@ -1129,27 +1129,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectSelf($self);
     }
 
-    if ($action === 'save_details') {
-        [$values, $errors] = validateDetails($_POST, true);
-
-        if ($errors) {
-            foreach ($errors as $error) {
-                flash('error', $error);
-            }
-            redirectSelf($self);
-        }
-
-        try {
-            envSet($envPath, '', $values);
-            clearConfigCache($basePath);
-            flash('success', 'Details saved to .env.');
-        } catch (Throwable $exception) {
-            flash('error', 'Cannot save .env: '.$exception->getMessage());
-        }
-
-        redirectSelf($self);
-    }
-
     if ($action === 'run_update') {
         try {
             @set_time_limit(900);
@@ -1184,7 +1163,7 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
     <h1><?= $admin ? 'Update your site.' : 'Admin login.' ?></h1>
     <p>
         <?php if ($admin): ?>
-            Signed in as <span class="mono"><?= e($admin['email']) ?></span>. Edit the site details or run the update after you upload new files.
+            Signed in as <span class="mono"><?= e($admin['email']) ?></span>. Run the update after you upload new files.
         <?php else: ?>
             This site is already installed. The installer is locked. Log in with an admin account to update.
         <?php endif; ?>
@@ -1220,70 +1199,13 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
 <?php else: ?>
     <div class="install-card">
         <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
-            <h2 style="margin: 0;">Site details</h2>
+            <h2 style="margin: 0;">Run update</h2>
             <form method="POST" action="<?= e($self) ?>">
                 <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
                 <input type="hidden" name="action" value="logout">
                 <button type="submit" class="btn btn-outline btn-sm">Log out</button>
             </form>
         </div>
-
-        <form method="POST" action="<?= e($self) ?>" style="margin-top: 18px;" autocomplete="off">
-            <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
-            <input type="hidden" name="action" value="save_details">
-            <div class="install-grid">
-                <div class="field">
-                    <label for="site_name">Site name</label>
-                    <input class="input" id="site_name" name="site_name" type="text" maxlength="80" required value="<?= e($_POST['site_name'] ?? ($env['APP_NAME'] ?? 'OneNetly')) ?>">
-                </div>
-                <div class="field">
-                    <label for="app_url">Site URL</label>
-                    <input class="input" id="app_url" name="app_url" type="url" required value="<?= e($_POST['app_url'] ?? ($env['APP_URL'] ?? '')) ?>">
-                </div>
-                <div class="field">
-                    <label for="freenetly_url">FreeNetly panel URL</label>
-                    <input class="input" id="freenetly_url" name="freenetly_url" type="url" placeholder="https://panel.example.com:2087" value="<?= e($_POST['freenetly_url'] ?? ($env['FREENETLY_URL'] ?? '')) ?>">
-                </div>
-                <div class="field">
-                    <label for="freenetly_token">FreeNetly API token</label>
-                    <input class="input" id="freenetly_token" name="freenetly_token" type="password" placeholder="Leave blank to keep current value">
-                </div>
-                <div class="field">
-                    <label for="resellerclub_reseller_id">ResellerClub reseller ID</label>
-                    <input class="input" id="resellerclub_reseller_id" name="resellerclub_reseller_id" type="text" value="<?= e($_POST['resellerclub_reseller_id'] ?? ($env['RESELLERCLUB_RESELLER_ID'] ?? '')) ?>">
-                </div>
-                <div class="field">
-                    <label for="resellerclub_api_key">ResellerClub API key</label>
-                    <input class="input" id="resellerclub_api_key" name="resellerclub_api_key" type="password" placeholder="Leave blank to keep current value">
-                </div>
-                <div class="field">
-                    <label for="resellerclub_env">ResellerClub environment</label>
-                    <select class="select" id="resellerclub_env" name="resellerclub_env">
-                        <?php $currentEnv = $_POST['resellerclub_env'] ?? ($env['RESELLERCLUB_ENV'] ?? 'sandbox'); ?>
-                        <?php foreach (['sandbox', 'test', 'live'] as $option): ?>
-                            <option value="<?= e($option) ?>" <?= $currentEnv === $option ? 'selected' : '' ?>><?= e(ucfirst($option)) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="field"></div>
-                <div class="field">
-                    <label for="resellerclub_ns1">Nameserver 1</label>
-                    <input class="input" id="resellerclub_ns1" name="resellerclub_ns1" type="text" placeholder="Leave blank to keep current value" value="<?= e($_POST['resellerclub_ns1'] ?? ($env['RESELLERCLUB_NS1'] ?? '')) ?>">
-                </div>
-                <div class="field">
-                    <label for="resellerclub_ns2">Nameserver 2</label>
-                    <input class="input" id="resellerclub_ns2" name="resellerclub_ns2" type="text" placeholder="Leave blank to keep current value" value="<?= e($_POST['resellerclub_ns2'] ?? ($env['RESELLERCLUB_NS2'] ?? '')) ?>">
-                </div>
-            </div>
-            <p class="hint" style="margin-top: 14px;">Secrets and empty nameservers are left as they are. Clear the FreeNetly URL field to turn the integration off.</p>
-            <div class="install-actions">
-                <button type="submit" class="btn btn-light">Save details</button>
-            </div>
-        </form>
-    </div>
-
-    <div class="install-card">
-        <h2>Run update</h2>
         <p class="muted" style="font-size: 14px;">Use this after you upload new files. It runs Composer to update the PHP packages, applies new database migrations and clears the cached config, routes and views. Your data is not removed.</p>
         <dl class="kv">
             <dt>Installed</dt>
