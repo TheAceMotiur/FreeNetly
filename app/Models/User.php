@@ -53,4 +53,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Domain::class);
     }
+
+    public function tickets(): HasMany
+    {
+        return $this->hasMany(Ticket::class);
+    }
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class);
+    }
 }

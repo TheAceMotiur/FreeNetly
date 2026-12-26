@@ -18,17 +18,12 @@
             <li>{{ $feature }}</li>
         @endforeach
     </ul>
-    @auth
-        <form method="POST" action="{{ route('hosting.order', $plan) }}">
-            @csrf
-            <div class="field" style="margin-bottom: 10px;">
-                <label for="domain-{{ $plan->id }}-{{ $loop->index }}">Your domain</label>
-                <input id="domain-{{ $plan->id }}-{{ $loop->index }}" type="text" name="domain" value="{{ old('domain') }}" class="input" placeholder="yourname.com" required maxlength="253" autocomplete="off">
-            </div>
-            <button type="submit" class="btn {{ $featured ? 'btn-light' : 'btn-outline' }} btn-block">Get {{ $plan->name }}</button>
-        </form>
-    @else
-        <a href="{{ route('login') }}" class="btn {{ $featured ? 'btn-light' : 'btn-outline' }} btn-block">Start with {{ $plan->name }}</a>
-        <p class="hint" style="text-align:center; margin-top:10px;">Log in to order.</p>
-    @endauth
+    <form method="POST" action="{{ route('cart.plans.add', $plan) }}">
+        @csrf
+        <div class="field" style="margin-bottom: 10px;">
+            <label for="domain-{{ $plan->id }}-{{ $loop->index }}">Your domain</label>
+            <input id="domain-{{ $plan->id }}-{{ $loop->index }}" type="text" name="domain" value="{{ old('domain') }}" class="input" placeholder="yourname.com" required maxlength="253" autocomplete="off">
+        </div>
+        <button type="submit" class="btn {{ $featured ? 'btn-light' : 'btn-outline' }} btn-block">Add {{ $plan->name }} to cart</button>
+    </form>
 </article>

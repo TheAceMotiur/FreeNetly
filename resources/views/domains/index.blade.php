@@ -43,7 +43,12 @@
                             @if ($result['available'])
                                 <span class="badge badge-active">Available</span>
                                 <span class="result-price">${{ number_format($result['price'], 2) }}/yr</span>
-                                <a href="{{ route('domains.checkout', ['name' => $result['name'], 'tld' => $result['tld']]) }}" class="btn btn-light btn-sm">Buy</a>
+                                <form method="POST" action="{{ route('cart.domains.add') }}">
+                                    @csrf
+                                    <input type="hidden" name="name" value="{{ $result['name'] }}">
+                                    <input type="hidden" name="tld" value="{{ $result['tld'] }}">
+                                    <button type="submit" class="btn btn-light btn-sm">Add to cart</button>
+                                </form>
                             @else
                                 <span class="badge badge-cancelled">Taken</span>
                             @endif

@@ -1,0 +1,118 @@
+@extends('layouts.app')
+
+@section('title', 'Checkout')
+
+@section('content')
+<section class="page-header">
+    <div class="wrap">
+        <span class="eyebrow">Checkout</span>
+        <h1>Finish your order.</h1>
+        <p>We create one invoice for all items in your cart.</p>
+    </div>
+</section>
+
+<section class="section-tight">
+    <div class="wrap">
+        @if ($errors->any())
+            <div class="alert alert-error" role="alert">
+                <div>
+                    @foreach ($errors->all() as $error)
+                        <div>{{ $error }}</div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
+        <form method="POST" action="{{ route('cart.place') }}" class="grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start;">
+            @csrf
+
+            <div class="card">
+                @if ($needsContact)
+                    <span class="eyebrow">Registrant contact</span>
+                    <p class="hint" style="margin-top: 10px;">The registrar needs these details for your domain names.</p>
+
+                    <div class="form-grid" style="margin-top: 20px;">
+                        <div class="field">
+                            <label for="contact_name">Full name</label>
+                            <input id="contact_name" type="text" name="contact_name" value="{{ old('contact_name', auth()->user()->name) }}" class="input" required maxlength="100">
+                        </div>
+                        <div class="field">
+                            <label for="contact_email">Email</label>
+                            <input id="contact_email" type="email" name="contact_email" value="{{ old('contact_email', auth()->user()->email) }}" class="input" required maxlength="190">
+                        </div>
+                        <div class="field full">
+                            <label for="contact_company">Company (optional)</label>
+                            <input id="contact_company" type="text" name="contact_company" value="{{ old('contact_company') }}" class="input" maxlength="100" placeholder="Leave empty for a personal registration">
+                        </div>
+                        <div class="field full">
+                            <label for="contact_address">Address</label>
+                            <input id="contact_address" type="text" name="contact_address" value="{{ old('contact_address') }}" class="input" required maxlength="64" placeholder="Street and number">
+                        </div>
+                        <div class="field">
+                            <label for="contact_city">City</label>
+                            <input id="contact_city" type="text" name="contact_city" value="{{ old('contact_city') }}" class="input" required maxlength="64">
+                        </div>
+                        <div class="field">
+                            <label for="contact_state">State or region</label>
+                            <input id="contact_state" type="text" name="contact_state" value="{{ old('contact_state') }}" class="input" required maxlength="64" placeholder="Write N/A if not used">
+                        </div>
+                        <div class="field">
+                            <label for="contact_postal_code">Postal code</label>
+                            <input id="contact_postal_code" type="text" name="contact_postal_code" value="{{ old('contact_postal_code') }}" class="input" required maxlength="16">
+                        </div>
+                        <div class="field">
+                            <label for="contact_country">Country code</label>
+                            <input id="contact_country" type="text" name="contact_country" value="{{ old('contact_country') }}" class="input" required maxlength="2" placeholder="Two letters, e.g. US" style="text-transform: uppercase;">
+                        </div>
+                        <div class="field">
+                            <label for="contact_phone_cc">Phone country code</label>
+                            <input id="contact_phone_cc" type="text" name="contact_phone_cc" value="{{ old('contact_phone_cc') }}" class="input" required maxlength="3" placeholder="e.g. 1" inputmode="numeric">
+                        </div>
+                        <div class="field">
+                            <label for="contact_phone">Phone number</label>
+                            <input id="contact_phone" type="text" name="contact_phone" value="{{ old('contact_phone') }}" class="input" required maxlength="15" placeholder="Digits only" inputmode="numeric">
+                        </div>
+                    </div>
+                @else
+                    <span class="eyebrow">Hosting order</span>
+                    <p class="muted" style="margin-top: 14px;">No registrant details are needed for hosting. We create a pending invoice and our team confirms your order.</p>
+                @endif
+
+                <div class="form-actions" style="margin-top: 22px;">
+                    <button type="submit" class="btn btn-light">Place order</button>
+                    <a href="{{ route('cart.index') }}" class="btn btn-outline">Back to cart</a>
+                </div>
+
+                <p class="hint" style="margin-top: 14px;">The order stays pending until an administrator confirms payment. Domain names are reserved for you right away.</p>
+            </div>
+
+            <aside class="card">
+                <span class="eyebrow">Order summary</span>
+
+                <div style="margin-top: 16px;">
+                    @foreach ($cart['domains'] as $item)
+                        <div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14px;">
+                            <span>{{ $item['full'] }} <span class="muted">· {{ $item['years'] }} yr</span></span>
+                            <span class="mono">${{ number_format($item['price'] * $item['years'], 2) }}</span>
+                        </div>
+                    @endforeach
+
+                    @foreach ($cart['plans'] as $item)
+                        <div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14px;">
+                            <span>{{ $item['plan_name'] }} <span class="muted">· {{ $item['domain'] }} · monthly</span></span>
+                            <span class="mono">${{ number_format($item['price'], 2) }}</span>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-soft);">
+                    <span class="muted" style="font-size: 14px;">Total</span>
+                    <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
+                </div>
+
+                <p class="hint" style="margin-top: 16px;">An invoice is created with this order. You can see it on your invoices page.</p>
+            </aside>
+        </form>
+    </div>
+</section>
+@endsection

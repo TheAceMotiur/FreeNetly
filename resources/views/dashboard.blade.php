@@ -9,6 +9,13 @@
         <h1>Hello, {{ auth()->user()->name }}.</h1>
         <p>Your services, domains and orders in one place.</p>
 
+        <div class="form-actions" style="margin-top: 20px;">
+            <a href="{{ route('cart.index') }}" class="btn btn-light btn-sm">Open cart</a>
+            <a href="{{ route('invoices.index') }}" class="btn btn-outline btn-sm">Invoices</a>
+            <a href="{{ route('tickets.index') }}" class="btn btn-outline btn-sm">Support tickets</a>
+            <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">New ticket</a>
+        </div>
+
         <div class="mini-stats">
             <div class="mini-stat">
                 <b>{{ $orders->where('status', 'active')->count() }}</b>

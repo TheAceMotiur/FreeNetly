@@ -4,20 +4,33 @@ use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
 use App\Http\Controllers\Admin\IntegrationController;
+use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PlanController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingController;
+use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
 
 // Public pages
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/hosting', [HostingController::class, 'index'])->name('hosting.index');
 Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
+
+// Cart (works for guests too; checkout needs a login)
+Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
+Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.domains.add');
+Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
+Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
+Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
 
 // Guest auth
 Route::middleware('guest')->group(function () {
@@ -35,6 +48,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
     Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
+
+    Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
+    Route::post('/cart/checkout', [CartController::class, 'place'])->name('cart.place');
+
+    Route::get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+
+    Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
+    Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
+    Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
+    Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
+    Route::post('/tickets/{ticket}/reply', [TicketController::class, 'reply'])->name('tickets.reply');
 });
 
 // Admin panel (is_admin only)
@@ -56,6 +80,16 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
     Route::patch('/customers/{user}/admin', [CustomerController::class, 'toggleAdmin'])->name('customers.admin');
+
+    Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
+    Route::patch('/invoices/{invoice}/status', [AdminInvoiceController::class, 'updateStatus'])->name('invoices.status');
+
+    Route::get('/tickets', [AdminTicketController::class, 'index'])->name('tickets.index');
+    Route::get('/tickets/{ticket}', [AdminTicketController::class, 'show'])->name('tickets.show');
+    Route::post('/tickets/{ticket}/reply', [AdminTicketController::class, 'reply'])->name('tickets.reply');
+    Route::patch('/tickets/{ticket}/status', [AdminTicketController::class, 'updateStatus'])->name('tickets.status');
+
+    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
 
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
     Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');

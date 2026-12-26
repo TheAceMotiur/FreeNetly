@@ -7,7 +7,7 @@
     <meta name="description" content="@yield('meta_description', 'OneNetly sells fast web hosting and domain names with no hidden fees.')">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
-    <link rel="stylesheet" href="/css/app.css?v=3">
+    <link rel="stylesheet" href="/css/app.css?v=4">
 </head>
 <body>
     <header class="site-header">
@@ -19,8 +19,12 @@
             <div class="nav-links">
                 <a href="{{ route('hosting.index') }}" class="nav-link {{ request()->routeIs('hosting.*') ? 'active' : '' }}">Hosting</a>
                 <a href="{{ route('domains.index') }}" class="nav-link {{ request()->routeIs('domains.*') ? 'active' : '' }}">Domains</a>
+                @php($cartCount = \App\Support\Cart::count())
+                <a href="{{ route('cart.index') }}" class="nav-link {{ request()->routeIs('cart.*') ? 'active' : '' }}">Cart @if ($cartCount > 0)<span class="badge badge-white">{{ $cartCount }}</span>@endif</a>
                 @auth
                     <a href="{{ route('dashboard') }}" class="nav-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">Dashboard</a>
+                    <a href="{{ route('invoices.index') }}" class="nav-link {{ request()->routeIs('invoices.*') ? 'active' : '' }}">Invoices</a>
+                    <a href="{{ route('tickets.index') }}" class="nav-link {{ request()->routeIs('tickets.*') ? 'active' : '' }}">Support</a>
                     @if (auth()->user()->is_admin)
                         <a href="{{ route('admin.dashboard') }}" class="nav-link {{ request()->routeIs('admin.*') ? 'active' : '' }}">Admin</a>
                     @endif
@@ -80,6 +84,8 @@
                     <ul>
                         @auth
                             <li><a href="{{ route('dashboard') }}">Dashboard</a></li>
+                            <li><a href="{{ route('invoices.index') }}">Invoices</a></li>
+                            <li><a href="{{ route('tickets.index') }}">Support tickets</a></li>
                             <li><a href="{{ route('admin.dashboard') }}">Admin panel</a></li>
                         @else
                             <li><a href="{{ route('login') }}">Log in</a></li>

@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Ticket;
+use App\Support\Notifier;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class TicketController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $status = $request->query('status');
+        $status = in_array($status, Ticket::STATUSES, true) ? $status : null;
+
+        $tickets = Ticket::with('user')
+            ->withCount('messages')
+            ->when($status, fn ($query) => $query->where('status', $status))
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
+        return view('admin.tickets.index', [
+            'tickets' => $tickets,
+            'status' => $status,
+            'counts' => Ticket::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
+        ]);
+    }
+
+    public function show(Ticket $ticket): View
+    {
+        return view('admin.tickets.show', [
+            'ticket' => $ticket->load(['messages.user', 'user']),
+        ]);
+    }
+
+    public function reply(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:5000'],
+        ]);
+
+        $message = $ticket->messages()->create([
+            'user_id' => $request->user()->id,
+            'body' => $data['body'],
+            'is_staff' => true,
+        ]);
+
+        $ticket->update(['status' => 'answered']);
+        $ticket->load('user');
+        Notifier::ticketActivity($ticket, $message);
+
+        return back()->with('status', 'Your reply is sent to the customer.');
+    }
+
+    public function updateStatus(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $data = $request->validate([
+            'status' => ['required', Rule::in(Ticket::STATUSES)],
+        ]);
+
+        $ticket->update(['status' => $data['status']]);
+
+        return back()->with('status', 'Ticket #'.$ticket->id.' is now '.$data['status'].'.');
+    }
+}

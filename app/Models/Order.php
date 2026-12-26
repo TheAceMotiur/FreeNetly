@@ -10,6 +10,7 @@ class Order extends Model
     public const STATUSES = ['pending', 'active', 'cancelled'];
 
     protected $fillable = [
+        'invoice_id',
         'user_id',
         'hosting_plan_id',
         'type',
@@ -34,6 +35,11 @@ class Order extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class);
     }
 
     public function statusLabel(): string
