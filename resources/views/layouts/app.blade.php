@@ -19,10 +19,7 @@
             <div class="nav-links">
                 <a href="{{ route('hosting.index') }}" class="nav-link {{ request()->routeIs('hosting.*') ? 'active' : '' }}">Hosting</a>
                 <a href="{{ route('domains.index') }}" class="nav-link {{ request()->routeIs('domains.*') ? 'active' : '' }}">Domains</a>
-                @php($cartCount = \App\Support\Cart::count())
-                <a href="{{ route('cart.index') }}" class="nav-link {{ request()->routeIs('cart.*') ? 'active' : '' }}">Cart @if ($cartCount > 0)<span class="badge badge-white">{{ $cartCount }}</span>@endif</a>
                 @auth
-                    <a href="{{ route('dashboard') }}" class="nav-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">Dashboard</a>
                     <a href="{{ route('invoices.index') }}" class="nav-link {{ request()->routeIs('invoices.*') ? 'active' : '' }}">Invoices</a>
                     <a href="{{ route('tickets.index') }}" class="nav-link {{ request()->routeIs('tickets.*') ? 'active' : '' }}">Support</a>
                     @if (auth()->user()->is_admin)
@@ -32,7 +29,10 @@
             </div>
 
             <div class="nav-right">
+                @php($cartCount = \App\Support\Cart::count())
+                <a href="{{ route('cart.index') }}" class="nav-link {{ request()->routeIs('cart.*') ? 'active' : '' }}">Cart @if ($cartCount > 0)<span class="badge badge-white">{{ $cartCount }}</span>@endif</a>
                 @auth
+                    <a href="{{ route('dashboard') }}" class="nav-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">Dashboard</a>
                     <a href="{{ route('profile.edit') }}" class="nav-user" title="Your profile">{{ auth()->user()->name }}</a>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
