@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->append(\App\Http\Middleware\NormalizeInternalUrls::class);
+
+        // Polar webhooks are signed, not form posts.
+        $middleware->validateCsrfTokens(except: ['webhooks/polar']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

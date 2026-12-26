@@ -264,6 +264,150 @@ class FreeNetlyClient
         return $url;
     }
 
+    /**
+     * Hosting packages offered by the panel.
+     *
+     * WHM: listpkgs. FreeNetly API: GET /api/v1/packages (panel v1.51.0-beta.11+).
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    public function packages(): array
+    {
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $data = $this->whm('listpkgs', ['want' => 'creatable']);
+                $rows = $data['data']['pkg'] ?? [];
+
+                if (! is_array($rows)) {
+                    return [];
+                }
+
+                $packages = [];
+
+                foreach ($rows as $row) {
+                    $name = is_array($row) ? trim((string) ($row['name'] ?? '')) : trim((string) $row);
+
+                    if ($name !== '') {
+                        $packages[] = ['id' => $name, 'name' => $name];
+                    }
+                }
+
+                return $packages;
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        try {
+            $data = $this->send('GET', '/api/v1/packages');
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw new IntegrationException('This panel has no packages API. Update the FreeNetly panel to v1.51.0-beta.11 or newer, or connect WHM on port 2087.');
+            }
+
+            throw $exception;
+        }
+
+        $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
+        $packages = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $id = trim((string) ($row['id'] ?? ''));
+            $name = trim((string) ($row['name'] ?? ''));
+
+            if ($id !== '' && $name !== '') {
+                $packages[] = ['id' => $id, 'name' => $name];
+            }
+        }
+
+        return $packages;
+    }
+
+    /**
+     * Create a hosting account on the panel.
+     *
+     * WHM: createacct. FreeNetly API: POST /api/v1/accounts with package_id from
+     * the synced packages list.
+     *
+     * @param  array{domain: string, username: string, name: string, email: string, password: string, package: string}  $data
+     * @return array<string, mixed>
+     */
+    public function createAccount(array $data): array
+    {
+        $domain = strtolower(trim($data['domain']));
+        $username = trim($data['username']);
+        $name = trim($data['name']);
+        $email = trim($data['email']);
+        $password = (string) $data['password'];
+        $package = trim((string) ($data['package'] ?? ''));
+
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $response = $this->whm('createacct', [
+                    'username' => $username,
+                    'domain' => $domain,
+                    'plan' => $package !== '' ? $package : 'default',
+                    'contactemail' => $email,
+                    'password' => $password,
+                    'maxpark' => 1,
+                    'maxaddon' => 0,
+                ]);
+
+                $result = $response['data'] ?? [];
+
+                return [
+                    'id' => $username,
+                    'name' => $username,
+                    'domain' => $domain,
+                    'email' => $email,
+                    'package' => $package,
+                    'ip' => is_array($result) ? (string) ($result['ip'] ?? '') : '',
+                ];
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        $packageRow = \App\Models\WhmPackage::where('name', $package)->first();
+
+        if (! $packageRow || ! ctype_digit((string) $packageRow->remote_id)) {
+            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
+        }
+
+        $response = $this->send('POST', '/api/v1/accounts', [
+            'domain' => $domain,
+            'username' => $username,
+            'name' => $name !== '' ? $name : $username,
+            'email' => $email,
+            'password' => $password,
+            'package_id' => (int) $packageRow->remote_id,
+        ]);
+
+        $account = is_array($response['data'] ?? null) ? $response['data'] : [];
+        $accountPackage = $account['package'] ?? $package;
+
+        return [
+            'id' => (string) ($account['id'] ?? $username),
+            'name' => (string) ($account['name'] ?? $account['username'] ?? $username),
+            'domain' => (string) ($account['domain'] ?? $domain),
+            'email' => (string) ($account['email'] ?? $email),
+            'package' => is_array($accountPackage) ? (string) ($accountPackage['name'] ?? $package) : (string) $accountPackage,
+            'ip' => '',
+        ];
+    }
+
     public function suspendAccount(int|string $accountId): string
     {
         if ($this->usesWhm() && ! $this->legacyFallback) {

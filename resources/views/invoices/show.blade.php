@@ -31,6 +31,12 @@
             <a href="{{ auth()->user()->is_admin ? route('admin.invoices.index') : route('invoices.index') }}" class="btn btn-outline btn-sm">Back to invoices</a>
             <button type="button" class="btn btn-light btn-sm" onclick="window.print()">Print / Save PDF</button>
             @if ($invoice->user_id === auth()->id() && $invoice->status === 'unpaid')
+                @if ($polarReady ?? false)
+                    <form method="POST" action="{{ route('invoices.pay', $invoice) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-light btn-sm">Pay ${{ number_format((float) $invoice->amount, 2) }} with Polar</button>
+                    </form>
+                @endif
                 <form method="POST" action="{{ route('invoices.cancel', $invoice) }}" onsubmit="return confirm('Cancel invoice {{ $invoice->number }}? Pending orders on it are cancelled too.');">
                     @csrf
                     <button type="submit" class="btn btn-outline btn-sm">Cancel invoice</button>

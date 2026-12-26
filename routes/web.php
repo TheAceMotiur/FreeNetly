@@ -29,6 +29,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingController;
 use App\Http\Controllers\HostingLoginController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
@@ -41,6 +42,9 @@ Route::get('/help', [KbController::class, 'index'])->name('kb.index');
 Route::get('/help/{article}', [KbController::class, 'show'])->name('kb.show');
 Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
 Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:6,1')->name('contact.send');
+
+// Polar payment webhook (signature checked in the controller)
+Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');
 
 // Cart (works for guests too; checkout needs a login)
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
@@ -85,6 +89,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
+    Route::post('/invoices/{invoice}/pay', [InvoiceController::class, 'pay'])->middleware('throttle:30,1')->name('invoices.pay');
     Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -167,6 +172,9 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
     Route::post('/integrations/resellerclub', [IntegrationController::class, 'updateResellerClub'])->name('integrations.resellerclub.update');
     Route::post('/integrations/freenetly/test', [IntegrationController::class, 'testPanel'])->name('integrations.freenetly.test');
+    Route::post('/integrations/freenetly/packages/sync', [IntegrationController::class, 'syncPackages'])->name('integrations.freenetly.packages.sync');
+    Route::post('/integrations/polar', [IntegrationController::class, 'updatePolar'])->name('integrations.polar.update');
+    Route::post('/integrations/polar/test', [IntegrationController::class, 'testPolar'])->name('integrations.polar.test');
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
     Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');

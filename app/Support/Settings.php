@@ -22,6 +22,8 @@ class Settings
         'freenetly_password',
         'resellerclub_api_key',
         'mail_password',
+        'polar_access_token',
+        'polar_webhook_secret',
     ];
 
     /**
@@ -38,6 +40,10 @@ class Settings
         'resellerclub.reseller_id' => 'resellerclub_reseller_id',
         'resellerclub.api_key' => 'resellerclub_api_key',
         'resellerclub.environment' => 'resellerclub_env',
+        'polar.access_token' => 'polar_access_token',
+        'polar.webhook_secret' => 'polar_webhook_secret',
+        'polar.environment' => 'polar_environment',
+        'polar.product_id' => 'polar_product_id',
         'mail.default' => 'mail_mailer',
         'mail.mailers.smtp.host' => 'mail_host',
         'mail.mailers.smtp.username' => 'mail_username',

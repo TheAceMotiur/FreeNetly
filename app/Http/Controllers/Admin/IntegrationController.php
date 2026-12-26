@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
+use App\Models\WhmPackage;
 use App\Services\FreeNetlyClient;
+use App\Services\PolarClient;
 use App\Services\ResellerClubClient;
 use App\Support\Activity;
 use App\Support\Settings;
@@ -14,7 +16,7 @@ use Illuminate\View\View;
 
 class IntegrationController extends Controller
 {
-    public function index(FreeNetlyClient $freenetly, ResellerClubClient $resellerclub): View
+    public function index(FreeNetlyClient $freenetly, ResellerClubClient $resellerclub, PolarClient $polar): View
     {
         $panel = [
             'configured' => $freenetly->configured(),
@@ -59,10 +61,21 @@ class IntegrationController extends Controller
                 : 'Add the reseller ID and API key below to sell domains through ResellerClub.',
         ];
 
+        $polarInfo = [
+            'configured' => $polar->configured(),
+            'environment' => $polar->environment(),
+            'has_token' => $polar->accessToken() !== '',
+            'has_webhook' => $polar->webhookSecret() !== '',
+            'product_id' => (string) config('polar.product_id'),
+            'webhook_url' => route('webhooks.polar'),
+        ];
+
         return view('admin.integrations.index', [
             'panel' => $panel,
             'accounts' => $accounts,
+            'packages' => WhmPackage::orderBy('name')->get(),
             'registrar' => $registrar,
+            'polar' => $polarInfo,
         ]);
     }
 
@@ -152,6 +165,84 @@ class IntegrationController extends Controller
         }
 
         return back()->with('error', 'Connection failed. '.implode(' | ', $errors));
+    }
+
+    public function syncPackages(FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        }
+
+        try {
+            $rows = $freenetly->packages();
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Package sync failed. '.$exception->getMessage());
+        }
+
+        $names = [];
+
+        foreach ($rows as $row) {
+            $name = trim((string) ($row['name'] ?? ''));
+            $remoteId = trim((string) ($row['id'] ?? $name));
+
+            if ($name === '') {
+                continue;
+            }
+
+            WhmPackage::updateOrCreate(['name' => $name], ['remote_id' => $remoteId]);
+            $names[] = $name;
+        }
+
+        if ($names !== []) {
+            WhmPackage::whereNotIn('name', $names)->delete();
+        }
+
+        Activity::log('integration.freenetly.packages', 'Synced '.count($names).' hosting package(s) from the panel.');
+
+        if ($names === []) {
+            return back()->with('status', 'The panel returned no hosting packages. Create packages in WHM (Packages) first, then sync again.');
+        }
+
+        return back()->with('status', 'Synced '.count($names).' package(s): '.implode(', ', $names).'. Pick one on each hosting plan.');
+    }
+
+    public function updatePolar(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'environment' => ['required', 'in:sandbox,production'],
+            'access_token' => ['nullable', 'string', 'max:500'],
+            'webhook_secret' => ['nullable', 'string', 'max:500'],
+            'product_id' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        Settings::set('polar_environment', $data['environment']);
+
+        if (trim((string) ($data['access_token'] ?? '')) !== '') {
+            Settings::set('polar_access_token', (string) $data['access_token']);
+        }
+
+        if (trim((string) ($data['webhook_secret'] ?? '')) !== '') {
+            Settings::set('polar_webhook_secret', (string) $data['webhook_secret']);
+        }
+
+        Settings::set('polar_product_id', trim((string) ($data['product_id'] ?? '')));
+
+        Activity::log('integration.polar', 'Saved Polar details ('.$data['environment'].').');
+
+        return back()->with('status', 'Polar details saved.');
+    }
+
+    public function testPolar(PolarClient $polar): RedirectResponse
+    {
+        if (! $polar->configured()) {
+            return back()->with('error', 'Add the Polar access token first.');
+        }
+
+        try {
+            return back()->with('status', $polar->testConnection());
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
     }
 
     public function suspend(string $account, FreeNetlyClient $freenetly): RedirectResponse

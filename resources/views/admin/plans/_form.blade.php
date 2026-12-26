@@ -36,6 +36,29 @@
         </div>
 
         <div class="field">
+            <label for="whm_package">WHM / panel package</label>
+            @if (($packages ?? collect())->isNotEmpty())
+                <select id="whm_package" name="whm_package" class="select">
+                    <option value="">— Not set —</option>
+                    @foreach ($packages as $package)
+                        <option value="{{ $package->name }}" @selected(old('whm_package', $plan->whm_package) === $package->name)>{{ $package->name }}</option>
+                    @endforeach
+                </select>
+            @else
+                <input id="whm_package" type="text" name="whm_package" value="{{ old('whm_package', $plan->whm_package) }}" class="input" maxlength="120" placeholder="e.g. starter">
+            @endif
+            <p class="hint">The package for new accounts on the server. <a href="{{ route('admin.integrations.index') }}" style="text-decoration: underline; text-underline-offset: 3px;">Sync packages from WHM in Integrations</a> first. When an order on this plan is paid, OneNetly creates the account with this package.</p>
+            @error('whm_package') <p class="error-text">{{ $message }}</p> @enderror
+        </div>
+
+        <div class="field">
+            <label for="polar_product_id">Polar product ID</label>
+            <input id="polar_product_id" type="text" name="polar_product_id" value="{{ old('polar_product_id', $plan->polar_product_id) }}" class="input mono" maxlength="120" placeholder="00000000-0000-0000-0000-000000000000">
+            <p class="hint">Create a product in Polar for this plan (same price, monthly), then copy its product ID here. Customers pay this plan through Polar.</p>
+            @error('polar_product_id') <p class="error-text">{{ $message }}</p> @enderror
+        </div>
+
+        <div class="field">
             <label for="sort_order">Sort order</label>
             <input id="sort_order" type="number" name="sort_order" value="{{ old('sort_order', $plan->sort_order) }}" class="input" min="0" max="9999">
             <p class="hint">Lower numbers show first.</p>

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Domain;
 use App\Models\Order;
 use App\Services\FreeNetlyClient;
+use App\Services\HostingProvisioner;
 use App\Services\ResellerClubClient;
 use App\Support\Activity;
 use Illuminate\Database\Eloquent\Builder;
@@ -99,6 +100,7 @@ class OrderController extends Controller
         Request $request,
         Order $order,
         FreeNetlyClient $freenetly,
+        HostingProvisioner $provisioner,
         ResellerClubClient $resellerclub,
     ): RedirectResponse {
         $data = $request->validate([
@@ -117,7 +119,7 @@ class OrderController extends Controller
         try {
             if ($order->type === 'hosting') {
                 // Activate or suspend the matching account on the FreeNetly panel.
-                $meta['freenetly'] = $this->syncHostingWithPanel($order, $new, $freenetly);
+                $meta['freenetly'] = $this->syncHostingWithPanel($order, $new, $freenetly, $provisioner);
             }
 
             if ($order->type === 'domain' && $new === 'active') {
@@ -197,9 +199,15 @@ class OrderController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function syncHostingWithPanel(Order $order, string $new, FreeNetlyClient $freenetly): array
+    private function syncHostingWithPanel(Order $order, string $new, FreeNetlyClient $freenetly, HostingProvisioner $provisioner): array
     {
         $info = ['synced_at' => now()->toIso8601String()];
+
+        if ($new === 'active') {
+            // Reuse an existing account (resume it when suspended), or create
+            // one with the package picked on the hosting plan.
+            return array_merge($info, $provisioner->ensureActive($order));
+        }
 
         if (! $freenetly->configured()) {
             return $info + ['status' => 'not_configured'];
@@ -212,27 +220,6 @@ class OrderController extends Controller
         }
 
         $account = $freenetly->findAccountByDomain($domain);
-
-        if ($new === 'active') {
-            if (! $account) {
-                return $info + [
-                    'status' => 'account_missing',
-                    'domain' => $domain,
-                    'message' => 'No FreeNetly account matches '.$domain.'. Create the account in the FreeNetly panel first (Accounts page or php artisan panel:account '.$domain.').',
-                ];
-            }
-
-            $info['domain'] = $domain;
-            $info['account_id'] = $account['id'] ?? null;
-
-            if (($account['suspended_at'] ?? null) !== null) {
-                $freenetly->resumeAccount($account['id']);
-
-                return $info + ['status' => 'resumed', 'message' => 'FreeNetly account '.$domain.' is resumed.'];
-            }
-
-            return $info + ['status' => 'already_active', 'message' => 'FreeNetly account '.$domain.' is already active.'];
-        }
 
         if ($new === 'cancelled') {
             if (! $account) {

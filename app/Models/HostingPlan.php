@@ -13,6 +13,8 @@ class HostingPlan extends Model
         'tagline',
         'price',
         'features',
+        'whm_package',
+        'polar_product_id',
         'is_active',
         'sort_order',
     ];

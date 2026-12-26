@@ -354,7 +354,7 @@ class CartController extends Controller
             Notifier::orderPlaced($order, $invoice);
         }
 
-        return redirect()->route('invoices.index')
+        return redirect()->route('invoices.show', $invoice)
             ->with('status', 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.');
     }
 }

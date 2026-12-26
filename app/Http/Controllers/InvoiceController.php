@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\IntegrationException;
 use App\Models\Invoice;
+use App\Services\PolarClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -10,7 +12,7 @@ use Illuminate\View\View;
 
 class InvoiceController extends Controller
 {
-    public function show(Request $request, Invoice $invoice): View
+    public function show(Request $request, Invoice $invoice, PolarClient $polar): View
     {
         abort_unless($invoice->user_id === $request->user()->id || $request->user()->is_admin, 403);
 
@@ -18,7 +20,32 @@ class InvoiceController extends Controller
 
         return view('invoices.show', [
             'invoice' => $invoice,
+            'polarReady' => $polar->configured() && $polar->productIdFor($invoice) !== null,
         ]);
+    }
+
+    /**
+     * Start a Polar checkout for an unpaid invoice.
+     */
+    public function pay(Request $request, Invoice $invoice, PolarClient $polar): RedirectResponse
+    {
+        abort_unless($invoice->user_id === $request->user()->id, 403);
+
+        if ($invoice->status !== 'unpaid') {
+            return back()->with('error', 'Only unpaid invoices can be paid.');
+        }
+
+        try {
+            $url = $polar->createCheckoutUrl(
+                $invoice,
+                route('invoices.show', $invoice).'?checkout_id={CHECKOUT_ID}',
+                route('invoices.show', $invoice),
+            );
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()->away($url);
     }
 
     public function index(Request $request): View

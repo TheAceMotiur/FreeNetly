@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\HostingPlan;
+use App\Models\WhmPackage;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class PlanController extends Controller
     {
         return view('admin.plans.create', [
             'plan' => new HostingPlan(['is_active' => true, 'sort_order' => 0]),
+            'packages' => WhmPackage::orderBy('name')->get(),
         ]);
     }
 
@@ -35,7 +37,10 @@ class PlanController extends Controller
 
     public function edit(HostingPlan $plan): View
     {
-        return view('admin.plans.edit', ['plan' => $plan]);
+        return view('admin.plans.edit', [
+            'plan' => $plan,
+            'packages' => WhmPackage::orderBy('name')->get(),
+        ]);
     }
 
     public function update(Request $request, HostingPlan $plan): RedirectResponse
@@ -65,6 +70,8 @@ class PlanController extends Controller
             'tagline' => ['nullable', 'string', 'max:160'],
             'price' => ['required', 'numeric', 'min:0', 'max:99999'],
             'features' => ['nullable', 'string', 'max:4000'],
+            'whm_package' => ['nullable', 'string', 'max:120'],
+            'polar_product_id' => ['nullable', 'string', 'max:120'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -77,6 +84,8 @@ class PlanController extends Controller
             'tagline' => $data['tagline'] ?? '',
             'price' => $data['price'],
             'features' => $features,
+            'whm_package' => trim((string) ($data['whm_package'] ?? '')) ?: null,
+            'polar_product_id' => trim((string) ($data['polar_product_id'] ?? '')) ?: null,
             'sort_order' => $data['sort_order'] ?? 0,
             'is_active' => $request->boolean('is_active'),
         ];

@@ -14,6 +14,7 @@ class Invoice extends Model
         'bank_transfer' => 'Bank transfer',
         'card' => 'Card',
         'paypal' => 'PayPal',
+        'polar' => 'Polar',
         'cash' => 'Cash',
         'other' => 'Other',
     ];
@@ -31,6 +32,7 @@ class Invoice extends Model
         'reminded_at',
         'payment_method',
         'payment_reference',
+        'polar_checkout_id',
         'payment_note',
         'notes',
     ];

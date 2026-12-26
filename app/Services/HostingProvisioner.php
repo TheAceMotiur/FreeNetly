@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\IntegrationException;
+use App\Models\HostingAccount;
+use App\Models\HostingPlan;
+use App\Models\Order;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+
+/**
+ * Create and resume hosting accounts on the WHM / FreeNetly panel for
+ * paid hosting orders.
+ */
+class HostingProvisioner
+{
+    public function __construct(private FreeNetlyClient $freenetly) {}
+
+    /**
+     * Make sure the order's domain has an active hosting account on the panel.
+     * Creates the account with the package picked on the hosting plan when no
+     * account exists yet.
+     *
+     * @return array<string, mixed>
+     */
+    public function ensureActive(Order $order): array
+    {
+        $info = ['synced_at' => now()->toIso8601String()];
+
+        if (! $this->freenetly->configured()) {
+            return $info + ['status' => 'not_configured'];
+        }
+
+        $domain = strtolower(trim((string) $order->domain));
+
+        if ($domain === '') {
+            return $info + ['status' => 'no_domain', 'message' => 'The order has no domain to match in the panel.'];
+        }
+
+        $account = $this->freenetly->findAccountByDomain($domain);
+
+        if ($account) {
+            $id = (string) ($account['id'] ?? '');
+            $package = $account['package'] ?? '';
+
+            $this->syncRecord($order, [
+                'remote_id' => $id,
+                'username' => (string) ($account['name'] ?? $account['username'] ?? $account['user'] ?? $id),
+                'domain' => $domain,
+                'email' => (string) ($account['email'] ?? ''),
+                'package' => is_array($package) ? (string) ($package['name'] ?? '') : (string) $package,
+                'ip' => (string) ($account['ip'] ?? ''),
+                'started_at' => $account['started_at'] ?? null,
+            ]);
+
+            if (($account['suspended_at'] ?? null) !== null) {
+                $this->freenetly->resumeAccount($id);
+
+                return $info + [
+                    'status' => 'resumed',
+                    'domain' => $domain,
+                    'account_id' => $id,
+                    'message' => 'Hosting account '.$domain.' is resumed on the panel.',
+                ];
+            }
+
+            return $info + [
+                'status' => 'already_active',
+                'domain' => $domain,
+                'account_id' => $id,
+                'message' => 'Hosting account '.$domain.' is already active on the panel.',
+            ];
+        }
+
+        $plan = $order->hosting_plan_id ? HostingPlan::find($order->hosting_plan_id) : null;
+        $package = trim((string) ($plan?->whm_package ?? ''));
+
+        if ($package === '') {
+            return $info + [
+                'status' => 'account_missing',
+                'domain' => $domain,
+                'message' => 'No panel account matches '.$domain.'. Pick a WHM package on the hosting plan (Admin → Hosting plans), then activate the order again.',
+            ];
+        }
+
+        $order->loadMissing('user');
+
+        $username = $this->username($domain);
+        $password = Str::password(20);
+
+        $created = $this->freenetly->createAccount([
+            'domain' => $domain,
+            'username' => $username,
+            'name' => (string) ($order->user->name ?? $username),
+            'email' => (string) ($order->user->email ?? ''),
+            'password' => $password,
+            'package' => $package,
+        ]);
+
+        $accountId = (string) ($created['id'] ?? $username);
+
+        $this->syncRecord($order, [
+            'remote_id' => $accountId,
+            'username' => (string) ($created['name'] ?? $created['username'] ?? $username),
+            'domain' => $domain,
+            'email' => (string) ($created['email'] ?? $order->user->email ?? ''),
+            'package' => (string) ($created['package'] ?? $package),
+            'ip' => (string) ($created['ip'] ?? ''),
+            'started_at' => now()->toDateTimeString(),
+        ]);
+
+        return $info + [
+            'status' => 'created',
+            'domain' => $domain,
+            'account_id' => $accountId,
+            'username' => $username,
+            'package' => $package,
+            'message' => 'Hosting account '.$domain.' is created on the panel with the '.$package.' package. The customer can use the Control Panel button on the dashboard.',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function syncRecord(Order $order, array $data): HostingAccount
+    {
+        $record = HostingAccount::firstOrNew(['remote_id' => (string) $data['remote_id']]);
+
+        $startedAt = $record->started_at;
+
+        if (! empty($data['started_at'])) {
+            try {
+                $startedAt = Carbon::parse((string) $data['started_at']);
+            } catch (\Throwable) {
+                // Keep the saved date.
+            }
+        }
+
+        $record->fill([
+            'user_id' => $record->user_id ?: $order->user_id,
+            'username' => (string) $data['username'],
+            'domain' => (string) $data['domain'],
+            'email' => trim((string) ($data['email'] ?? '')) ?: null,
+            'package' => trim((string) ($data['package'] ?? '')) ?: null,
+            'ip' => trim((string) ($data['ip'] ?? '')) ?: null,
+            'status' => 'active',
+            'suspended_at' => null,
+            'suspend_reason' => null,
+            'started_at' => $startedAt ?? now(),
+            'last_synced_at' => now(),
+        ]);
+
+        $record->save();
+
+        return $record;
+    }
+
+    /**
+     * Make a short panel username from the domain: letters and numbers only,
+     * starts with a letter, at most 16 characters.
+     */
+    private function username(string $domain): string
+    {
+        $label = explode('.', $domain)[0];
+        $base = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $label));
+
+        if ($base === '') {
+            $base = 'site';
+        }
+
+        if (! ctype_alpha($base[0])) {
+            $base = 'u'.$base;
+        }
+
+        return substr($base, 0, 8).random_int(1000, 9999);
+    }
+}

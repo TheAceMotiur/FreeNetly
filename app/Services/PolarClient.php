@@ -1,0 +1,245 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\IntegrationException;
+use App\Models\HostingPlan;
+use App\Models\Invoice;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+
+/**
+ * Client for Polar (polar.sh) checkout sessions and webhooks.
+ */
+class PolarClient
+{
+    public const API_VERSION = '2026-10';
+
+    public function accessToken(): string
+    {
+        return trim((string) config('polar.access_token'));
+    }
+
+    public function webhookSecret(): string
+    {
+        return trim((string) config('polar.webhook_secret'));
+    }
+
+    public function environment(): string
+    {
+        return config('polar.environment') === 'production' ? 'production' : 'sandbox';
+    }
+
+    public function baseUrl(): string
+    {
+        return $this->environment() === 'production'
+            ? 'https://api.polar.sh'
+            : 'https://sandbox-api.polar.sh';
+    }
+
+    public function configured(): bool
+    {
+        return $this->accessToken() !== '';
+    }
+
+    public function webhookReady(): bool
+    {
+        return $this->webhookSecret() !== '';
+    }
+
+    /**
+     * The Polar product id for an invoice: the first hosting plan with a
+     * product id, otherwise the default product saved in Integrations.
+     */
+    public function productIdFor(Invoice $invoice): ?string
+    {
+        $invoice->loadMissing('orders');
+
+        foreach ($invoice->orders as $order) {
+            if ($order->type !== 'hosting' || $order->hosting_plan_id === null) {
+                continue;
+            }
+
+            $id = trim((string) (HostingPlan::find($order->hosting_plan_id)?->polar_product_id ?? ''));
+
+            if ($id !== '') {
+                return $id;
+            }
+        }
+
+        $fallback = trim((string) config('polar.product_id'));
+
+        return $fallback !== '' ? $fallback : null;
+    }
+
+    /**
+     * Create a Polar checkout session for an unpaid invoice and return its URL.
+     * The invoice total is sent as an ad-hoc price so discounts and domains match.
+     */
+    public function createCheckoutUrl(Invoice $invoice, string $successUrl, string $returnUrl): string
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        if ($invoice->status !== 'unpaid') {
+            throw new IntegrationException('This invoice does not wait for payment.');
+        }
+
+        $amount = (int) round(((float) $invoice->amount) * 100);
+
+        if ($amount <= 0) {
+            throw new IntegrationException('This invoice has no amount to pay.');
+        }
+
+        $productId = $this->productIdFor($invoice);
+
+        if ($productId === null) {
+            throw new IntegrationException('Polar needs a product ID. Add a Polar product ID to the hosting plan (Admin → Hosting plans), or a default one in Admin → Integrations → Polar.');
+        }
+
+        $invoice->loadMissing('user');
+
+        $payload = [
+            'products' => [$productId],
+            'prices' => [
+                $productId => [
+                    ['amount_type' => 'fixed', 'price_amount' => $amount, 'price_currency' => 'usd'],
+                ],
+            ],
+            'external_customer_id' => (string) $invoice->user_id,
+            'success_url' => $successUrl,
+            'return_url' => $returnUrl,
+            'allow_discount_codes' => false,
+            'metadata' => [
+                'invoice_id' => (string) $invoice->id,
+                'invoice_number' => $invoice->number,
+            ],
+        ];
+
+        if ($invoice->user?->email) {
+            $payload['customer_email'] = $invoice->user->email;
+        }
+
+        if ($invoice->user?->name) {
+            $payload['customer_name'] = $invoice->user->name;
+        }
+
+        $data = $this->send('POST', '/v1/checkouts/', $payload);
+        $url = $data['url'] ?? null;
+
+        if (! is_string($url) || ! str_starts_with($url, 'https://')) {
+            throw new IntegrationException('Polar did not return a checkout link.');
+        }
+
+        $invoice->update([
+            'polar_checkout_id' => is_string($data['id'] ?? null) ? $data['id'] : null,
+        ]);
+
+        return $url;
+    }
+
+    public function testConnection(): string
+    {
+        $data = $this->send('GET', '/v1/products/', ['limit' => 1]);
+        $count = is_array($data['items'] ?? null) ? count($data['items']) : 0;
+
+        return 'Polar connection works ('.$this->environment().'). Products visible: '.$count.'.';
+    }
+
+    /**
+     * Verify a Polar webhook signature. Both the Standard Webhooks scheme
+     * (secret generated on or after 8 Sep 2026) and the older scheme are tried.
+     */
+    public function verifyWebhook(string $payload, ?string $id, ?string $timestamp, ?string $signature): bool
+    {
+        $secret = $this->webhookSecret();
+
+        if ($secret === '' || ! $id || ! $timestamp || ! $signature) {
+            return false;
+        }
+
+        if (! ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 300) {
+            return false;
+        }
+
+        $signed = $id.'.'.$timestamp.'.'.$payload;
+
+        $keys = [];
+
+        if (str_starts_with($secret, 'whsec_')) {
+            $decoded = base64_decode(substr($secret, 6), true);
+
+            if ($decoded !== false) {
+                $keys[] = $decoded;
+            }
+        }
+
+        // Polar's older scheme used the full secret string as the key.
+        $keys[] = $secret;
+
+        foreach (preg_split('/\s+/', trim($signature)) ?: [] as $part) {
+            $pieces = explode(',', $part, 2);
+
+            if (count($pieces) !== 2 || $pieces[0] !== 'v1') {
+                continue;
+            }
+
+            foreach ($keys as $key) {
+                $expected = base64_encode(hash_hmac('sha256', $signed, $key, true));
+
+                if (hash_equals($expected, $pieces[1])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function send(string $method, string $path, array $data = []): array
+    {
+        $url = $this->baseUrl().$path;
+
+        try {
+            $request = Http::acceptJson()
+                ->timeout((int) config('polar.timeout', 20))
+                ->withToken($this->accessToken())
+                ->withHeaders(['Polar-Version' => self::API_VERSION]);
+
+            $response = $method === 'GET' ? $request->get($url, $data) : $request->post($url, $data);
+        } catch (ConnectionException $exception) {
+            throw new IntegrationException('Polar could not be reached: '.$exception->getMessage());
+        }
+
+        $json = null;
+
+        try {
+            $json = $response->json();
+        } catch (\Throwable) {
+            // Not JSON: handled below.
+        }
+
+        if (! $response->successful()) {
+            $reason = is_array($json) ? ($json['detail'] ?? $json['error_description'] ?? $json['error'] ?? $json['message'] ?? null) : null;
+
+            if (is_array($reason)) {
+                $reason = json_encode($reason);
+            }
+
+            throw new IntegrationException(
+                'Polar refused the request (HTTP '.$response->status().')'.($reason ? ': '.$reason : '.').' Check the access token and environment.'
+            );
+        }
+
+        if (! is_array($json)) {
+            throw new IntegrationException('Polar returned an unexpected response.');
+        }
+
+        return $json;
+    }
+}

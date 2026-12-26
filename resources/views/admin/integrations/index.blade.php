@@ -88,6 +88,10 @@
                 @csrf
                 <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
             </form>
+            <form method="POST" action="{{ route('admin.integrations.freenetly.packages.sync') }}">
+                @csrf
+                <button type="submit" class="btn btn-outline btn-sm">Sync packages from WHM</button>
+            </form>
             <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
                 @csrf
                 <button type="submit" class="btn btn-outline btn-sm">Import accounts from panel</button>
@@ -99,6 +103,20 @@
     <p class="hint" style="margin-top: 14px;">
         OneNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, OneNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order. If WHM answers 404, the server is not WHM: clear the WHM username and WHM password, keep only the panel API token, save, and test again.
     </p>
+
+    @if (($packages ?? collect())->isNotEmpty())
+        <div style="margin-top: 16px;">
+            <span class="eyebrow">Synced packages</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;">
+                @foreach ($packages as $package)
+                    <span class="badge">{{ $package->name }}</span>
+                @endforeach
+            </div>
+            <p class="hint" style="margin-top: 8px;">Pick one of these packages on each hosting plan (Hosting plans → Edit).</p>
+        </div>
+    @elseif ($panel['configured'])
+        <p class="hint" style="margin-top: 16px;">No packages are synced yet. Use <b>Sync packages from WHM</b> above, then select a package on each hosting plan.</p>
+    @endif
 
     @if ($panel['ok'] === true)
         @if (empty($accounts))
@@ -151,6 +169,79 @@
             </div>
         @endif
     @endif
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
+    <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;">
+        <div>
+            <span class="eyebrow">Polar</span>
+            <h2 style="margin-top: 14px; font-size: 24px;">Card payments</h2>
+        </div>
+        @if ($polar['configured'])
+            <span class="badge badge-active">Configured · {{ $polar['environment'] }}</span>
+        @else
+            <span class="badge badge-pending">Not configured</span>
+        @endif
+    </div>
+
+    <dl class="kv">
+        <dt>Environment</dt>
+        <dd class="muted">{{ $polar['environment'] === 'production' ? 'Production (live)' : 'Sandbox (test)' }}</dd>
+        <dt>Access token</dt>
+        <dd class="muted">{{ $polar['has_token'] ? 'Saved' : 'Not saved' }}</dd>
+        <dt>Webhook secret</dt>
+        <dd class="muted">{{ $polar['has_webhook'] ? 'Saved' : 'Not saved' }}</dd>
+        <dt>Default product ID</dt>
+        <dd class="mono muted">{{ $polar['product_id'] !== '' ? $polar['product_id'] : '—' }}</dd>
+        <dt>Webhook URL</dt>
+        <dd class="mono muted" style="word-break: break-all;">{{ $polar['webhook_url'] }}</dd>
+    </dl>
+
+    <form method="POST" action="{{ route('admin.integrations.polar.update') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field">
+                <label for="polar_environment">Environment</label>
+                <select class="select" id="polar_environment" name="environment">
+                    <option value="sandbox" @selected(old('environment', $polar['environment']) === 'sandbox')>Sandbox (test)</option>
+                    <option value="production" @selected(old('environment', $polar['environment']) === 'production')>Production (live)</option>
+                </select>
+                @error('environment') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="polar_product_id">Default product ID</label>
+                <input class="input mono" id="polar_product_id" name="product_id" type="text" value="{{ old('product_id', $polar['product_id']) }}" placeholder="00000000-0000-0000-0000-000000000000">
+                <p class="hint">Used when an invoice has no hosting plan with its own Polar product ID, for example a domain-only invoice. A plan product ID is set on each plan.</p>
+                @error('product_id') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="polar_access_token">Access token</label>
+                <input class="input" id="polar_access_token" name="access_token" type="password" placeholder="{{ $polar['has_token'] ? 'Saved — leave empty to keep it' : 'polar_oat_...' }}" autocomplete="new-password">
+                <p class="hint">Make an organization access token in Polar → Settings → Developers → Access tokens.</p>
+                @error('access_token') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="polar_webhook_secret">Webhook secret</label>
+                <input class="input" id="polar_webhook_secret" name="webhook_secret" type="password" placeholder="{{ $polar['has_webhook'] ? 'Saved — leave empty to keep it' : 'whsec_...' }}" autocomplete="new-password">
+                <p class="hint">In Polar → Settings → Webhooks, add the URL above for the event <span class="mono">order.paid</span> and copy the secret here.</p>
+                @error('webhook_secret') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save Polar</button>
+        </div>
+    </form>
+
+    @if ($polar['configured'])
+        <form method="POST" action="{{ route('admin.integrations.polar.test') }}" style="margin-top: 12px;">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
+        </form>
+    @endif
+
+    <p class="hint" style="margin-top: 14px;">
+        Customers see a <b>Pay with Polar</b> button on unpaid invoices. Polar sends an <span class="mono">order.paid</span> webhook to the URL above; OneNetly checks the signature, marks the invoice paid, and activates the orders (it creates the hosting account with the plan's package and registers domains). Checkout is opened in USD with the invoice amount.
+    </p>
 </div>
 
 <div class="card">

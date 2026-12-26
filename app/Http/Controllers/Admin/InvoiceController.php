@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
+use App\Services\InvoicePayment;
 use App\Support\Activity;
 use App\Support\Notifier;
 use Illuminate\Database\Eloquent\Builder;
@@ -75,7 +76,7 @@ class InvoiceController extends Controller
         }, 'invoices-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    public function updateStatus(Request $request, Invoice $invoice): RedirectResponse
+    public function updateStatus(Request $request, Invoice $invoice, InvoicePayment $payment): RedirectResponse
     {
         $data = $request->validate([
             'status' => ['required', Rule::in(Invoice::STATUSES)],
@@ -87,21 +88,36 @@ class InvoiceController extends Controller
             return back()->with('status', 'Invoice '.$invoice->number.' is already '.$new.'.');
         }
 
-        $renewals = 0;
+        if ($new === 'paid') {
+            // Mark paid, apply renewals, and activate hosting and domain orders.
+            $result = $payment->markPaid($invoice);
 
-        DB::transaction(function () use ($invoice, $new, &$renewals) {
+            $message = 'Invoice '.$invoice->number.' is marked paid. The customer was notified.';
+
+            if ($result['renewals'] > 0) {
+                $message .= ' '.$result['renewals'].' renewal(s) applied.';
+            }
+
+            if ($result['activated'] > 0) {
+                $message .= ' '.$result['activated'].' order(s) activated.';
+            }
+
+            if ($result['notes'] !== []) {
+                $message .= ' '.implode(' ', $result['notes']);
+            }
+
+            return back()->with('status', $message);
+        }
+
+        DB::transaction(function () use ($invoice, $new) {
             $invoice->update([
                 'status' => $new,
-                'paid_at' => $new === 'paid' ? now() : null,
+                'paid_at' => null,
                 'cancelled_at' => $new === 'cancelled' ? now() : null,
             ]);
 
             if ($new === 'cancelled') {
                 $invoice->cancelPending();
-            }
-
-            if ($new === 'paid') {
-                $renewals = $invoice->applyRenewals();
             }
         });
 
@@ -109,19 +125,6 @@ class InvoiceController extends Controller
             'invoice_id' => $invoice->id,
             'to' => $new,
         ]);
-
-        if ($new === 'paid') {
-            $invoice->load(['user', 'orders']);
-            Notifier::invoicePaid($invoice);
-
-            $message = 'Invoice '.$invoice->number.' is marked paid. The customer was notified.';
-
-            if ($renewals > 0) {
-                $message .= ' '.$renewals.' renewal(s) applied.';
-            }
-
-            return back()->with('status', $message);
-        }
 
         if ($new === 'cancelled') {
             return back()->with('status', 'Invoice '.$invoice->number.' is cancelled. Pending orders on it are cancelled too.');

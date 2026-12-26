@@ -21,6 +21,8 @@
                 <tr>
                     <th>Plan</th>
                     <th>Price</th>
+                    <th>Panel package</th>
+                    <th>Polar product ID</th>
                     <th>Features</th>
                     <th>Orders</th>
                     <th>Visibility</th>
@@ -36,6 +38,8 @@
                             <div class="cell-sub">{{ $plan->tagline }}</div>
                         </td>
                         <td class="num">${{ number_format((float) $plan->price, 2) }}/mo</td>
+                        <td class="mono muted" style="font-size: 13px;">{{ $plan->whm_package ?: '—' }}</td>
+                        <td class="mono muted" style="font-size: 13px; max-width: 220px; word-break: break-all;">{{ $plan->polar_product_id ?: '—' }}</td>
                         <td class="num muted">{{ count($plan->features ?? []) }}</td>
                         <td class="num muted">{{ $plan->orders_count }}</td>
                         <td>
