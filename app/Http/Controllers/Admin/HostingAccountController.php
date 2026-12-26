@@ -93,7 +93,7 @@ class HostingAccountController extends Controller
             }
 
             $account->fill([
-                'username' => (string) ($row['name'] ?? $row['user'] ?? $remoteId),
+                'username' => (string) ($row['username'] ?? $row['name'] ?? $row['user'] ?? $remoteId),
                 'domain' => $domain,
                 'email' => $email !== '' ? $email : null,
                 'package' => trim($package) !== '' ? trim($package) : null,

@@ -408,6 +408,101 @@ class FreeNetlyClient
         ];
     }
 
+    /**
+     * Live disk usage per hosting account from the panel.
+     *
+     * WHM: accountsummary for each username. FreeNetly API: GET /api/v1/accounts
+     * (panel v1.51.0-beta.12+) returns disk_used and disk_limit for every account.
+     *
+     * @param  list<string>  $usernames  panel usernames to look up (WHM only)
+     * @return array<string, array{disk_used: string, disk_limit: string}> keyed by lower-case remote id, username, name and domain
+     */
+    public function diskUsage(array $usernames = []): array
+    {
+        $map = [];
+
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                foreach ($usernames as $username) {
+                    $username = trim((string) $username);
+
+                    if ($username === '') {
+                        continue;
+                    }
+
+                    $data = $this->whm('accountsummary', ['user' => $username]);
+                    $row = is_array($data['data'] ?? null) ? $data['data'] : [];
+                    $used = $this->formatPanelMb($row['diskused'] ?? null);
+                    $limit = $this->formatPanelMb($row['disklimit'] ?? null);
+
+                    if ($used === '' && $limit === '') {
+                        continue;
+                    }
+
+                    $map[strtolower($username)] = ['disk_used' => $used, 'disk_limit' => $limit];
+                }
+
+                return $map;
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        $data = $this->send('GET', '/api/v1/accounts');
+        $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $used = trim((string) ($row['disk_used'] ?? $row['diskused'] ?? ''));
+            $limit = trim((string) ($row['disk_limit'] ?? $row['disklimit'] ?? ''));
+
+            if ($used === '' && $limit === '') {
+                continue;
+            }
+
+            $usage = ['disk_used' => $used, 'disk_limit' => $limit];
+
+            foreach (['id', 'username', 'name', 'domain'] as $key) {
+                $value = strtolower(trim((string) ($row[$key] ?? '')));
+
+                if ($value !== '') {
+                    $map[$value] = $usage;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * WHM gives disk values in megabytes as a number, or "unlimited".
+     */
+    private function formatPanelMb(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+
+        $text = trim((string) $value);
+
+        if ($text === '') {
+            return '';
+        }
+
+        if (strtolower($text) === 'unlimited') {
+            return 'Unlimited';
+        }
+
+        return is_numeric($text) ? $text.'M' : $text;
+    }
+
     public function suspendAccount(int|string $accountId): string
     {
         if ($this->usesWhm() && ! $this->legacyFallback) {
