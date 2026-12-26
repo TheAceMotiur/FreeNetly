@@ -433,7 +433,7 @@ class FreeNetlyClient
                     $data = $this->whm('accountsummary', ['user' => $username]);
                     $row = is_array($data['data'] ?? null) ? $data['data'] : [];
                     $used = $this->formatPanelMb($row['diskused'] ?? null);
-                    $limit = $this->formatPanelMb($row['disklimit'] ?? null);
+                    $limit = $this->normalizeDiskLimit($this->formatPanelMb($row['disklimit'] ?? null));
 
                     if ($used === '' && $limit === '') {
                         continue;
@@ -461,7 +461,7 @@ class FreeNetlyClient
             }
 
             $used = trim((string) ($row['disk_used'] ?? $row['diskused'] ?? ''));
-            $limit = trim((string) ($row['disk_limit'] ?? $row['disklimit'] ?? ''));
+            $limit = $this->normalizeDiskLimit((string) ($row['disk_limit'] ?? $row['disklimit'] ?? ''));
 
             if ($used === '' && $limit === '') {
                 continue;
@@ -479,6 +479,24 @@ class FreeNetlyClient
         }
 
         return $map;
+    }
+
+    /**
+     * A zero disk limit means the package has no disk limit. Show "Unlimited".
+     */
+    private function normalizeDiskLimit(string $limit): string
+    {
+        $limit = trim($limit);
+
+        if ($limit === '') {
+            return '';
+        }
+
+        if (preg_match('/^0+(?:\.0+)?\s*[a-zA-Z]*$/', $limit) === 1) {
+            return 'Unlimited';
+        }
+
+        return $limit;
     }
 
     /**

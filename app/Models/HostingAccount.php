@@ -61,8 +61,12 @@ class HostingAccount extends Model
             return null;
         }
 
-        $used = $this->disk_used ?: '0M';
-        $limit = $this->disk_limit ?: '—';
+        $used = $this->disk_used ?: '0 B';
+        $limit = trim((string) $this->disk_limit);
+
+        if ($limit === '' || preg_match('/^0+(?:\.0+)?\s*[a-zA-Z]*$/', $limit) === 1) {
+            $limit = 'Unlimited';
+        }
 
         return $used.' / '.$limit;
     }
