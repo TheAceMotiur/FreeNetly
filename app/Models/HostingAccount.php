@@ -65,7 +65,7 @@ class HostingAccount extends Model
         $limit = trim((string) $this->disk_limit);
 
         if ($limit === '' || preg_match('/^0+(?:\.0+)?\s*[a-zA-Z]*$/', $limit) === 1) {
-            $limit = 'Unlimited';
+            return $used;
         }
 
         return $used.' / '.$limit;

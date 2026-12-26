@@ -482,7 +482,8 @@ class FreeNetlyClient
     }
 
     /**
-     * A zero disk limit means the package has no disk limit. Show "Unlimited".
+     * A zero disk limit means the panel has no limit for the package yet.
+     * Drop it, so the dashboard shows the real used space only.
      */
     private function normalizeDiskLimit(string $limit): string
     {
@@ -493,7 +494,7 @@ class FreeNetlyClient
         }
 
         if (preg_match('/^0+(?:\.0+)?\s*[a-zA-Z]*$/', $limit) === 1) {
-            return 'Unlimited';
+            return '';
         }
 
         return $limit;
