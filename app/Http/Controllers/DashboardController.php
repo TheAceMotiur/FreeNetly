@@ -21,6 +21,7 @@ class DashboardController extends Controller
                 $usage = $freenetly->diskUsage(
                     $hostingAccounts->pluck('username')->filter()->unique()->values()->all()
                 );
+                $packageLimits = null;
 
                 foreach ($hostingAccounts as $account) {
                     $row = null;
@@ -41,6 +42,13 @@ class DashboardController extends Controller
 
                     $diskUsed = $row['disk_used'] !== '' ? $row['disk_used'] : null;
                     $diskLimit = $row['disk_limit'] !== '' ? $row['disk_limit'] : null;
+
+                    // The panel can return no limit for an account whose package
+                    // was fixed later. Read the real limit from the package list.
+                    if ($diskLimit === null && trim((string) $account->package) !== '') {
+                        $packageLimits ??= $freenetly->packageDiskLimits();
+                        $diskLimit = $packageLimits[strtolower(trim((string) $account->package))] ?? null;
+                    }
 
                     if ($account->disk_used !== $diskUsed || $account->disk_limit !== $diskLimit) {
                         $account->forceFill([

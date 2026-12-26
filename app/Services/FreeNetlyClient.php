@@ -265,6 +265,64 @@ class FreeNetlyClient
     }
 
     /**
+     * Disk limit of each panel package, keyed by lower-case package name.
+     *
+     * FreeNetly API: GET /api/v1/packages (panel v1.51.0-beta.11+) returns
+     * disk_mb. This is the fallback when an account has no package limit yet.
+     *
+     * @return array<string, string>
+     */
+    public function packageDiskLimits(): array
+    {
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            return [];
+        }
+
+        try {
+            $data = $this->send('GET', '/api/v1/packages');
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                return [];
+            }
+
+            throw $exception;
+        }
+
+        $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
+        $limits = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $name = strtolower(trim((string) ($row['name'] ?? '')));
+            $diskMb = (int) ($row['disk_mb'] ?? 0);
+
+            if ($name !== '' && $diskMb > 0) {
+                $limits[$name] = $this->formatDiskMb($diskMb);
+            }
+        }
+
+        return $limits;
+    }
+
+    /**
+     * Turn a package disk limit in MB into a short label such as "1 GB".
+     */
+    private function formatDiskMb(int $diskMb): string
+    {
+        if ($diskMb >= 1024) {
+            $gb = $diskMb / 1024;
+            $label = fmod($gb, 1.0) === 0.0 ? (string) (int) $gb : rtrim(rtrim(number_format($gb, 1, '.', ''), '0'), '.');
+
+            return $label.' GB';
+        }
+
+        return $diskMb.' MB';
+    }
+
+    /**
      * Hosting packages offered by the panel.
      *
      * WHM: listpkgs. FreeNetly API: GET /api/v1/packages (panel v1.51.0-beta.11+).
