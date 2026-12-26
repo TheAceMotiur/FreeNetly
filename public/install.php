@@ -200,18 +200,68 @@ function clearConfigCache(string $basePath): void
 
 /* ---------- Composer helpers ---------- */
 
+function canRunCommands(): bool
+{
+    return function_exists('proc_open')
+        || function_exists('shell_exec')
+        || function_exists('exec')
+        || function_exists('system')
+        || function_exists('passthru');
+}
+
 /**
- * Run a command without a shell. Returns [exit code, combined output].
+ * Run a command. Returns [exit code, combined output].
  *
  * @param  list<string>  $command
  * @return array{0: int, 1: string}
  */
 function runProcess(array $command, string $cwd, int $timeout = 300): array
 {
-    if (! function_exists('proc_open')) {
-        throw new RuntimeException('PHP cannot run commands on this server (proc_open is disabled).');
+    if (function_exists('proc_open')) {
+        return runProcessWithProcOpen($command, $cwd, $timeout);
     }
 
+    if (! function_exists('shell_exec') && ! function_exists('exec')) {
+        throw new RuntimeException('PHP cannot run commands on this server (proc_open, shell_exec and exec are disabled). Ask your host to enable PHP command functions.');
+    }
+
+    $line = implode(' ', array_map('escapeshellarg', $command));
+    $line = 'cd '.escapeshellarg($cwd)
+        .' && HOME='.escapeshellarg($cwd.'/storage/app')
+        .' COMPOSER_HOME='.escapeshellarg($cwd.'/storage/app/composer')
+        .' COMPOSER_NO_INTERACTION=1 COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_MEMORY_LIMIT=-1 '
+        .$line.' 2>&1; echo "__ONENETLY_EXIT:$?"';
+
+    if (function_exists('shell_exec')) {
+        $raw = @shell_exec($line);
+    } else {
+        $lines = [];
+        @exec($line, $lines);
+        $raw = implode("\n", $lines);
+    }
+
+    if (! is_string($raw)) {
+        throw new RuntimeException('The command did not run. Ask your host to enable PHP command functions (proc_open, shell_exec or exec).');
+    }
+
+    $code = 1;
+
+    if (preg_match('/__ONENETLY_EXIT:(\d+)\s*$/', $raw, $matches)) {
+        $code = (int) $matches[1];
+        $raw = (string) preg_replace('/__ONENETLY_EXIT:\d+\s*$/', '', $raw);
+    }
+
+    return [$code, $raw];
+}
+
+/**
+ * Run a command without a shell. Returns [exit code, combined output].
+ *
+ * @param  list<string>  $command
+ * @return array{0: int, 1: string}
+ */
+function runProcessWithProcOpen(array $command, string $cwd, int $timeout = 300): array
+{
     $descriptors = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
@@ -516,10 +566,18 @@ function writeLock(string $lockPath): void
 
 function requirementChecks(string $basePath, string $envPath): array
 {
-    return [
+    $checks = [
         'PHP 8.3 or newer' => version_compare(PHP_VERSION, '8.3.0', '>='),
-        'PHP can run commands (proc_open)' => function_exists('proc_open'),
-        'Zip support for Composer (PHP zip or unzip)' => extension_loaded('zip') || hasUnzipCommand($basePath),
+    ];
+
+    if (is_file($basePath.'/vendor/autoload.php')) {
+        $checks['PHP packages (vendor/) installed'] = true;
+    } else {
+        $checks['PHP can run commands (for Composer)'] = canRunCommands();
+        $checks['Zip support for Composer (PHP zip or unzip)'] = extension_loaded('zip') || hasUnzipCommand($basePath);
+    }
+
+    return $checks + [
         '.env file is writable' => is_file($envPath) ? is_writable($envPath) : is_writable($basePath),
         'storage/ and storage/app/ are writable' => is_writable($basePath.'/storage') && is_writable($basePath.'/storage/app'),
         'bootstrap/cache/ is writable' => is_writable($basePath.'/bootstrap/cache'),
