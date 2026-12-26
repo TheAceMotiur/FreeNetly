@@ -14,7 +14,14 @@ jobs:
   deploy:
     name: Deploy site over FTP
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_PORT: '21'
+      FTP_WORKERS: '10'
 
     steps:
       - name: Get the code
@@ -33,61 +40,14 @@ jobs:
       # The FTP account is /var/www/onenetly.com.
       # The app root goes there. The web root (public_html) is inside it,
       # so public/index.php can find ../vendor and ../bootstrap.
-      - name: Upload app files to the account root
-        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 21
-          protocol: ftp
-          local-dir: ./
-          server-dir: ./
-          log-level: standard
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            .github/**
-            .env
-            .env.backup
-            .env.local
-            .env.production
-            .env.staging
-            .env.testing
-            .ftp-deploy-sync-state.json
-            .phpunit*
-            public/**
-            tests/**
-            screenshots/**
-            database/*.sqlite
-            database/*.sqlite-*
-            storage/logs/*.log
-            storage/framework/views/*.php
-            storage/framework/cache/data/**
-            storage/app/installed.lock
-            bootstrap/cache/*.php
-            *.log
-            .DS_Store
-            Thumbs.db
+      - name: Build the folders to upload
+        run: |
+          rm -rf build
+          mkdir -p build/app build/public
+          rsync -a --exclude-from=.github/scripts/rsync-exclude.txt ./ build/app/
+          rsync -a public/ build/public/
+          echo "App files: $(find build/app -type f | wc -l)"
+          echo "Public files: $(find build/public -type f | wc -l)"
 
-      # Put the website files from public/ in public_html.
-      - name: Put public files in public_html
-        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 21
-          protocol: ftp
-          local-dir: ./public/
-          server-dir: ./public_html/
-          log-level: standard
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            storage/**
-            .DS_Store
-            Thumbs.db
-            *.log
+      - name: Upload app and public files over FTP
+        run: python3 .github/scripts/ftp_deploy.py
