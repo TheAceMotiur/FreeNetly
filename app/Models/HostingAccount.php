@@ -16,8 +16,15 @@ class HostingAccount extends Model
         'domain',
         'email',
         'package',
+        'ip',
+        'theme',
+        'disk_used',
+        'disk_limit',
+        'owner',
         'status',
         'suspended_at',
+        'suspend_reason',
+        'started_at',
         'last_synced_at',
     ];
 
@@ -28,6 +35,7 @@ class HostingAccount extends Model
     {
         return [
             'suspended_at' => 'datetime',
+            'started_at' => 'datetime',
             'last_synced_at' => 'datetime',
         ];
     }
@@ -45,5 +53,17 @@ class HostingAccount extends Model
     public function statusLabel(): string
     {
         return ucfirst($this->status);
+    }
+
+    public function diskLabel(): ?string
+    {
+        if (! $this->disk_used && ! $this->disk_limit) {
+            return null;
+        }
+
+        $used = $this->disk_used ?: '0M';
+        $limit = $this->disk_limit ?: '—';
+
+        return $used.' / '.$limit;
     }
 }

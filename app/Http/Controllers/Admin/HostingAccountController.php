@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\FreeNetlyClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -81,13 +82,30 @@ class HostingAccountController extends Controller
             $account = HostingAccount::firstOrNew(['remote_id' => $remoteId]);
             $isNew = ! $account->exists;
 
+            $startedAt = null;
+
+            if (! empty($row['started_at'])) {
+                try {
+                    $startedAt = Carbon::parse((string) $row['started_at']);
+                } catch (\Throwable) {
+                    $startedAt = null;
+                }
+            }
+
             $account->fill([
                 'username' => (string) ($row['name'] ?? $row['user'] ?? $remoteId),
                 'domain' => $domain,
                 'email' => $email !== '' ? $email : null,
                 'package' => trim($package) !== '' ? trim($package) : null,
+                'ip' => trim((string) ($row['ip'] ?? '')) ?: null,
+                'theme' => trim((string) ($row['theme'] ?? '')) ?: null,
+                'disk_used' => trim((string) ($row['disk_used'] ?? '')) ?: null,
+                'disk_limit' => trim((string) ($row['disk_limit'] ?? '')) ?: null,
+                'owner' => trim((string) ($row['owner'] ?? '')) ?: null,
                 'status' => $suspended ? 'suspended' : 'active',
                 'suspended_at' => $suspended ? ($account->suspended_at ?? now()) : null,
+                'suspend_reason' => $suspended ? (trim((string) ($row['suspend_reason'] ?? '')) ?: null) : null,
+                'started_at' => $startedAt,
                 'last_synced_at' => now(),
             ]);
 

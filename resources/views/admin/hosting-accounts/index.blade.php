@@ -65,6 +65,7 @@
                     <th>Panel username</th>
                     <th>Package</th>
                     <th>Customer</th>
+                    <th>Disk</th>
                     <th>Status</th>
                     <th>Synced</th>
                     <th>Actions</th>
@@ -79,8 +80,18 @@
                                 <div class="cell-sub">{{ $account->email }}</div>
                             @endif
                         </td>
-                        <td class="mono muted">{{ $account->username }}</td>
-                        <td class="muted">{{ $account->package ?? '—' }}</td>
+                        <td class="mono muted">
+                            {{ $account->username }}
+                            @if ($account->ip)
+                                <div class="cell-sub">IP {{ $account->ip }}</div>
+                            @endif
+                        </td>
+                        <td class="muted">
+                            {{ $account->package ?? '—' }}
+                            @if ($account->started_at)
+                                <div class="cell-sub">Since {{ $account->started_at->format('M j, Y') }}</div>
+                            @endif
+                        </td>
                         <td>
                             @if ($account->user)
                                 <div class="cell-title">{{ $account->user->name }}</div>
@@ -100,8 +111,12 @@
                                 <button type="submit" class="btn btn-outline btn-sm">Assign</button>
                             </form>
                         </td>
+                        <td class="num muted">{{ $account->diskLabel() ?? '—' }}</td>
                         <td>
                             <span class="badge badge-{{ $account->isSuspended() ? 'cancelled' : 'active' }}">{{ $account->statusLabel() }}</span>
+                            @if ($account->isSuspended() && $account->suspend_reason)
+                                <div class="cell-sub" style="margin-top: 4px; max-width: 200px;">{{ $account->suspend_reason }}</div>
+                            @endif
                         </td>
                         <td class="num muted">{{ $account->last_synced_at?->format('M j, Y H:i') ?? '—' }}</td>
                         <td>

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\IntegrationException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 
@@ -203,6 +204,17 @@ class FreeNetlyClient
     private function normalizeWhmAccount(array $row): array
     {
         $suspended = filter_var($row['suspended'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $startedAt = null;
+
+        if (! empty($row['unix_startdate']) && is_numeric($row['unix_startdate'])) {
+            $startedAt = Carbon::createFromTimestamp((int) $row['unix_startdate']);
+        } elseif (! empty($row['startdate'])) {
+            try {
+                $startedAt = Carbon::parse((string) $row['startdate']);
+            } catch (\Throwable) {
+                $startedAt = null;
+            }
+        }
 
         return [
             'id' => (string) ($row['user'] ?? ''),
@@ -211,6 +223,13 @@ class FreeNetlyClient
             'email' => (string) ($row['email'] ?? ''),
             'package' => (string) ($row['plan'] ?? $row['package'] ?? ''),
             'suspended_at' => $suspended ? 'suspended' : null,
+            'suspend_reason' => $suspended ? (string) ($row['suspendreason'] ?? '') : null,
+            'ip' => (string) ($row['ip'] ?? ''),
+            'theme' => (string) ($row['theme'] ?? ''),
+            'disk_used' => (string) ($row['diskused'] ?? ''),
+            'disk_limit' => (string) ($row['disklimit'] ?? ''),
+            'owner' => (string) ($row['owner'] ?? ''),
+            'started_at' => $startedAt?->toDateTimeString(),
         ];
     }
 

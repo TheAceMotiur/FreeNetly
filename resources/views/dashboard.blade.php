@@ -152,7 +152,9 @@
                             <th>Domain</th>
                             <th>Panel username</th>
                             <th>Package</th>
+                            <th>Disk</th>
                             <th>Status</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -160,14 +162,32 @@
                             <tr>
                                 <td>
                                     <div class="cell-title">{{ $account->domain }}</div>
-                                    @if ($account->email)
-                                        <div class="cell-sub">{{ $account->email }}</div>
+                                    @if ($account->started_at)
+                                        <div class="cell-sub">Since {{ $account->started_at->format('M j, Y') }}</div>
                                     @endif
                                 </td>
-                                <td class="mono muted">{{ $account->username }}</td>
+                                <td class="mono muted">
+                                    {{ $account->username }}
+                                    @if ($account->ip)
+                                        <div class="cell-sub">IP {{ $account->ip }}</div>
+                                    @endif
+                                </td>
                                 <td class="muted">{{ $account->package ?? '—' }}</td>
+                                <td class="num muted">{{ $account->diskLabel() ?? '—' }}</td>
                                 <td>
                                     <span class="badge badge-{{ $account->isSuspended() ? 'cancelled' : 'active' }}">{{ $account->statusLabel() }}</span>
+                                    @if ($account->isSuspended() && $account->suspend_reason)
+                                        <div class="cell-sub" style="margin-top: 4px; max-width: 180px;">{{ $account->suspend_reason }}</div>
+                                    @endif
+                                </td>
+                                <td>
+                                    <div class="actions">
+                                        @if (! $account->isSuspended())
+                                            <a href="https://{{ $account->domain }}:2083" target="_blank" rel="noopener" class="btn btn-light btn-sm">cPanel</a>
+                                            <a href="https://{{ $account->domain }}:2096" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Webmail</a>
+                                        @endif
+                                        <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">Support</a>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach
