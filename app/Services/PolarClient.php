@@ -164,6 +164,18 @@ class PolarClient
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function getDiscount(string $id): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('GET', '/v1/discounts/'.rawurlencode($id));
+    }
+
+    /**
      * Find a Polar discount by its promo code. Returns null when no discount
      * uses this code.
      *
@@ -181,11 +193,19 @@ class PolarClient
             return null;
         }
 
-        $data = $this->send('GET', '/v1/discounts/', ['query' => $code, 'limit' => 100]);
+        // The API "query" filter searches names, not codes. Read the list in pages.
+        for ($page = 1; $page <= 10; $page++) {
+            $data = $this->send('GET', '/v1/discounts/', ['limit' => 100, 'page' => $page]);
+            $items = is_array($data['items'] ?? null) ? $data['items'] : [];
 
-        foreach (($data['items'] ?? []) as $item) {
-            if (is_array($item) && strtoupper((string) ($item['code'] ?? '')) === $code) {
-                return $item;
+            foreach ($items as $item) {
+                if (is_array($item) && strtoupper((string) ($item['code'] ?? '')) === $code) {
+                    return $item;
+                }
+            }
+
+            if (count($items) < 100) {
+                break;
             }
         }
 

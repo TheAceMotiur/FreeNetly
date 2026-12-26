@@ -107,6 +107,10 @@ class Cart
             throw ValidationException::withMessages(['code' => 'Polar could not be reached to check this promo code. Try again.']);
         }
 
+        if ($promo !== null && $promo->restricted) {
+            throw ValidationException::withMessages(['code' => 'This promo code works only on the Polar payment page.']);
+        }
+
         if (! $promo || ! $promo->active) {
             throw ValidationException::withMessages(['code' => 'This promo code is not valid.']);
         }

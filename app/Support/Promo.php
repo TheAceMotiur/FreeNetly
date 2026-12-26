@@ -32,6 +32,7 @@ class Promo
         public string $source,
         public ?int $localId = null,
         public ?string $polarId = null,
+        public bool $restricted = false,
     ) {}
 
     public static function fromCoupon(Coupon $coupon): self
@@ -81,6 +82,7 @@ class Promo
             active: $active,
             source: 'polar',
             polarId: is_string($discount['id'] ?? null) ? $discount['id'] : null,
+            restricted: ! empty($discount['products']),
         );
     }
 
@@ -143,6 +145,10 @@ class Promo
 
     public function isValidFor(float $subtotal): bool
     {
+        if ($this->restricted) {
+            return false;
+        }
+
         if (! $this->active || $this->isExpired() || $this->isExhausted()) {
             return false;
         }

@@ -158,9 +158,10 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/promo-codes', [AdminDiscountController::class, 'index'])->name('discounts.index');
     Route::post('/promo-codes', [AdminDiscountController::class, 'store'])->name('discounts.store');
-    Route::post('/promo-codes/local', [AdminDiscountController::class, 'localStore'])->name('coupons.store');
     Route::patch('/promo-codes/local/{coupon}', [AdminDiscountController::class, 'localUpdate'])->whereNumber('coupon')->name('coupons.update');
     Route::delete('/promo-codes/local/{coupon}', [AdminDiscountController::class, 'localDestroy'])->whereNumber('coupon')->name('coupons.destroy');
+    Route::get('/promo-codes/{discount}/edit', [AdminDiscountController::class, 'edit'])->whereUuid('discount')->name('discounts.edit');
+    Route::patch('/promo-codes/{discount}/details', [AdminDiscountController::class, 'updateDetails'])->whereUuid('discount')->name('discounts.details');
     Route::patch('/promo-codes/{discount}', [AdminDiscountController::class, 'update'])->whereUuid('discount')->name('discounts.update');
     Route::delete('/promo-codes/{discount}', [AdminDiscountController::class, 'destroy'])->whereUuid('discount')->name('discounts.destroy');
 
