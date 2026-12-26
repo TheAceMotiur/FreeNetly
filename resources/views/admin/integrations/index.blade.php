@@ -90,7 +90,7 @@
             </form>
             <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
                 @csrf
-                <button type="submit" class="btn btn-outline btn-sm">Import accounts from WHM</button>
+                <button type="submit" class="btn btn-outline btn-sm">Import accounts from panel</button>
             </form>
             <a href="{{ route('admin.hosting-accounts.index') }}" class="btn btn-outline btn-sm">View imported accounts</a>
         </div>

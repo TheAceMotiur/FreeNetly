@@ -185,7 +185,7 @@
                                         @if (! $account->isSuspended())
                                             <form method="POST" action="{{ route('hosting.login', [$account, 'cpanel']) }}" target="_blank" style="display: inline;">
                                                 @csrf
-                                                <button type="submit" class="btn btn-light btn-sm">cPanel</button>
+                                                <button type="submit" class="btn btn-light btn-sm">Control Panel</button>
                                             </form>
                                             <form method="POST" action="{{ route('hosting.login', [$account, 'webmail']) }}" target="_blank" style="display: inline;">
                                                 @csrf
@@ -202,7 +202,7 @@
             </div>
         @endif
 
-        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. Open a support ticket if something looks wrong.</p>
+        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons open the control panel and webmail login pages; use your panel username and password. Open a support ticket if something looks wrong.</p>
     </div>
 </section>
 

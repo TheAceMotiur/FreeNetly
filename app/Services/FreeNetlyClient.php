@@ -144,8 +144,9 @@ class FreeNetlyClient
     /**
      * Build a login link for an account on the panel's default hostname.
      *
-     * WHM answers with a one-time session URL (auto login). When the panel
-     * has no session API (legacy fallback), the normal login page is returned.
+     * WHM answers with a one-time session URL (auto login). The FreeNetly
+     * panel API has no session endpoint, so its normal login pages are
+     * returned: the user panel on port 2083 and Roundcube at /webmail.
      *
      * @return array{url: string, auto: bool}
      */
@@ -202,7 +203,11 @@ class FreeNetlyClient
             throw new IntegrationException('The panel hostname is not known. Check the panel URL in Integrations.');
         }
 
-        return ['url' => 'https://'.$host.':'.$port, 'auto' => false];
+        // FreeNetly panel: the user panel is on port 2083 and webmail is
+        // Roundcube at /webmail on the panel host.
+        $url = $isWebmail ? 'https://'.$host.'/webmail' : 'https://'.$host.':2083';
+
+        return ['url' => $url, 'auto' => false];
     }
 
     /**
