@@ -2,6 +2,7 @@
 /.github/
 /build/
 /.env
+/vendor/
 /.env.backup
 /.env.local
 /.env.production

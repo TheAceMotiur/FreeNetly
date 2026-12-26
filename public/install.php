@@ -198,6 +198,244 @@ function clearConfigCache(string $basePath): void
     }
 }
 
+/* ---------- Composer helpers ---------- */
+
+/**
+ * Run a command without a shell. Returns [exit code, combined output].
+ *
+ * @param  list<string>  $command
+ * @return array{0: int, 1: string}
+ */
+function runProcess(array $command, string $cwd, int $timeout = 300): array
+{
+    if (! function_exists('proc_open')) {
+        throw new RuntimeException('PHP cannot run commands on this server (proc_open is disabled).');
+    }
+
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    $env = [
+        'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
+        'HOME' => $cwd.'/storage/app',
+        'COMPOSER_HOME' => $cwd.'/storage/app/composer',
+        'COMPOSER_NO_INTERACTION' => '1',
+        'COMPOSER_ALLOW_SUPERUSER' => '1',
+        'COMPOSER_MEMORY_LIMIT' => '-1',
+    ];
+
+    $process = @proc_open($command, $descriptors, $pipes, $cwd, $env);
+
+    if (! is_resource($process)) {
+        throw new RuntimeException('Cannot start a command on this server. Check that proc_open is allowed.');
+    }
+
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $output = '';
+    $started = microtime(true);
+    $exitCode = null;
+
+    while (true) {
+        $read = [$pipes[1], $pipes[2]];
+        $write = null;
+        $except = null;
+        @stream_select($read, $write, $except, 0, 200000);
+
+        foreach ($read as $pipe) {
+            $chunk = stream_get_contents($pipe);
+
+            if (is_string($chunk) && $chunk !== '') {
+                $output .= $chunk;
+            }
+        }
+
+        $status = proc_get_status($process);
+
+        if (! $status['running']) {
+            $exitCode = $status['exitcode'];
+            break;
+        }
+
+        if (microtime(true) - $started > $timeout) {
+            @proc_terminate($process);
+            @proc_close($process);
+
+            throw new RuntimeException('The command took too long and was stopped.');
+        }
+    }
+
+    $output .= (string) stream_get_contents($pipes[1]);
+    $output .= (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+
+    return [(int) $exitCode, $output];
+}
+
+/**
+ * Find a PHP command line program (version 8.3 or newer).
+ */
+function phpCli(string $basePath): string
+{
+    static $cli = null;
+
+    if ($cli !== null) {
+        return $cli;
+    }
+
+    $candidates = [];
+
+    if (defined('PHP_BINDIR') && PHP_BINDIR !== '') {
+        $candidates[] = rtrim(PHP_BINDIR, '/\\').'/php';
+    }
+
+    if (defined('PHP_BINARY') && PHP_BINARY !== '' && ! preg_match('/fpm|cgi/i', basename(PHP_BINARY))) {
+        $candidates[] = PHP_BINARY;
+    }
+
+    $candidates[] = 'php';
+
+    foreach (array_values(array_unique($candidates)) as $candidate) {
+        try {
+            [$code, $output] = runProcess([$candidate, '-r', 'echo PHP_VERSION;'], $basePath, 15);
+        } catch (Throwable) {
+            continue;
+        }
+
+        if ($code === 0 && version_compare(trim($output), '8.3.0', '>=')) {
+            return $cli = $candidate;
+        }
+    }
+
+    throw new RuntimeException('No PHP 8.3 command line program was found on this server. Ask your host to enable the PHP command line (CLI).');
+}
+
+function hasUnzipCommand(string $basePath): bool
+{
+    static $has = null;
+
+    if ($has !== null) {
+        return $has;
+    }
+
+    try {
+        [$code] = runProcess(['unzip', '-v'], $basePath, 10);
+
+        return $has = ($code === 0);
+    } catch (Throwable) {
+        return $has = false;
+    }
+}
+
+/**
+ * Download composer.phar to the site root when it is not there yet.
+ */
+function ensureComposer(string $basePath): string
+{
+    $composer = $basePath.'/composer.phar';
+
+    if (is_file($composer) && filesize($composer) > 100000) {
+        return $composer;
+    }
+
+    $url = 'https://getcomposer.org/download/latest-stable/composer.phar';
+    $data = false;
+
+    if (function_exists('curl_init')) {
+        $curl = curl_init($url);
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT => 90,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_USERAGENT => 'OneNetly-Installer/'.INSTALLER_VERSION,
+        ]);
+        $response = curl_exec($curl);
+        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        curl_close($curl);
+
+        if ($status === 200 && is_string($response)) {
+            $data = $response;
+        }
+    }
+
+    if ($data === false && ini_get('allow_url_fopen')) {
+        $context = stream_context_create([
+            'http' => ['timeout' => 90, 'user_agent' => 'OneNetly-Installer/'.INSTALLER_VERSION],
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $response = @file_get_contents($url, false, $context);
+
+        if (is_string($response)) {
+            $data = $response;
+        }
+    }
+
+    if (! is_string($data) || strlen($data) < 100000) {
+        throw new RuntimeException('Cannot download Composer. Upload composer.phar to the site root (next to artisan) and try again.');
+    }
+
+    if (@file_put_contents($composer, $data, LOCK_EX) === false) {
+        throw new RuntimeException('Cannot write composer.phar in the site root. Check the folder permissions.');
+    }
+
+    return $composer;
+}
+
+/**
+ * Install the PHP packages (vendor/) with Composer, using composer.lock.
+ */
+function installComposer(string $basePath): string
+{
+    @set_time_limit(600);
+    @ignore_user_abort(true);
+
+    $php = phpCli($basePath);
+    $composer = ensureComposer($basePath);
+
+    [$check, $checkOutput] = runProcess([$php, $composer, '--version', '--no-ansi'], $basePath, 60);
+
+    if ($check !== 0) {
+        throw new RuntimeException("Composer cannot run on this server.\n".trim($checkOutput));
+    }
+
+    [$code, $output] = runProcess([
+        $php,
+        $composer,
+        'install',
+        '--no-dev',
+        '--prefer-dist',
+        '--no-interaction',
+        '--optimize-autoloader',
+        '--no-progress',
+    ], $basePath, 600);
+
+    if ($code !== 0) {
+        $tail = trim($output);
+
+        if (mb_strlen($tail) > 3000) {
+            $tail = mb_substr($tail, -3000);
+        }
+
+        throw new RuntimeException('Composer failed (exit code '.$code.').'."\n".$tail);
+    }
+
+    clearConfigCache($basePath);
+
+    if (! is_file($basePath.'/vendor/autoload.php')) {
+        throw new RuntimeException('Composer finished, but vendor/autoload.php is still missing.');
+    }
+
+    return trim($output);
+}
+
 /* ---------- Laravel helpers ---------- */
 
 function bootLaravel(string $basePath): \Illuminate\Foundation\Application
@@ -280,7 +518,8 @@ function requirementChecks(string $basePath, string $envPath): array
 {
     return [
         'PHP 8.3 or newer' => version_compare(PHP_VERSION, '8.3.0', '>='),
-        'Composer packages installed (vendor/)' => is_file($basePath.'/vendor/autoload.php'),
+        'PHP can run commands (proc_open)' => function_exists('proc_open'),
+        'Zip support for Composer (PHP zip or unzip)' => extension_loaded('zip') || hasUnzipCommand($basePath),
         '.env file is writable' => is_file($envPath) ? is_writable($envPath) : is_writable($basePath),
         'storage/ and storage/app/ are writable' => is_writable($basePath.'/storage') && is_writable($basePath.'/storage/app'),
         'bootstrap/cache/ is writable' => is_writable($basePath.'/bootstrap/cache'),
@@ -415,6 +654,26 @@ if (! $isInstalled) {
     $checks = requirementChecks($basePath, $envPath);
     $checksOk = ! in_array(false, $checks, true);
 
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'install_composer') {
+        if (! verifyCsrf()) {
+            flash('error', 'Your session expired. Reload the page and try again.');
+            redirectSelf($self);
+        }
+
+        if ($checksOk) {
+            try {
+                installComposer($basePath);
+                flash('success', 'PHP packages (vendor/) are installed. You can install the site now.');
+            } catch (Throwable $exception) {
+                flash('error', 'PHP packages failed: '.$exception->getMessage());
+            }
+        } else {
+            flash('error', 'Fix the failed requirements first, then install the PHP packages.');
+        }
+
+        redirectSelf($self);
+    }
+
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'install') {
         if (! verifyCsrf()) {
             $installErrors[] = 'Your session expired. Reload the page and try again.';
@@ -506,6 +765,10 @@ if (! $isInstalled) {
                     envSet($envPath, $baseContent, $envValues);
                     clearConfigCache($basePath);
 
+                    if (! is_file($basePath.'/vendor/autoload.php')) {
+                        installComposer($basePath);
+                    }
+
                     bootLaravel($basePath);
 
                     \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
@@ -539,6 +802,7 @@ if (! $isInstalled) {
         }
     }
 
+    $flashes = pullFlashes();
     $oldValue = static fn (string $key, string $default = ''): string => e($_POST[$key] ?? $default);
 
     $defaultUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http')
@@ -574,8 +838,14 @@ if (! $isInstalled) {
         <div class="install-head">
             <span class="eyebrow">OneNetly installer · First run</span>
             <h1>Set up your site.</h1>
-            <p>Fill the details below. The installer writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans and creates your admin account.</p>
+            <p>Fill the details below. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans and creates your admin account.</p>
         </div>
+
+        <?php if ($flashes): ?>
+            <?php foreach ($flashes as $item): ?>
+                <div class="alert <?= $item['type'] === 'error' ? 'alert-error' : 'alert-success' ?>" role="<?= $item['type'] === 'error' ? 'alert' : 'status' ?>" style="white-space: pre-line;"><?= e($item['message']) ?></div>
+            <?php endforeach; ?>
+        <?php endif; ?>
 
         <?php if ($installErrors): ?>
             <div class="alert alert-error" role="alert">
@@ -597,6 +867,16 @@ if (! $isInstalled) {
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php if ($checksOk && ! is_file($basePath.'/vendor/autoload.php')): ?>
+                <p class="hint" style="margin: 14px 0 0;">The PHP packages (<span class="mono">vendor/</span>) are not installed yet. Click <span class="mono">Install OneNetly</span> and the installer runs Composer first. You can also run Composer now.</p>
+                <form method="POST" action="<?= e($self) ?>" style="margin-top: 10px;">
+                    <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
+                    <input type="hidden" name="action" value="install_composer">
+                    <button type="submit" class="btn btn-outline btn-sm">Install PHP packages (Composer)</button>
+                </form>
+            <?php elseif ($checksOk): ?>
+                <p class="hint" style="margin: 14px 0 0;">The PHP packages (<span class="mono">vendor/</span>) are installed.</p>
+            <?php endif; ?>
         </div>
 
         <?php if ($checksOk): ?>
@@ -814,12 +1094,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'run_update') {
         try {
+            @set_time_limit(900);
+            installComposer($basePath);
             bootLaravel($basePath);
             \Illuminate\Support\Facades\Artisan::call('optimize:clear');
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
             $output = trim(\Illuminate\Support\Facades\Artisan::output());
             writeLock($lockPath);
-            flash('success', 'Update finished. '.($output !== '' ? $output : 'Nothing to migrate.'));
+            flash('success', 'Update finished. PHP packages are up to date. '.($output !== '' ? $output : 'Nothing to migrate.'));
         } catch (Throwable $exception) {
             flash('error', 'Update failed: '.$exception->getMessage());
         }
@@ -944,7 +1226,7 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
 
     <div class="install-card">
         <h2>Run update</h2>
-        <p class="muted" style="font-size: 14px;">Use this after you upload new files. It applies new database migrations and clears the cached config, routes and views. Your data is not removed.</p>
+        <p class="muted" style="font-size: 14px;">Use this after you upload new files. It runs Composer to update the PHP packages, applies new database migrations and clears the cached config, routes and views. Your data is not removed.</p>
         <dl class="kv">
             <dt>Installed</dt>
             <dd class="mono muted"><?= e($lock['installed_at'] ?? '—') ?></dd>

@@ -14,7 +14,7 @@ jobs:
   deploy:
     name: Deploy site over FTP
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
 
     env:
       FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -27,19 +27,10 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v6
 
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          tools: composer:v2
-          coverage: none
-
-      - name: Install PHP packages
-        run: composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader --no-progress
-
       # The FTP account is /var/www/onenetly.com.
       # The app root goes there. The web root (public_html) is inside it,
       # so public/index.php can find ../vendor and ../bootstrap.
+      # vendor/ is not uploaded: /install.php runs Composer on the server.
       - name: Build the folders to upload
         run: |
           rm -rf build
