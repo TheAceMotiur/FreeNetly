@@ -6,6 +6,7 @@ use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Services\FreeNetlyClient;
 use App\Services\ResellerClubClient;
+use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -17,6 +18,7 @@ class IntegrationController extends Controller
         $panel = [
             'configured' => $freenetly->configured(),
             'url' => $freenetly->baseUrl(),
+            'has_token' => $freenetly->token() !== '',
             'ok' => null,
             'message' => null,
         ];
@@ -32,7 +34,7 @@ class IntegrationController extends Controller
                 $panel['message'] = $exception->getMessage();
             }
         } else {
-            $panel['message'] = 'Set FREENETLY_URL and FREENETLY_TOKEN in .env to connect. Use an admin API token with read and write access.';
+            $panel['message'] = 'Add the panel URL and API token below to connect.';
         }
 
         $registrar = [
@@ -40,10 +42,11 @@ class IntegrationController extends Controller
             'environment' => $resellerclub->environment(),
             'base_url' => $resellerclub->baseUrl(),
             'reseller_id' => $resellerclub->resellerId(),
+            'has_key' => $resellerclub->apiKey() !== '',
             'nameservers' => $resellerclub->nameservers(),
             'message' => $resellerclub->configured()
-                ? 'Set RESELLERCLUB_RESELLER_ID and RESELLERCLUB_API_KEY in .env.'
-                : 'Set RESELLERCLUB_RESELLER_ID and RESELLERCLUB_API_KEY in .env to sell domains through ResellerClub.',
+                ? 'Ready to sell domains through ResellerClub.'
+                : 'Add the reseller ID and API key below to sell domains through ResellerClub.',
         ];
 
         return view('admin.integrations.index', [
@@ -51,6 +54,45 @@ class IntegrationController extends Controller
             'accounts' => $accounts,
             'registrar' => $registrar,
         ]);
+    }
+
+    public function updateFreeNetly(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'url' => ['nullable', 'url', 'max:255'],
+            'token' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        Settings::set('freenetly_url', rtrim(trim((string) ($data['url'] ?? '')), '/'));
+
+        if (trim((string) ($data['token'] ?? '')) !== '') {
+            Settings::set('freenetly_token', (string) $data['token']);
+        }
+
+        return back()->with('status', 'FreeNetly details saved.');
+    }
+
+    public function updateResellerClub(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'reseller_id' => ['nullable', 'string', 'max:120'],
+            'api_key' => ['nullable', 'string', 'max:500'],
+            'environment' => ['required', 'in:sandbox,test,live'],
+            'ns1' => ['nullable', 'string', 'max:255'],
+            'ns2' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        Settings::set('resellerclub_reseller_id', (string) ($data['reseller_id'] ?? ''));
+
+        if (trim((string) ($data['api_key'] ?? '')) !== '') {
+            Settings::set('resellerclub_api_key', (string) $data['api_key']);
+        }
+
+        Settings::set('resellerclub_env', (string) $data['environment']);
+        Settings::set('resellerclub_ns1', (string) ($data['ns1'] ?? ''));
+        Settings::set('resellerclub_ns2', (string) ($data['ns2'] ?? ''));
+
+        return back()->with('status', 'ResellerClub details saved.');
     }
 
     public function suspend(string $account, FreeNetlyClient $freenetly): RedirectResponse

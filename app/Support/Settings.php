@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Setting;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Integration details saved from the admin panel.
+ *
+ * Secret values (API tokens and keys) are encrypted in the database.
+ * When a setting is empty or missing, the value from .env is used.
+ */
+class Settings
+{
+    /**
+     * @var list<string>
+     */
+    public const SECRET_KEYS = [
+        'freenetly_token',
+        'resellerclub_api_key',
+    ];
+
+    /**
+     * Config key => setting key.
+     *
+     * @var array<string, string>
+     */
+    private const CONFIG_MAP = [
+        'freenetly.url' => 'freenetly_url',
+        'freenetly.token' => 'freenetly_token',
+        'resellerclub.reseller_id' => 'resellerclub_reseller_id',
+        'resellerclub.api_key' => 'resellerclub_api_key',
+        'resellerclub.environment' => 'resellerclub_env',
+    ];
+
+    public static function get(string $key, ?string $default = null): ?string
+    {
+        $rows = self::rows();
+
+        if (! array_key_exists($key, $rows) || $rows[$key] === null || $rows[$key] === '') {
+            return $default;
+        }
+
+        if (in_array($key, self::SECRET_KEYS, true)) {
+            try {
+                return Crypt::decryptString((string) $rows[$key]);
+            } catch (\Throwable) {
+                return $default;
+            }
+        }
+
+        return (string) $rows[$key];
+    }
+
+    public static function set(string $key, ?string $value): void
+    {
+        $value = $value === null ? '' : trim($value);
+
+        if ($value === '') {
+            try {
+                Setting::query()->where('key', $key)->delete();
+            } catch (\Throwable) {
+                // Table not ready yet.
+            }
+
+            return;
+        }
+
+        if (in_array($key, self::SECRET_KEYS, true)) {
+            $value = Crypt::encryptString($value);
+        }
+
+        Setting::query()->updateOrCreate(['key' => $key], ['value' => $value]);
+    }
+
+    /**
+     * Put saved settings on top of the config values from .env.
+     */
+    public static function applyToConfig(): void
+    {
+        $rows = self::rows();
+
+        if ($rows === []) {
+            return;
+        }
+
+        foreach (self::CONFIG_MAP as $configKey => $settingKey) {
+            $value = self::valueFrom($rows, $settingKey);
+
+            if ($value !== null) {
+                config([$configKey => $value]);
+            }
+        }
+
+        $ns1 = self::valueFrom($rows, 'resellerclub_ns1');
+        $ns2 = self::valueFrom($rows, 'resellerclub_ns2');
+
+        if ($ns1 !== null || $ns2 !== null) {
+            $current = array_values((array) config('resellerclub.nameservers', []));
+
+            config(['resellerclub.nameservers' => array_values(array_filter([
+                $ns1 ?? ($current[0] ?? 'ns1.onenetly.com'),
+                $ns2 ?? ($current[1] ?? 'ns2.onenetly.com'),
+            ]))]);
+        }
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    private static function rows(): array
+    {
+        try {
+            if (! Schema::hasTable('settings')) {
+                return [];
+            }
+
+            return Setting::query()->pluck('value', 'key')->all();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @param  array<string, string|null>  $rows
+     */
+    private static function valueFrom(array $rows, string $key): ?string
+    {
+        if (! array_key_exists($key, $rows) || $rows[$key] === null || $rows[$key] === '') {
+            return null;
+        }
+
+        if (in_array($key, self::SECRET_KEYS, true)) {
+            try {
+                return Crypt::decryptString((string) $rows[$key]);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return (string) $rows[$key];
+    }
+}

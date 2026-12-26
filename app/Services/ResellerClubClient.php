@@ -225,7 +225,7 @@ class ResellerClubClient
     private function request(string $method, string $path, array $params = []): array
     {
         if (! $this->configured()) {
-            throw new IntegrationException('ResellerClub is not configured. Set RESELLERCLUB_RESELLER_ID and RESELLERCLUB_API_KEY in .env.');
+            throw new IntegrationException('ResellerClub is not configured. Add the reseller ID and API key in the admin panel (Integrations).');
         }
 
         $payload = [

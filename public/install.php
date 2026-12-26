@@ -1027,7 +1027,7 @@ if (! $isInstalled) {
 
             <div class="install-card">
                 <h2>Integrations (optional)</h2>
-                <p class="hint" style="margin-bottom: 16px;">You can add these now or later in the updater or in <span class="mono">.env</span>.</p>
+                <p class="hint" style="margin-bottom: 16px;">You can add these now or later in the admin panel (Integrations).</p>
                 <div class="install-grid">
                     <div class="field">
                         <label for="freenetly_url">FreeNetly panel URL</label>

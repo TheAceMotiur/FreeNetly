@@ -82,7 +82,7 @@ class FreeNetlyClient
     private function send(string $method, string $path): array
     {
         if (! $this->configured()) {
-            throw new IntegrationException('FreeNetly is not configured. Set FREENETLY_URL and FREENETLY_TOKEN in .env.');
+            throw new IntegrationException('FreeNetly is not configured. Add the panel URL and API token in the admin panel (Integrations).');
         }
 
         $url = $this->baseUrl().$path;

@@ -21,6 +21,8 @@
             <span class="badge badge-active">Connected</span>
         @elseif ($panel['ok'] === false)
             <span class="badge badge-cancelled">Connection failed</span>
+        @elseif ($panel['configured'])
+            <span class="badge badge-pending">Saved</span>
         @else
             <span class="badge badge-pending">Not configured</span>
         @endif
@@ -29,11 +31,31 @@
     <dl class="kv">
         <dt>Panel URL</dt>
         <dd>{{ $panel['url'] !== '' ? $panel['url'] : '—' }}</dd>
+        <dt>API token</dt>
+        <dd class="muted">{{ $panel['has_token'] ? 'Saved' : 'Not saved' }}</dd>
         <dt>Status</dt>
         <dd class="muted">{{ $panel['message'] }}</dd>
-        <dt>Env keys</dt>
-        <dd class="mono muted">FREENETLY_URL, FREENETLY_TOKEN</dd>
     </dl>
+
+    <form method="POST" action="{{ route('admin.integrations.freenetly.update') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field">
+                <label for="freenetly_url">Panel URL</label>
+                <input class="input" id="freenetly_url" name="url" type="url" placeholder="https://panel.example.com:2087" value="{{ old('url', $panel['url']) }}">
+                @error('url') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="freenetly_token">API token</label>
+                <input class="input" id="freenetly_token" name="token" type="password" placeholder="{{ $panel['has_token'] ? 'Saved — leave empty to keep it' : 'fn_...' }}" autocomplete="new-password">
+                <p class="hint">Create a token with read and write access in the FreeNetly admin panel (Admin → API).</p>
+                @error('token') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save FreeNetly</button>
+        </div>
+    </form>
 
     <p class="hint" style="margin-top: 14px;">
         When an admin sets a hosting order to active, OneNetly finds the FreeNetly account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in the FreeNetly admin panel (Accounts page, or <span class="mono">php artisan panel:account yourdomain.com</span>) before you activate the order.
@@ -110,14 +132,56 @@
         <dd class="mono muted">{{ $registrar['base_url'] }}</dd>
         <dt>Reseller ID</dt>
         <dd class="mono muted">{{ $registrar['reseller_id'] !== '' ? $registrar['reseller_id'] : '—' }}</dd>
+        <dt>API key</dt>
+        <dd class="muted">{{ $registrar['has_key'] ? 'Saved' : 'Not saved' }}</dd>
         <dt>Nameservers</dt>
         <dd class="mono muted">{{ implode(', ', $registrar['nameservers']) }}</dd>
-        <dt>Env keys</dt>
-        <dd class="mono muted">RESELLERCLUB_RESELLER_ID, RESELLERCLUB_API_KEY, RESELLERCLUB_ENV, RESELLERCLUB_NS1, RESELLERCLUB_NS2</dd>
+        <dt>Status</dt>
+        <dd class="muted">{{ $registrar['message'] }}</dd>
     </dl>
 
+    <form method="POST" action="{{ route('admin.integrations.resellerclub.update') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field">
+                <label for="reseller_id">Reseller ID</label>
+                <input class="input" id="reseller_id" name="reseller_id" type="text" value="{{ old('reseller_id', $registrar['reseller_id']) }}">
+                @error('reseller_id') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="api_key">API key</label>
+                <input class="input" id="api_key" name="api_key" type="password" placeholder="{{ $registrar['has_key'] ? 'Saved — leave empty to keep it' : '' }}" autocomplete="new-password">
+                <p class="hint">Find both in your ResellerClub control panel (Settings → API).</p>
+                @error('api_key') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="environment">Environment</label>
+                <select class="select" id="environment" name="environment">
+                    @foreach (['sandbox' => 'Sandbox', 'test' => 'Test', 'live' => 'Live'] as $value => $label)
+                        <option value="{{ $value }}" @selected(old('environment', $registrar['environment']) === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                <p class="hint">Use sandbox or test with demo credentials first, then live.</p>
+                @error('environment') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="ns1">Nameserver 1</label>
+                <input class="input" id="ns1" name="ns1" type="text" value="{{ old('ns1', $registrar['nameservers'][0] ?? 'ns1.onenetly.com') }}">
+                @error('ns1') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="ns2">Nameserver 2</label>
+                <input class="input" id="ns2" name="ns2" type="text" value="{{ old('ns2', $registrar['nameservers'][1] ?? 'ns2.onenetly.com') }}">
+                @error('ns2') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save ResellerClub</button>
+        </div>
+    </form>
+
     <p class="hint" style="margin-top: 14px;">
-        With ResellerClub connected, the domain search checks names at the registrar. When an admin sets a domain order to active, OneNetly creates the customer and contact at ResellerClub and registers the domain for the order's years. Use <span class="mono">sandbox</span> or <span class="mono">test</span> with demo credentials first, then <span class="mono">live</span>.
+        With ResellerClub connected, the domain search checks names at the registrar. When an admin sets a domain order to active, OneNetly creates the customer and contact at ResellerClub and registers the domain for the order's years.
     </p>
 
     @if ($registrar['configured'])

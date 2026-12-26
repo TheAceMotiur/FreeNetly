@@ -58,6 +58,8 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::patch('/customers/{user}/admin', [CustomerController::class, 'toggleAdmin'])->name('customers.admin');
 
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
+    Route::post('/integrations/resellerclub', [IntegrationController::class, 'updateResellerClub'])->name('integrations.resellerclub.update');
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
     Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');
