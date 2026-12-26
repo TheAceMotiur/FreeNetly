@@ -27,6 +27,7 @@ use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingController;
+use App\Http\Controllers\HostingLoginController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TicketController;
@@ -67,6 +68,10 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', CustomerDashboardController::class)->name('dashboard');
+    Route::post('/hosting-accounts/{account}/login/{service}', HostingLoginController::class)
+        ->whereIn('service', ['cpanel', 'webmail'])
+        ->middleware('throttle:30,1')
+        ->name('hosting.login');
 
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');

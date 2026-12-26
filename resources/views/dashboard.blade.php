@@ -183,8 +183,14 @@
                                 <td>
                                     <div class="actions">
                                         @if (! $account->isSuspended())
-                                            <a href="https://{{ $account->domain }}:2083" target="_blank" rel="noopener" class="btn btn-light btn-sm">cPanel</a>
-                                            <a href="https://{{ $account->domain }}:2096" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Webmail</a>
+                                            <form method="POST" action="{{ route('hosting.login', [$account, 'cpanel']) }}" target="_blank" style="display: inline;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-light btn-sm">cPanel</button>
+                                            </form>
+                                            <form method="POST" action="{{ route('hosting.login', [$account, 'webmail']) }}" target="_blank" style="display: inline;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">Webmail</button>
+                                            </form>
                                         @endif
                                         <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">Support</a>
                                     </div>

@@ -141,6 +141,105 @@ class FreeNetlyClient
         return null;
     }
 
+    /**
+     * Build a login link for an account on the panel's default hostname.
+     *
+     * WHM answers with a one-time session URL (auto login). When the panel
+     * has no session API (legacy fallback), the normal login page is returned.
+     *
+     * @return array{url: string, auto: bool}
+     */
+    public function loginUrl(string $username, string $service = 'cpanel'): array
+    {
+        $username = trim($username);
+
+        if ($username === '') {
+            throw new IntegrationException('This hosting account has no panel username.');
+        }
+
+        $isWebmail = $service === 'webmail';
+        $whmService = $isWebmail ? 'webmaild' : 'cpaneld';
+        $port = $isWebmail ? 2096 : 2083;
+
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $data = $this->whm('create_user_session', [
+                    'user' => $username,
+                    'service' => $whmService,
+                ]);
+
+                $url = $data['data']['url'] ?? null;
+
+                if (is_string($url) && $url !== '') {
+                    return ['url' => $this->checkedLoginUrl($url), 'auto' => true];
+                }
+
+                $session = $data['data']['session'] ?? null;
+                $token = (string) ($data['data']['cp_security_token'] ?? '');
+
+                if (is_string($session) && $session !== '') {
+                    $host = $this->defaultHostname();
+
+                    return [
+                        'url' => 'https://'.$host.':'.$port.rtrim($token, '/').'/login/?session='.rawurlencode($session),
+                        'auto' => true,
+                    ];
+                }
+
+                throw new IntegrationException('The panel did not return a login link.');
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        $host = $this->defaultHostname();
+
+        if ($host === '') {
+            throw new IntegrationException('The panel hostname is not known. Check the panel URL in Integrations.');
+        }
+
+        return ['url' => 'https://'.$host.':'.$port, 'auto' => false];
+    }
+
+    /**
+     * The server's default hostname: WHM's own hostname when WHM answers,
+     * otherwise the host part of the saved panel URL.
+     */
+    public function defaultHostname(): string
+    {
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $data = $this->whm('get_server_information');
+                $host = trim((string) ($data['data']['hostname'] ?? ''));
+
+                if ($host !== '') {
+                    return $host;
+                }
+            } catch (IntegrationException) {
+                // Fall back to the saved panel URL below.
+            }
+        }
+
+        $host = parse_url($this->baseUrl(), PHP_URL_HOST);
+
+        return is_string($host) ? $host : '';
+    }
+
+    private function checkedLoginUrl(string $url): string
+    {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+        if ($scheme !== 'https' && $scheme !== 'http') {
+            throw new IntegrationException('The panel returned an invalid login link.');
+        }
+
+        return $url;
+    }
+
     public function suspendAccount(int|string $accountId): string
     {
         if ($this->usesWhm() && ! $this->legacyFallback) {
