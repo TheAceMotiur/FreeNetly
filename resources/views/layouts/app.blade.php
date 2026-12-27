@@ -93,6 +93,9 @@
         <script type="application/ld+json">{!! \App\Support\Seo::json([\App\Support\Seo::organization(), \App\Support\Seo::website()]) !!}</script>
     @endif
     @stack('jsonld')
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
     <script>

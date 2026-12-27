@@ -1338,6 +1338,9 @@ function pageStart(string $title, string $baseUrl): void
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> — OneNetly</title>
     <meta name="robots" content="noindex">
+    <link rel="icon" href="<?= e($baseUrl) ?>/favicon.ico" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="<?= e($baseUrl) ?>/favicon.svg">
+    <link rel="apple-touch-icon" href="<?= e($baseUrl) ?>/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
     <link rel="stylesheet" href="<?= e($baseUrl) ?>/css/app.css?v=11">
