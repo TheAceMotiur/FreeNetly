@@ -40,7 +40,8 @@ class EmailLog extends Model
         $subject = null;
 
         try {
-            $subject = $mailable->envelope()->subject ?? null;
+            // A custom subject set by the email template editor wins.
+            $subject = $mailable->subject ?: ($mailable->envelope()->subject ?? null);
         } catch (Throwable) {
             // Keep going without a subject.
         }

@@ -15,22 +15,28 @@
     @if ($status)
         <input type="hidden" name="status" value="{{ $status }}">
     @endif
+    @if ($overdue)
+        <input type="hidden" name="overdue" value="1">
+    @endif
     <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Ticket #, subject or customer" aria-label="Search tickets" style="flex: 1; min-width: 0;">
     <button type="submit" class="btn btn-outline btn-sm">Search</button>
     @if ($q !== '')
-        <a href="{{ route('admin.tickets.index', array_filter(['status' => $status])) }}" class="btn btn-outline btn-sm">Clear</a>
+        <a href="{{ route('admin.tickets.index', array_filter(['status' => $status, 'overdue' => $overdue ? 1 : null])) }}" class="btn btn-outline btn-sm">Clear</a>
     @endif
 </form>
 
 <div class="filter-tabs">
-    <a href="{{ route('admin.tickets.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+    <a href="{{ route('admin.tickets.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null && ! $overdue ? 'active' : '' }}">
         All <span class="count">{{ $counts->sum() }}</span>
     </a>
     @foreach (['open', 'answered', 'closed'] as $tab)
-        <a href="{{ route('admin.tickets.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab ? 'active' : '' }}">
+        <a href="{{ route('admin.tickets.index', array_filter(['status' => $tab, 'q' => $q])) }}" class="filter-tab {{ $status === $tab && ! $overdue ? 'active' : '' }}">
             {{ ucfirst($tab) }} <span class="count">{{ $counts[$tab] ?? 0 }}</span>
         </a>
     @endforeach
+    <a href="{{ route('admin.tickets.index', array_filter(['overdue' => 1, 'q' => $q])) }}" class="filter-tab {{ $overdue ? 'active' : '' }}">
+        Overdue <span class="count">{{ $overdueCount }}</span>
+    </a>
 </div>
 
 @if ($tickets->isEmpty())
@@ -61,7 +67,12 @@
                         <td class="cell-title">{{ $ticket->subject }}</td>
                         <td><span class="badge">{{ $ticket->priority }}</span></td>
                         <td class="num muted">{{ $ticket->messages_count }}</td>
-                        <td><span class="badge badge-{{ $ticket->status === 'open' ? 'pending' : ($ticket->status === 'answered' ? 'active' : 'cancelled') }}">{{ $ticket->statusLabel() }}</span></td>
+                        <td>
+                            <span class="badge badge-{{ $ticket->status === 'open' ? 'pending' : ($ticket->status === 'answered' ? 'active' : 'cancelled') }}">{{ $ticket->statusLabel() }}</span>
+                            @if ($ticket->isSlaOverdue())
+                                <span class="badge badge-cancelled">Overdue</span>
+                            @endif
+                        </td>
                         <td class="num muted">{{ $ticket->updated_at->format('M j, Y H:i') }}</td>
                         <td><a href="{{ route('admin.tickets.show', $ticket) }}" class="btn btn-outline btn-sm">Open</a></td>
                     </tr>

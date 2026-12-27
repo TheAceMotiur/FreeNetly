@@ -41,6 +41,11 @@ class SettingsController extends Controller
             'referralReward' => Settings::get('referral_reward', '5'),
             'autoSuspend' => Settings::get('auto_suspend_overdue') === '1',
             'staffDigest' => Settings::get('staff_digest', '1') === '1',
+            'sla' => [
+                'high' => Settings::get('sla_hours_high', '8'),
+                'normal' => Settings::get('sla_hours_normal', '24'),
+                'low' => Settings::get('sla_hours_low', '48'),
+            ],
         ]);
     }
 
@@ -99,15 +104,28 @@ class SettingsController extends Controller
             'referral_reward' => ['nullable', 'numeric', 'min:0', 'max:500'],
             'auto_suspend_overdue' => ['nullable', 'boolean'],
             'staff_digest' => ['nullable', 'boolean'],
+            'sla_hours_high' => ['nullable', 'integer', 'min:1', 'max:720'],
+            'sla_hours_normal' => ['nullable', 'integer', 'min:1', 'max:720'],
+            'sla_hours_low' => ['nullable', 'integer', 'min:1', 'max:720'],
         ]);
 
         $fields = ['business_name', 'business_address', 'business_email', 'business_tax_number', 'tax_label', 'tax_rate', 'referral_reward', 'auto_suspend_overdue', 'staff_digest'];
+        $slaFields = ['sla_hours_high', 'sla_hours_normal', 'sla_hours_low'];
+
+        if ($request->hasAny($slaFields)) {
+            $fields = array_merge($fields, $slaFields);
+        }
+
         $old = [];
 
         foreach ($fields as $field) {
-            $old[$field] = in_array($field, ['auto_suspend_overdue', 'staff_digest'], true)
-                ? ((Settings::get($field, $field === 'staff_digest' ? '1' : null) === '1') ? 'yes' : 'no')
-                : (string) Settings::get($field);
+            if (in_array($field, ['auto_suspend_overdue', 'staff_digest'], true)) {
+                $old[$field] = (Settings::get($field, $field === 'staff_digest' ? '1' : null) === '1') ? 'yes' : 'no';
+            } elseif (in_array($field, $slaFields, true)) {
+                $old[$field] = (string) Settings::get($field, (string) \App\Support\TicketSla::DEFAULTS[str_replace('sla_hours_', '', $field)]);
+            } else {
+                $old[$field] = (string) Settings::get($field);
+            }
         }
 
         $values = [
@@ -122,6 +140,16 @@ class SettingsController extends Controller
             'staff_digest' => $request->boolean('staff_digest') ? '1' : null,
         ];
 
+        foreach ($slaFields as $slaField) {
+            $default = \App\Support\TicketSla::DEFAULTS[str_replace('sla_hours_', '', $slaField)];
+
+            if (isset($data[$slaField]) && $data[$slaField] !== '') {
+                $values[$slaField] = (string) (int) $data[$slaField];
+            } else {
+                $values[$slaField] = (string) (int) Settings::get($slaField, (string) $default);
+            }
+        }
+
         foreach ($values as $key => $value) {
             Settings::set($key, $value);
         }
@@ -129,6 +157,11 @@ class SettingsController extends Controller
         $new = $values;
         $new['auto_suspend_overdue'] = $values['auto_suspend_overdue'] === '1' ? 'yes' : 'no';
         $new['staff_digest'] = $values['staff_digest'] === '1' ? 'yes' : 'no';
+
+        if (! $request->hasAny($slaFields)) {
+            $old = array_diff_key($old, array_flip($slaFields));
+            $new = array_diff_key($new, array_flip($slaFields));
+        }
 
         Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));
 

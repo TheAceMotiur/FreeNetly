@@ -10,6 +10,13 @@
         <p>
             <span class="badge badge-{{ $ticket->status === 'open' ? 'pending' : ($ticket->status === 'answered' ? 'active' : 'cancelled') }}">{{ $ticket->statusLabel() }}</span>
             <span class="badge">Priority: {{ $ticket->priority }}</span>
+            @if ($ticket->status !== 'closed')
+                @if ($ticket->first_responded_at)
+                    <span class="badge badge-active">Replied {{ $ticket->first_responded_at->format('M j, H:i') }}</span>
+                @elseif ($ticket->sla_due_at)
+                    <span class="badge {{ $ticket->isSlaOverdue() ? 'badge-cancelled' : 'badge-pending' }}">{{ $ticket->isSlaOverdue() ? 'Reply is late' : 'Reply due by '.$ticket->sla_due_at->format('M j, H:i') }}</span>
+                @endif
+            @endif
         </p>
     </div>
 </section>

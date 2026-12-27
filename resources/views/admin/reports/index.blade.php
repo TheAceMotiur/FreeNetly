@@ -17,6 +17,7 @@
         <p>Sales, orders, customers and support over the last six months.</p>
     </div>
     <div class="actions" style="flex-wrap: wrap;">
+        <a href="{{ route('admin.reports.revenue') }}" class="btn btn-light btn-sm">Revenue &amp; churn report</a>
         <form method="POST" action="{{ route('admin.renewals.remind') }}" onsubmit="return confirm('Send renewal reminder emails to customers whose services expire in the next 14 days?');">
             @csrf
             <button type="submit" class="btn btn-outline btn-sm">Send renewal reminders</button>

@@ -13,6 +13,7 @@ use App\Mail\ReferralReward as ReferralRewardMail;
 use App\Mail\RefundUpdate;
 use App\Mail\RenewalReminder;
 use App\Mail\StaffDigest;
+use App\Mail\StatusUpdate;
 use App\Mail\TicketActivity;
 use App\Mail\UsageAlert;
 use App\Models\EmailLog;
@@ -20,6 +21,9 @@ use App\Models\HostingAccount;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\RefundRequest;
+use App\Models\StatusIncident;
+use App\Models\StatusIncidentUpdate;
+use App\Models\StatusSubscriber;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use App\Models\User;
@@ -54,6 +58,7 @@ class Notifier
     private static function deliver(string $to, Mailable $mailable, ?User $user = null, ?Model $related = null): void
     {
         try {
+            EmailTemplates::apply($mailable);
             Mail::to($to)->send($mailable);
             EmailLog::sent($to, $mailable, $user, $related);
         } catch (Throwable $exception) {
@@ -249,6 +254,23 @@ class Notifier
         }
 
         return $sent;
+    }
+
+    /**
+     * Send a status page update to one subscriber. The unsubscribe link is
+     * filled with a per person token by the caller when needed.
+     */
+    public static function statusUpdate(StatusSubscriber $subscriber, StatusIncident $incident, StatusIncidentUpdate $update): void
+    {
+        try {
+            self::deliver(
+                $subscriber->email,
+                new StatusUpdate($incident, $update, $subscriber->unsubscribeUrl()),
+                null
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     public static function loginAlert(User $user, string $ip, string $device): void

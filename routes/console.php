@@ -34,3 +34,6 @@ Schedule::command('orders:auto-renew-notice')->dailyAt('08:30')->withoutOverlapp
 
 // One daily email to staff with tickets, paid orders and open requests.
 Schedule::command('staff:digest')->dailyAt('07:00')->withoutOverlapping();
+
+// Alert staff about support tickets that passed their reply time target.
+Schedule::command('tickets:sla-check')->everyTenMinutes()->withoutOverlapping();

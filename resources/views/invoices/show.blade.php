@@ -29,7 +29,8 @@
 
         <div class="form-actions no-print" style="margin-top: 20px;">
             <a href="{{ auth()->user()->is_admin ? route('admin.invoices.index') : route('invoices.index') }}" class="btn btn-outline btn-sm">Back to invoices</a>
-            <button type="button" class="btn btn-light btn-sm" onclick="window.print()">Print / Save PDF</button>
+            <a href="{{ route('invoices.pdf', $invoice) }}" class="btn btn-light btn-sm">Download PDF</a>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">Print</button>
             @if ($invoice->user_id === auth()->id() && $invoice->status === 'unpaid')
                 @if ($polarReady ?? false)
                     <form method="POST" action="{{ route('invoices.pay', $invoice) }}">

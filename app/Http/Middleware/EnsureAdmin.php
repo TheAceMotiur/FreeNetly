@@ -25,6 +25,7 @@ class EnsureAdmin
             'admin.canned-replies.',
             'admin.search',
             'admin.emails.',
+            'admin.status.',
         ],
         'billing' => [
             'admin.dashboard',

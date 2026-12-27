@@ -21,10 +21,16 @@ class TicketController extends Controller
         $status = in_array($status, Ticket::STATUSES, true) ? $status : null;
         $q = trim((string) $request->query('q', ''));
         $like = '%'.addcslashes($q, '%_\\').'%';
+        $overdue = $request->boolean('overdue');
 
         $tickets = Ticket::with('user')
             ->withCount('messages')
             ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($overdue, fn ($query) => $query
+                ->where('status', '!=', 'closed')
+                ->whereNull('first_responded_at')
+                ->whereNotNull('sla_due_at')
+                ->where('sla_due_at', '<', now()))
             ->when($q !== '', function ($query) use ($q, $like) {
                 $query->where(function ($inner) use ($q, $like) {
                     $inner->where('subject', 'like', $like)
@@ -43,6 +49,12 @@ class TicketController extends Controller
             'tickets' => $tickets,
             'status' => $status,
             'q' => $q,
+            'overdue' => $overdue,
+            'overdueCount' => Ticket::where('status', '!=', 'closed')
+                ->whereNull('first_responded_at')
+                ->whereNotNull('sla_due_at')
+                ->where('sla_due_at', '<', now())
+                ->count(),
             'counts' => Ticket::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
         ]);
     }
@@ -92,7 +104,11 @@ class TicketController extends Controller
         ]);
         CustomerTicketController::saveAttachment($request, $message);
 
-        $ticket->update(['status' => 'answered', 'closed_at' => null]);
+        $ticket->update([
+            'status' => 'answered',
+            'closed_at' => null,
+            'first_responded_at' => $ticket->first_responded_at ?? now(),
+        ]);
         $ticket->load('user');
         Notifier::ticketActivity($ticket, $message);
 

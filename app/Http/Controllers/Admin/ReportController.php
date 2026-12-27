@@ -123,7 +123,10 @@ class ReportController extends Controller
             'top_offers' => OfferView::selectRaw('code, count(*) as total')->groupBy('code')->orderByDesc('total')->take(5)->get(),
         ];
 
+        $revenueReport = $this->revenueReport();
+
         return view('admin.reports.index', [
+            'revenueReport' => $revenueReport,
             'support' => $support,
             'growth' => $growth,
             'months' => array_map(fn ($key, $label) => [
@@ -154,5 +157,131 @@ class ReportController extends Controller
             'tlds' => Domain::selectRaw('tld, count(*) as total')->groupBy('tld')->orderByDesc('total')->get(),
             'promoCodes' => $promoCodes,
         ]);
+    }
+
+    /**
+     * Income, new customers, cancellations, churn and renewal rate for the
+     * last 12 months.
+     */
+    public function revenue(): View
+    {
+        return view('admin.reports.revenue', $this->revenueReport());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function revenueReport(): array
+    {
+        $start = now()->startOfMonth()->subMonths(11);
+        $keys = [];
+
+        for ($i = 0; $i < 12; $i++) {
+            $keys[] = $start->copy()->addMonths($i)->format('Y-m');
+        }
+
+        $labels = array_map(fn ($key) => Carbon::createFromFormat('!Y-m', $key)->format('M Y'), $keys);
+        $empty = array_fill_keys($keys, 0.0);
+
+        $revenue = $empty;
+        $newCustomers = $empty;
+        $cancelled = $empty;
+        $renewalOrders = $empty;
+        $renewalPaid = $empty;
+
+        Invoice::where('status', 'paid')->whereNotNull('paid_at')->where('paid_at', '>=', $start)
+            ->get(['amount', 'paid_at'])
+            ->each(function ($invoice) use (&$revenue) {
+                $key = $invoice->paid_at->format('Y-m');
+
+                if (array_key_exists($key, $revenue)) {
+                    $revenue[$key] += (float) $invoice->amount;
+                }
+            });
+
+        User::where('role', 'customer')->where('created_at', '>=', $start)->get(['created_at'])
+            ->each(function ($user) use (&$newCustomers) {
+                $key = $user->created_at->format('Y-m');
+
+                if (array_key_exists($key, $newCustomers)) {
+                    $newCustomers[$key] += 1;
+                }
+            });
+
+        // Services are hosting and domain orders. Pending orders are not live yet.
+        $services = Order::whereIn('type', ['hosting', 'domain'])
+            ->get(['id', 'status', 'created_at', 'updated_at', 'meta']);
+
+        foreach ($services as $order) {
+            if ($order->status === 'cancelled' && $order->updated_at >= $start) {
+                $key = $order->updated_at->format('Y-m');
+
+                if (array_key_exists($key, $cancelled)) {
+                    $cancelled[$key] += 1;
+                }
+            }
+
+            $meta = $order->meta ?? [];
+
+            if (! empty($meta['renewal']) && $order->created_at >= $start) {
+                $key = $order->created_at->format('Y-m');
+
+                if (array_key_exists($key, $renewalOrders)) {
+                    $renewalOrders[$key] += 1;
+
+                    if ($order->status === 'active') {
+                        $renewalPaid[$key] += 1;
+                    }
+                }
+            }
+        }
+
+        $months = [];
+
+        foreach ($keys as $index => $key) {
+            $monthStart = Carbon::createFromFormat('!Y-m', $key);
+            $activeAtStart = 0;
+
+            foreach ($services as $order) {
+                if ($order->created_at >= $monthStart) {
+                    continue;
+                }
+
+                if ($order->status === 'active' || ($order->status === 'cancelled' && $order->updated_at >= $monthStart)) {
+                    $activeAtStart++;
+                }
+            }
+
+            $months[] = [
+                'key' => $key,
+                'label' => $labels[$index],
+                'revenue' => round($revenue[$key], 2),
+                'new_customers' => (int) $newCustomers[$key],
+                'cancelled' => (int) $cancelled[$key],
+                'active_start' => $activeAtStart,
+                'churn' => $activeAtStart > 0 ? round($cancelled[$key] / $activeAtStart * 100, 1) : 0.0,
+                'renewal_total' => (int) $renewalOrders[$key],
+                'renewal_paid' => (int) $renewalPaid[$key],
+                'renewal_rate' => $renewalOrders[$key] > 0 ? round($renewalPaid[$key] / $renewalOrders[$key] * 100, 1) : null,
+            ];
+        }
+
+        $totalRevenue = round((float) collect($months)->sum('revenue'), 2);
+        $totalCancelled = (int) collect($months)->sum('cancelled');
+        $totalRenewalOrders = (int) collect($months)->sum('renewal_total');
+        $totalRenewalPaid = (int) collect($months)->sum('renewal_paid');
+
+        return [
+            'months' => $months,
+            'totals' => [
+                'revenue' => $totalRevenue,
+                'avg_revenue' => round($totalRevenue / 12, 2),
+                'new_customers' => (int) collect($months)->sum('new_customers'),
+                'cancelled' => $totalCancelled,
+                'renewal_rate' => $totalRenewalOrders > 0 ? round($totalRenewalPaid / $totalRenewalOrders * 100, 1) : null,
+                'renewal_total' => $totalRenewalOrders,
+                'active_services' => Order::whereIn('type', ['hosting', 'domain'])->where('status', 'active')->count(),
+            ],
+        ];
     }
 }

@@ -133,6 +133,19 @@
                 </label>
                 <p class="hint">One email each morning to admins, support and billing staff: new tickets, paid orders, stuck payments, refund requests and open domain transfers.</p>
             </div>
+            <div class="field">
+                <label for="sla_hours_high">Reply time for high priority tickets (hours)</label>
+                <input class="input" id="sla_hours_high" name="sla_hours_high" type="number" min="1" max="720" value="{{ old('sla_hours_high', $sla['high'] ?? 8) }}">
+                <p class="hint">Customers see the reply due time on their ticket. Staff get an alert when a ticket passes it without a reply.</p>
+            </div>
+            <div class="field">
+                <label for="sla_hours_normal">Reply time for normal priority tickets (hours)</label>
+                <input class="input" id="sla_hours_normal" name="sla_hours_normal" type="number" min="1" max="720" value="{{ old('sla_hours_normal', $sla['normal'] ?? 24) }}">
+            </div>
+            <div class="field">
+                <label for="sla_hours_low">Reply time for low priority tickets (hours)</label>
+                <input class="input" id="sla_hours_low" name="sla_hours_low" type="number" min="1" max="720" value="{{ old('sla_hours_low', $sla['low'] ?? 48) }}">
+            </div>
         </div>
         <div class="form-actions">
             <button type="submit" class="btn btn-light">Save business settings</button>

@@ -8,6 +8,8 @@ use App\Http\Controllers\Admin\CannedReplyController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DiscountController as AdminDiscountController;
 use App\Http\Controllers\Admin\EmailLogController as AdminEmailLogController;
+use App\Http\Controllers\Admin\EmailTemplateController as AdminEmailTemplateController;
+use App\Http\Controllers\Admin\StatusController as AdminStatusController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
 use App\Http\Controllers\Admin\HealthController;
@@ -28,6 +30,7 @@ use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\ApiKeyController;
 use App\Http\Controllers\AutoRenewController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\ContactController;
@@ -45,6 +48,7 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RefundController;
+use App\Http\Controllers\StatusController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
 
@@ -58,6 +62,9 @@ Route::post('/help/{article}/feedback', [KbController::class, 'feedback'])->midd
 Route::get('/offers/{code}', [OfferController::class, 'show'])->name('offers.show');
 Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
 Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:6,1')->name('contact.send');
+Route::get('/status', [StatusController::class, 'index'])->name('status.index');
+Route::post('/status/subscribe', [StatusController::class, 'subscribe'])->middleware('throttle:10,1')->name('status.subscribe');
+Route::get('/status/unsubscribe/{token}', [StatusController::class, 'unsubscribe'])->name('status.unsubscribe');
 
 // Polar payment webhook (signature checked in the controller)
 Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');
@@ -127,6 +134,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
     Route::post('/invoices/{invoice}/pay', [InvoiceController::class, 'pay'])->middleware('throttle:30,1')->name('invoices.pay');
     Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
+    Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
     Route::post('/invoices/{invoice}/refund', [RefundController::class, 'store'])->middleware('throttle:10,1')->name('refunds.store');
     Route::post('/orders/{order}/cancel-request', [RefundController::class, 'cancelService'])->middleware('throttle:10,1')->name('orders.cancel-request');
     Route::post('/refunds/{refundRequest}/withdraw', [RefundController::class, 'withdraw'])->name('refunds.withdraw');
@@ -143,6 +151,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/delete-request', [ProfileController::class, 'requestDeletion'])->name('profile.delete-request');
     Route::post('/profile/delete-request/cancel', [ProfileController::class, 'cancelDeletion'])->name('profile.delete-cancel');
 
+    Route::get('/api-keys', [ApiKeyController::class, 'index'])->name('api-keys.index');
+    Route::post('/api-keys', [ApiKeyController::class, 'store'])->middleware('throttle:20,1')->name('api-keys.store');
+    Route::post('/api-keys/{apiKey}/revoke', [ApiKeyController::class, 'revoke'])->name('api-keys.revoke');
+
     Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
     Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
     Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
@@ -157,6 +169,13 @@ Route::middleware('auth')->group(function () {
 Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/search', [AdminSearchController::class, 'index'])->name('search');
+
+    Route::get('/status', [AdminStatusController::class, 'index'])->name('status.index');
+    Route::post('/status/components', [AdminStatusController::class, 'storeComponent'])->name('status.components.store');
+    Route::post('/status/components/{component}', [AdminStatusController::class, 'updateComponent'])->name('status.components.update');
+    Route::delete('/status/components/{component}', [AdminStatusController::class, 'destroyComponent'])->name('status.components.destroy');
+    Route::post('/status/incidents', [AdminStatusController::class, 'storeIncident'])->name('status.incidents.store');
+    Route::post('/status/incidents/{incident}/updates', [AdminStatusController::class, 'addUpdate'])->name('status.incidents.update');
 
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/plans/create', [PlanController::class, 'create'])->name('plans.create');
@@ -204,6 +223,11 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/emails', [AdminEmailLogController::class, 'index'])->name('emails.index');
 
+    Route::get('/email-templates', [AdminEmailTemplateController::class, 'index'])->name('email-templates.index');
+    Route::get('/email-templates/{key}/edit', [AdminEmailTemplateController::class, 'edit'])->name('email-templates.edit');
+    Route::post('/email-templates/{key}', [AdminEmailTemplateController::class, 'update'])->name('email-templates.update');
+    Route::delete('/email-templates/{key}', [AdminEmailTemplateController::class, 'destroy'])->name('email-templates.destroy');
+
     Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/export', [AdminInvoiceController::class, 'export'])->name('invoices.export');
     Route::post('/invoices/reconcile', [AdminInvoiceController::class, 'reconcile'])->name('invoices.reconcile');
@@ -250,6 +274,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::delete('/canned-replies/{cannedReply}', [CannedReplyController::class, 'destroy'])->name('canned-replies.destroy');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/revenue', [ReportController::class, 'revenue'])->name('reports.revenue');
     Route::post('/renewals/remind', [AdminRenewalReminderController::class, 'send'])->name('renewals.remind');
     Route::post('/renewals/dunning', [AdminRenewalReminderController::class, 'dunning'])->name('renewals.dunning');
     Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');

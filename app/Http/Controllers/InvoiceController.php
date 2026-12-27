@@ -6,8 +6,10 @@ use App\Exceptions\IntegrationException;
 use App\Models\Invoice;
 use App\Models\RefundRequest;
 use App\Services\PolarClient;
+use App\Support\InvoicePdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -15,7 +17,7 @@ class InvoiceController extends Controller
 {
     public function show(Request $request, Invoice $invoice, PolarClient $polar): View
     {
-        abort_unless($invoice->user_id === $request->user()->id || $request->user()->is_admin, 403);
+        abort_unless($invoice->user_id === $request->user()->id || $request->user()->isAdmin(), 403);
 
         $invoice->load(['user', 'orders']);
 
@@ -36,6 +38,22 @@ class InvoiceController extends Controller
                 && $invoice->paid_at->gte(now()->subDays(30))
                 && blank($invoice->credit_note_number)
                 && $openRefund === null,
+        ]);
+    }
+
+    /**
+     * Download the invoice as a PDF file.
+     */
+    public function pdf(Request $request, Invoice $invoice): Response
+    {
+        abort_unless($invoice->user_id === $request->user()->id || $request->user()->isAdmin(), 403);
+
+        $pdf = InvoicePdf::render($invoice);
+        $name = preg_replace('/[^A-Za-z0-9._-]/', '-', $invoice->number) ?: 'invoice';
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="invoice-'.$name.'.pdf"',
         ]);
     }
 

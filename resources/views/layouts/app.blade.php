@@ -108,6 +108,7 @@
                             <li><a href="{{ route('dashboard') }}">Dashboard</a></li>
                             <li><a href="{{ route('profile.edit') }}">Profile</a></li>
                             <li><a href="{{ route('invoices.index') }}">Invoices</a></li>
+                            <li><a href="{{ route('api-keys.index') }}">API keys</a></li>
                             <li><a href="{{ route('tickets.index') }}">Support tickets</a></li>
                             <li><a href="{{ route('admin.dashboard') }}">Admin panel</a></li>
                         @else
@@ -122,6 +123,7 @@
                         <li><a href="{{ route('home') }}#features">Why OneNetly</a></li>
                         <li><a href="{{ route('hosting.index') }}">Pricing</a></li>
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
+                        <li><a href="{{ route('status.index') }}">System status</a></li>
                         <li><a href="{{ route('contact.show') }}">Contact</a></li>
                     </ul>
                 </div>

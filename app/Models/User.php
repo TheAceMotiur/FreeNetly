@@ -116,6 +116,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $code;
     }
 
+    public function apiKeys(): HasMany
+    {
+        return $this->hasMany(ApiKey::class);
+    }
+
     public function isAdmin(): bool
     {
         return (bool) $this->is_admin || $this->role === 'admin';

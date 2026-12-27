@@ -11,6 +11,13 @@
             {{ $ticket->user->name ?? 'Deleted user' }} · {{ $ticket->user->email ?? '' }}
             <span class="badge badge-{{ $ticket->status === 'open' ? 'pending' : ($ticket->status === 'answered' ? 'active' : 'cancelled') }}" style="margin-left: 8px;">{{ $ticket->statusLabel() }}</span>
             <span class="badge" style="margin-left: 4px;">Priority: {{ $ticket->priority }}</span>
+            @if ($ticket->status !== 'closed')
+                @if ($ticket->first_responded_at)
+                    <span class="badge badge-active" style="margin-left: 4px;">First reply {{ $ticket->first_responded_at->format('M j, H:i') }}</span>
+                @elseif ($ticket->sla_due_at)
+                    <span class="badge {{ $ticket->isSlaOverdue() ? 'badge-cancelled' : 'badge-pending' }}" style="margin-left: 4px;">{{ $ticket->isSlaOverdue() ? 'Reply overdue' : 'Reply due '.$ticket->sla_due_at->format('M j, H:i') }}</span>
+                @endif
+            @endif
         </p>
     </div>
     <a href="{{ route('admin.tickets.index') }}" class="btn btn-outline btn-sm">Back to tickets</a>

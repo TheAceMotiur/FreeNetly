@@ -6,6 +6,7 @@ use App\Models\Ticket;
 use App\Models\TicketFeedback;
 use App\Models\TicketMessage;
 use App\Support\Notifier;
+use App\Support\TicketSla;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -82,6 +83,7 @@ class TicketController extends Controller
             'subject' => $data['subject'],
             'priority' => $data['priority'],
             'status' => 'open',
+            'sla_due_at' => TicketSla::dueAt($data['priority']),
         ]);
 
         $message = $ticket->messages()->create([
