@@ -812,6 +812,10 @@ if (! $isInstalled) {
                         'APP_DEBUG' => 'false',
                         'APP_KEY' => $appKey,
                         'DB_CONNECTION' => $driver,
+                        // PHP Mail works on most hosting without SMTP details.
+                        'MAIL_MAILER' => 'phpmail',
+                        'MAIL_FROM_ADDRESS' => $adminEmail,
+                        'MAIL_FROM_NAME' => $siteName,
                     ]);
 
                     if ($driver === 'mysql') {
@@ -845,6 +849,10 @@ if (! $isInstalled) {
                             '--force' => true,
                         ]);
                     }
+
+                    // Make PHP Mail the active mailer also when an old saved
+                    // setting pointed to SMTP or Log. Email works at once.
+                    \App\Support\Settings::set('mail_mailer', 'phpmail');
 
                     \Illuminate\Support\Facades\Artisan::call('optimize:clear');
 
@@ -890,6 +898,8 @@ if (! $isInstalled) {
                 <dd><a href="<?= e($adminUrl) ?>" style="text-decoration: underline; text-underline-offset: 3px;"><?= e($adminUrl) ?></a></dd>
                 <dt>Admin email</dt>
                 <dd class="mono"><?= $oldValue('admin_email') ?></dd>
+                <dt>Email</dt>
+                <dd>PHP Mail is on. Emails go out with the mail function of your server. You can change this later in Admin → Settings.</dd>
                 <dt>Updater</dt>
                 <dd>Open <span class="mono"><?= e($self) ?></span> and log in with the admin email and password.</dd>
                 <dt>Lock file</dt>
@@ -1195,6 +1205,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
             $output = trim(\Illuminate\Support\Facades\Artisan::output());
             $log($output !== '' ? $output : 'Nothing to migrate.');
+            $log('');
+
+            $log('Set the mailer to PHP Mail (phpmail).');
+            \App\Support\Settings::set('mail_mailer', 'phpmail');
+
+            try {
+                $exampleContent = is_file($envExamplePath) ? (string) file_get_contents($envExamplePath) : '';
+                envSet($envPath, $exampleContent, ['MAIL_MAILER' => 'phpmail']);
+                clearConfigCache($basePath);
+                $log('Updated MAIL_MAILER in .env.');
+            } catch (Throwable $exception) {
+                $log('Could not update .env (the saved setting still uses PHP Mail): '.$exception->getMessage());
+            }
+
             $log('');
 
             writeLock($lockPath);
