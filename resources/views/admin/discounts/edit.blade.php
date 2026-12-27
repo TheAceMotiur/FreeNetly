@@ -57,12 +57,41 @@
                 <input class="input" id="max_redemptions_per_customer" name="max_redemptions_per_customer" type="number" min="1" value="{{ old('max_redemptions_per_customer', $discount['max_per_customer']) }}" placeholder="Unlimited">
                 @error('max_redemptions_per_customer') <p class="error-text">{{ $message }}</p> @enderror
             </div>
-            @if (! empty($discount['product_names']))
-                <div class="field full">
-                    <label>Product limit</label>
-                    <p class="hint">This code is limited in Polar to: {{ implode(', ', $discount['product_names']) }}. Customers can use it on the Polar payment page, not in the OneNetly cart.</p>
-                </div>
-            @endif
+            @php
+                $planProductIds = $plans->pluck('polar_product_id')->all();
+                $otherIds = array_values(array_diff($discount['product_ids'], $planProductIds));
+                $otherNames = [];
+                $selectedProducts = (array) old('products', $discount['product_ids']);
+
+                foreach ($discount['product_ids'] as $i => $productId) {
+                    if (in_array($productId, $otherIds, true)) {
+                        $otherNames[] = $discount['product_names'][$i] ?? $productId;
+                    }
+                }
+            @endphp
+            <div class="field full">
+                <label>Limit to hosting plans (optional)</label>
+                <p class="hint">Leave all unchecked to let the code work on every item. A checked plan needs a Polar product ID, set in Admin → Hosting plans.</p>
+                @if ($plans->isNotEmpty())
+                    <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px;">
+                        @foreach ($plans as $plan)
+                            <label class="check">
+                                <input type="checkbox" name="products[]" value="{{ $plan->polar_product_id }}" @checked(in_array($plan->polar_product_id, $selectedProducts, true))>
+                                {{ $plan->name }}
+                            </label>
+                        @endforeach
+                    </div>
+                @else
+                    <p class="hint" style="margin-top: 8px;">No hosting plan has a Polar product ID yet.</p>
+                @endif
+                @error('products') <p class="error-text">{{ $message }}</p> @enderror
+                @if (! empty($otherIds))
+                    <p class="hint" style="margin-top: 10px;">This code is also limited in Polar to: {{ implode(', ', $otherNames) }}. These products are not linked to a hosting plan here, so they are kept when you save. Remove them in the Polar dashboard.</p>
+                    @foreach ($otherIds as $otherId)
+                        <input type="hidden" name="products[]" value="{{ $otherId }}">
+                    @endforeach
+                @endif
+            </div>
         </div>
 
         <div class="form-actions">

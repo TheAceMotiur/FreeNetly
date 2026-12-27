@@ -24,8 +24,27 @@ use Illuminate\View\View;
 
 class CartController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View|RedirectResponse
     {
+        $promoCode = strtoupper(trim((string) $request->query('promo', '')));
+
+        if ($promoCode !== '') {
+            try {
+                $coupon = Cart::applyCoupon($promoCode);
+            } catch (ValidationException $exception) {
+                return redirect()->route('cart.index')->with('error', $exception->validator->errors()->first('code'));
+            }
+
+            return redirect()->route('cart.index')
+                ->with('status', 'Promo code '.$coupon->code.' is applied. You save $'.number_format(Cart::discount(), 2).'.');
+        }
+
+        $notice = Cart::couponNotice();
+
+        if ($notice !== null) {
+            session()->now('error', $notice);
+        }
+
         return view('cart.index', [
             'cart' => Cart::all(),
             'subtotal' => Cart::subtotal(),
@@ -126,6 +145,12 @@ class CartController extends Controller
 
         if (empty($cart['domains']) && empty($cart['plans'])) {
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
+        }
+
+        $notice = Cart::couponNotice();
+
+        if ($notice !== null) {
+            session()->now('error', $notice);
         }
 
         return view('cart.checkout', [
@@ -244,7 +269,7 @@ class CartController extends Controller
                 return back()->withInput()->with('error', 'Polar could not be reached to check the promo code. Try again.');
             }
 
-            if (! $promo || ! $promo->isValidFor($subtotal)) {
+            if (! $promo || ! $promo->isValidFor($subtotal, $promo ? $this->eligibleFromLines($promo, $planLines) : 0.0)) {
                 Cart::removeCoupon();
 
                 return back()->withInput()->with('error', 'The promo code '.$savedCouponCode.' is no longer valid. Check the new total and place the order again.');
@@ -282,6 +307,8 @@ class CartController extends Controller
                 $couponCode = null;
 
                 if ($promo !== null) {
+                    $eligible = $this->eligibleFromLines($promo, $planLines);
+
                     if ($promo->source === 'local') {
                         // Lock the coupon row so two orders cannot use the last use at once.
                         $locked = Coupon::whereKey($promo->localId)->lockForUpdate()->first();
@@ -295,11 +322,11 @@ class CartController extends Controller
                         $locked->increment('used_count');
                     } else {
                         // Polar keeps the use count. Check it again right before we save the order.
-                        if (! $promo->isValidFor($total)) {
+                        if (! $promo->isValidFor($total, $eligible)) {
                             throw ValidationException::withMessages(['code' => 'The promo code is no longer valid. Check the new total and place the order again.']);
                         }
 
-                        $discount = $promo->discountFor($total);
+                        $discount = $promo->discountFor($promo->restricted ? $eligible : $total);
                         $couponCode = $promo->code;
                     }
                 }
@@ -399,5 +426,29 @@ class CartController extends Controller
 
         return redirect()->route('invoices.show', $invoice)
             ->with('status', 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.');
+    }
+
+    /**
+     * Sum of plan lines that a product-limited promo code can discount.
+     *
+     * @param  list<array{plan: HostingPlan, domain: string}>  $planLines
+     */
+    private function eligibleFromLines(Promo $promo, array $planLines): float
+    {
+        if (! $promo->restricted) {
+            return 0.0;
+        }
+
+        $eligible = 0.0;
+
+        foreach ($planLines as $line) {
+            $productId = trim((string) ($line['plan']->polar_product_id ?? ''));
+
+            if ($productId !== '' && in_array($productId, $promo->productIds, true)) {
+                $eligible += (float) $line['plan']->price;
+            }
+        }
+
+        return round($eligible, 2);
     }
 }

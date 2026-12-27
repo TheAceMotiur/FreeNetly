@@ -148,6 +148,43 @@ class PolarClient
     }
 
     /**
+     * List Polar products so admins can link a hosting plan to one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listProducts(): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $data = $this->send('GET', '/v1/products/', ['limit' => 100]);
+
+        return is_array($data['items'] ?? null) ? array_values($data['items']) : [];
+    }
+
+    /**
+     * Create a monthly recurring product in Polar for a hosting plan.
+     *
+     * @return array<string, mixed>
+     */
+    public function createProduct(string $name, float $price): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('POST', '/v1/products/', [
+            'name' => $name,
+            'recurring_interval' => 'month',
+            'prices' => [[
+                'amount_type' => 'fixed',
+                'price_amount' => (int) round($price * 100),
+            ]],
+        ]);
+    }
+
+    /**
      * Promo codes are Polar discounts.
      *
      * @return list<array<string, mixed>>

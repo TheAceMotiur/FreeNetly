@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Exceptions\IntegrationException;
+use App\Models\HostingPlan;
 use Illuminate\Validation\ValidationException;
 
 class Cart
@@ -71,11 +72,65 @@ class Cart
             return null;
         }
 
-        if ($promo === null || ! $promo->isValidFor(self::subtotal())) {
+        if ($promo === null || ! $promo->isValidFor(self::subtotal(), self::eligibleSubtotal($promo))) {
             return null;
         }
 
         return $promo;
+    }
+
+    /**
+     * The part of the subtotal a promo code can discount. A Polar code limited
+     * to some products applies only to plans linked to those Polar products.
+     */
+    public static function eligibleSubtotal(Promo $promo): float
+    {
+        if (! $promo->restricted) {
+            return self::subtotal();
+        }
+
+        $plans = self::all()['plans'];
+
+        if ($plans === []) {
+            return 0.0;
+        }
+
+        $linked = HostingPlan::whereIn('id', array_column($plans, 'plan_id'))->pluck('polar_product_id', 'id');
+        $eligible = 0.0;
+
+        foreach ($plans as $item) {
+            $productId = $linked[$item['plan_id']] ?? null;
+
+            if (is_string($productId) && $productId !== '' && in_array($productId, $promo->productIds, true)) {
+                $eligible += (float) $item['price'];
+            }
+        }
+
+        return round($eligible, 2);
+    }
+
+    /**
+     * A message when the saved promo code no longer applies to the cart.
+     * The code is removed in that case. Returns null while Polar cannot be
+     * reached, so a short outage does not drop the code.
+     */
+    public static function couponNotice(): ?string
+    {
+        $code = self::couponCode();
+
+        if ($code === null || self::coupon() !== null) {
+            return null;
+        }
+
+        try {
+            Promo::find($code);
+        } catch (IntegrationException) {
+            return null;
+        }
+
+        self::removeCoupon();
+
+        return 'Promo code '.$code.' does not apply to your cart now, so it is removed.';
     }
 
     public static function discount(): float
@@ -86,7 +141,7 @@ class Cart
             return 0.0;
         }
 
-        return $coupon->discountFor(self::subtotal());
+        return $coupon->discountFor(self::eligibleSubtotal($coupon));
     }
 
     public static function total(): float
@@ -105,10 +160,6 @@ class Cart
             $promo = Promo::find($code, fresh: true);
         } catch (IntegrationException) {
             throw ValidationException::withMessages(['code' => 'Polar could not be reached to check this promo code. Try again.']);
-        }
-
-        if ($promo !== null && $promo->restricted) {
-            throw ValidationException::withMessages(['code' => 'This promo code works only on the Polar payment page.']);
         }
 
         if (! $promo || ! $promo->active) {
@@ -132,6 +183,17 @@ class Cart
         if ($promo->minTotal !== null && $subtotal < $promo->minTotal) {
             throw ValidationException::withMessages([
                 'code' => 'This promo code needs a subtotal of at least $'.number_format($promo->minTotal, 2).'.',
+            ]);
+        }
+
+        if ($promo->restricted) {
+            $planIds = array_column(self::all()['plans'], 'plan_id');
+            $linked = $planIds === [] ? [] : HostingPlan::whereIn('id', $planIds)->pluck('polar_product_id', 'id')->all();
+            $names = $promo->namesFor(array_values(array_filter(array_map(fn ($id) => is_string($id) ? $id : '', $linked))));
+            $list = $names !== [] ? implode(', ', $names) : 'the selected hosting plans';
+
+            throw ValidationException::withMessages([
+                'code' => 'This promo code works only on these hosting plans: '.$list.'. Add one to your cart.',
             ]);
         }
 

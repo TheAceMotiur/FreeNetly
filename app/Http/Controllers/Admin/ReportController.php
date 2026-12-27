@@ -62,6 +62,20 @@ class ReportController extends Controller
         $paid = (float) Invoice::where('status', 'paid')->sum('amount');
         $unpaid = (float) Invoice::where('status', 'unpaid')->sum('amount');
 
+        $promoCodes = Invoice::whereNotNull('coupon_code')->where('coupon_code', '!=', '')
+            ->where('status', '!=', 'cancelled')
+            ->get(['coupon_code', 'status', 'amount', 'discount'])
+            ->groupBy('coupon_code')
+            ->map(fn ($rows, $code) => [
+                'code' => (string) $code,
+                'invoices' => $rows->count(),
+                'paid' => $rows->where('status', 'paid')->count(),
+                'discount' => round((float) $rows->sum('discount'), 2),
+                'revenue' => round((float) $rows->where('status', 'paid')->sum('amount'), 2),
+            ])
+            ->sortByDesc('discount')
+            ->values();
+
         return view('admin.reports.index', [
             'months' => array_map(fn ($key, $label) => [
                 'key' => $key,
@@ -82,11 +96,14 @@ class ReportController extends Controller
                 'tickets_open' => Ticket::where('status', 'open')->count(),
                 'tickets_answered' => Ticket::where('status', 'answered')->count(),
                 'tickets_closed' => Ticket::where('status', 'closed')->count(),
+                'promo_discount' => round((float) $promoCodes->sum('discount'), 2),
+                'promo_revenue' => round((float) $promoCodes->sum('revenue'), 2),
             ],
             'orderStatus' => Order::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
             'orderTypes' => Order::selectRaw('type, count(*) as total')->groupBy('type')->pluck('total', 'type'),
             'topPlans' => HostingPlan::withCount('orders')->orderByDesc('orders_count')->take(5)->get(),
             'tlds' => Domain::selectRaw('tld, count(*) as total')->groupBy('tld')->orderByDesc('total')->get(),
+            'promoCodes' => $promoCodes,
         ]);
     }
 }

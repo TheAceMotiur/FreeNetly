@@ -111,7 +111,7 @@
                     @if ($coupon)
                         <div style="margin-top: 16px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-                                <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off)</span>
+                                <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off) · You save <b>${{ number_format($discount, 2) }}</b></span>
                                 <form method="POST" action="{{ route('cart.coupon.remove') }}">
                                     @csrf
                                     <button type="submit" class="btn btn-outline btn-sm">Remove</button>

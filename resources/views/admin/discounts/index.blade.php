@@ -22,15 +22,15 @@
 
     <div class="admin-stats">
         <div class="mini-stat">
-            <b>{{ count($discounts) }}</b>
+            <b>{{ $allCount }}</b>
             <span>All codes ({{ $environment }})</span>
         </div>
         <div class="mini-stat">
-            <b>{{ count(array_filter($discounts, fn ($discount) => $discount['active'])) }}</b>
+            <b>{{ $activeCount }}</b>
             <span>Active</span>
         </div>
         <div class="mini-stat">
-            <b>{{ collect($discounts)->sum('redemptions') }}</b>
+            <b>{{ $totalUses }}</b>
             <span>Total uses</span>
         </div>
     </div>
@@ -89,14 +89,54 @@
                     @error('max_redemptions_per_customer') <p class="error-text">{{ $message }}</p> @enderror
                 </div>
             </div>
+            @if ($plans->isNotEmpty())
+                <div class="field full" style="margin-top: 18px;">
+                    <label>Limit to hosting plans (optional)</label>
+                    <p class="hint">Leave all unchecked to let the code work on every item. A checked plan needs a Polar product ID, set in Admin → Hosting plans.</p>
+                    <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px;">
+                        @foreach ($plans as $plan)
+                            <label class="check">
+                                <input type="checkbox" name="products[]" value="{{ $plan->polar_product_id }}" @checked(in_array($plan->polar_product_id, (array) old('products', []), true))>
+                                {{ $plan->name }}
+                            </label>
+                        @endforeach
+                    </div>
+                    @error('products') <p class="error-text">{{ $message }}</p> @enderror
+                </div>
+            @else
+                <p class="hint" style="margin-top: 14px;">To limit a code to one hosting plan, add a Polar product ID to that plan in Admin → Hosting plans first.</p>
+            @endif
             <div class="form-actions">
                 <button type="submit" class="btn btn-light">Create promo code</button>
             </div>
         </form>
     </div>
 
+    <form method="GET" action="{{ route('admin.discounts.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+        @if ($status)
+            <input type="hidden" name="status" value="{{ $status }}">
+        @endif
+        <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Search code or name" aria-label="Search promo codes" style="flex: 1; min-width: 0;">
+        <button type="submit" class="btn btn-outline btn-sm">Search</button>
+        @if ($q !== '' || $status !== null)
+            <a href="{{ route('admin.discounts.index') }}" class="btn btn-outline btn-sm">Clear</a>
+        @endif
+    </form>
+
+    <div class="filter-tabs">
+        <a href="{{ route('admin.discounts.index', array_filter(['q' => $q])) }}" class="filter-tab {{ $status === null ? 'active' : '' }}">
+            All <span class="count">{{ $allCount }}</span>
+        </a>
+        <a href="{{ route('admin.discounts.index', array_filter(['q' => $q, 'status' => 'active'])) }}" class="filter-tab {{ $status === 'active' ? 'active' : '' }}">
+            Active <span class="count">{{ $activeCount }}</span>
+        </a>
+        <a href="{{ route('admin.discounts.index', array_filter(['q' => $q, 'status' => 'paused'])) }}" class="filter-tab {{ $status === 'paused' ? 'active' : '' }}">
+            Paused / Ended <span class="count">{{ $allCount - $activeCount }}</span>
+        </a>
+    </div>
+
     @if (empty($discounts))
-        <div class="card empty">No promo codes in Polar yet.</div>
+        <div class="card empty">{{ $allCount > 0 ? 'No promo codes match this search or filter.' : 'No promo codes in Polar yet.' }}</div>
     @else
         <div class="table-wrap">
             <table class="table">
@@ -115,10 +155,18 @@
                 <tbody>
                     @foreach ($discounts as $discount)
                         <tr>
-                            <td class="num" style="font-size: 14px;">{{ $discount['code'] !== '' ? $discount['code'] : '—' }}</td>
+                            <td class="num" style="font-size: 14px;">
+                                {{ $discount['code'] !== '' ? $discount['code'] : '—' }}
+                                @if ($discount['code'] !== '')
+                                    <div class="actions" style="margin-top: 6px;">
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="copyPromo('{{ $discount['code'] }}', this)">Copy code</button>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="copyPromo('{{ route('cart.index', ['promo' => $discount['code']]) }}', this)">Copy link</button>
+                                    </div>
+                                @endif
+                            </td>
                             <td>{{ $discount['name'] }}</td>
                             <td>{{ $discount['label'] }}</td>
-                            <td class="muted" style="font-size: 13px;">{{ empty($discount['product_names']) ? 'All products' : 'Limited: '.implode(', ', $discount['product_names']).' (Polar page only)' }}</td>
+                            <td class="muted" style="font-size: 13px;">{{ empty($discount['product_names']) ? 'All products' : 'Limited: '.implode(', ', $discount['product_names']) }}</td>
                             <td class="num muted">
                                 {{ $discount['starts_date'] ? \Illuminate\Support\Carbon::parse($discount['starts_date'])->format('M j, Y') : 'Any' }}
                                 –
@@ -158,7 +206,7 @@
                 </tbody>
             </table>
         </div>
-        <p class="hint" style="margin-top: 12px;">Pausing a code sets its end date to now. Activating it clears the end date, so a code that expired on its own must be checked before you activate it again. When an invoice already has a promo code, Polar checkout does not accept a second code. Codes limited to some products in Polar work only on the Polar payment page, not in the cart.</p>
+        <p class="hint" style="margin-top: 12px;">Pausing a code sets its end date to now. Activating it clears the end date, so a code that expired on its own must be checked before you activate it again. When an invoice already has a promo code, Polar checkout does not accept a second code. A code limited to some plans applies only to those plans in the cart and on the Polar checkout page. The Copy link button gives a link like <span class="mono">/cart?promo=CODE</span>; the cart applies the code when the link opens.</p>
     @endif
 @endif
 
@@ -216,4 +264,25 @@
         </div>
     </div>
 @endif
+<script>
+function copyPromo(text, button) {
+    const original = button.textContent;
+    const done = () => {
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = original; }, 1200);
+    };
+
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done);
+    } else {
+        const input = document.createElement('input');
+        input.value = text;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        input.remove();
+        done();
+    }
+}
+</script>
 @endsection

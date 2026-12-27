@@ -33,6 +33,8 @@ class Promo
         public ?int $localId = null,
         public ?string $polarId = null,
         public bool $restricted = false,
+        public array $productIds = [],
+        public array $productNames = [],
     ) {}
 
     public static function fromCoupon(Coupon $coupon): self
@@ -71,6 +73,17 @@ class Promo
         $endsAt = is_string($discount['ends_at'] ?? null) ? Carbon::parse($discount['ends_at']) : null;
         $active = $startsAt === null || ! $startsAt->isFuture();
 
+        $productIds = [];
+        $productNames = [];
+
+        foreach (($discount['products'] ?? []) as $product) {
+            if (is_array($product) && isset($product['id'])) {
+                $id = (string) $product['id'];
+                $productIds[] = $id;
+                $productNames[$id] = (string) ($product['name'] ?? $id);
+            }
+        }
+
         return new self(
             code: strtoupper((string) ($discount['code'] ?? '')),
             type: $type,
@@ -82,7 +95,9 @@ class Promo
             active: $active,
             source: 'polar',
             polarId: is_string($discount['id'] ?? null) ? $discount['id'] : null,
-            restricted: ! empty($discount['products']),
+            restricted: $productIds !== [],
+            productIds: $productIds,
+            productNames: $productNames,
         );
     }
 
@@ -143,12 +158,11 @@ class Promo
         return $this->maxUses !== null && $this->usedCount >= $this->maxUses;
     }
 
-    public function isValidFor(float $subtotal): bool
+    /**
+     * A product-limited code needs an eligible subtotal above zero.
+     */
+    public function isValidFor(float $subtotal, float $eligibleSubtotal = 0.0): bool
     {
-        if ($this->restricted) {
-            return false;
-        }
-
         if (! $this->active || $this->isExpired() || $this->isExhausted()) {
             return false;
         }
@@ -157,7 +171,30 @@ class Promo
             return false;
         }
 
+        if ($this->restricted && $eligibleSubtotal <= 0) {
+            return false;
+        }
+
         return $this->minTotal === null || $subtotal >= $this->minTotal;
+    }
+
+    /**
+     * The names of the selected products that match this cart's plans.
+     *
+     * @param  list<string>  $productIds
+     * @return list<string>
+     */
+    public function namesFor(array $productIds): array
+    {
+        $names = [];
+
+        foreach ($this->productIds as $id) {
+            if (in_array($id, $productIds, true)) {
+                $names[] = $this->productNames[$id] ?? $id;
+            }
+        }
+
+        return $names;
     }
 
     public function discountFor(float $subtotal): float

@@ -51,6 +51,10 @@
         <b>{{ $totals['tickets_open'] }}</b>
         <span>Open tickets</span>
     </div>
+    <div class="mini-stat">
+        <b>${{ number_format($totals['promo_discount'], 2) }}</b>
+        <span>Promo discounts given</span>
+    </div>
 </div>
 
 <div class="grid grid-2" style="align-items: start;">
@@ -140,6 +144,39 @@
                 </tbody>
             </table>
         </div>
+    </div>
+
+    <div class="card">
+        <span class="eyebrow">Promo codes</span>
+        @if ($promoCodes->isEmpty())
+            <p class="hint" style="margin-top: 12px;">No invoice has used a promo code yet.</p>
+        @else
+            <div class="table-wrap" style="margin-top: 16px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th class="num">Invoices</th>
+                            <th class="num">Paid</th>
+                            <th class="num">Discount given</th>
+                            <th class="num">Paid revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($promoCodes as $row)
+                            <tr>
+                                <td class="cell-title">{{ $row['code'] }}</td>
+                                <td class="num">{{ $row['invoices'] }}</td>
+                                <td class="num">{{ $row['paid'] }}</td>
+                                <td class="num">${{ number_format($row['discount'], 2) }}</td>
+                                <td class="num">${{ number_format($row['revenue'], 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            <p class="hint" style="margin-top: 14px;">Total discount given: ${{ number_format($totals['promo_discount'], 2) }} · Paid revenue with promo codes: ${{ number_format($totals['promo_revenue'], 2) }}. Cancelled invoices are not counted.</p>
+        @endif
     </div>
 
     <div class="card">

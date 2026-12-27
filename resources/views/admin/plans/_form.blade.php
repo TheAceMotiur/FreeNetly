@@ -52,9 +52,29 @@
         </div>
 
         <div class="field">
-            <label for="polar_product_id">Polar product ID</label>
-            <input id="polar_product_id" type="text" name="polar_product_id" value="{{ old('polar_product_id', $plan->polar_product_id) }}" class="input mono" maxlength="120" placeholder="00000000-0000-0000-0000-000000000000">
-            <p class="hint">Create a product in Polar for this plan (same price, monthly), then copy its product ID here. Customers pay this plan through Polar.</p>
+            <label for="polar_product_id">Polar product</label>
+            @php
+                $polarList = $polarProducts ?? [];
+                $currentPolarId = (string) old('polar_product_id', $plan->polar_product_id);
+                $listedPolarIds = array_column($polarList, 'id');
+            @endphp
+            @if ($polarList !== [])
+                <select id="polar_product_id" name="polar_product_id" class="select">
+                    <option value="">— Not linked —</option>
+                    @if ($currentPolarId !== '' && ! in_array($currentPolarId, $listedPolarIds, true))
+                        <option value="{{ $currentPolarId }}" selected>{{ $currentPolarId }} (current)</option>
+                    @endif
+                    @foreach ($polarList as $product)
+                        <option value="{{ $product['id'] }}" @selected($currentPolarId === $product['id'])>{{ $product['name'] }}@if (! $product['recurring']) (one-time)@endif</option>
+                    @endforeach
+                </select>
+            @else
+                <input id="polar_product_id" type="text" name="polar_product_id" value="{{ $currentPolarId }}" class="input mono" maxlength="120" placeholder="00000000-0000-0000-0000-000000000000">
+            @endif
+            @if (! empty($polarError))
+                <p class="hint">Polar products could not be loaded: {{ $polarError }}</p>
+            @endif
+            <p class="hint">Link this plan to a Polar product, or create one with the button on the edit page. Customers pay this plan through Polar.</p>
             @error('polar_product_id') <p class="error-text">{{ $message }}</p> @enderror
         </div>
 

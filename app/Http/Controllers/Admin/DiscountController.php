@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Models\Coupon;
+use App\Models\HostingPlan;
 use App\Services\PolarClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ use Illuminate\View\View;
  */
 class DiscountController extends Controller
 {
-    public function index(PolarClient $polar): View
+    public function index(Request $request, PolarClient $polar): View
     {
         $discounts = [];
         $error = null;
@@ -34,12 +35,43 @@ class DiscountController extends Controller
             }
         }
 
+        $allCount = count($discounts);
+        $activeCount = count(array_filter($discounts, fn ($discount) => $discount['active']));
+        $totalUses = (int) collect($discounts)->sum('redemptions');
+
+        $q = trim((string) $request->query('q', ''));
+        $status = in_array($request->query('status'), ['active', 'paused'], true) ? (string) $request->query('status') : null;
+
+        if ($q !== '' || $status !== null) {
+            $discounts = array_values(array_filter($discounts, function ($discount) use ($q, $status) {
+                if ($status === 'active' && ! $discount['active']) {
+                    return false;
+                }
+
+                if ($status === 'paused' && $discount['active']) {
+                    return false;
+                }
+
+                if ($q !== '') {
+                    return mb_stripos($discount['code'], $q) !== false || mb_stripos($discount['name'], $q) !== false;
+                }
+
+                return true;
+            }));
+        }
+
         return view('admin.discounts.index', [
             'configured' => $polar->configured(),
             'environment' => $polar->environment(),
             'discounts' => $discounts,
+            'allCount' => $allCount,
+            'activeCount' => $activeCount,
+            'totalUses' => $totalUses,
+            'q' => $q,
+            'status' => $status,
             'error' => $error,
             'localCoupons' => Coupon::orderByDesc('id')->get(),
+            'plans' => $this->linkedPlans(),
         ]);
     }
 
@@ -54,7 +86,19 @@ class DiscountController extends Controller
         return view('admin.discounts.edit', [
             'environment' => $polar->environment(),
             'discount' => $this->normalize($raw),
+            'plans' => $this->linkedPlans(),
         ]);
+    }
+
+    /**
+     * Hosting plans that can be picked for a product-limited promo code.
+     */
+    private function linkedPlans()
+    {
+        return HostingPlan::whereNotNull('polar_product_id')
+            ->where('polar_product_id', '!=', '')
+            ->ordered()
+            ->get();
     }
 
     public function store(Request $request, PolarClient $polar): RedirectResponse
@@ -186,6 +230,8 @@ class DiscountController extends Controller
             'ends_at' => $endsRules,
             'max_redemptions' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
             'max_redemptions_per_customer' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+            'products' => ['nullable', 'array'],
+            'products.*' => ['string', 'max:120'],
         ], [
             'code.regex' => 'Use letters and numbers only.',
             'ends_at.after_or_equal' => 'The end date must be on or after the start date.',
@@ -213,9 +259,18 @@ class DiscountController extends Controller
             'max_redemptions_per_customer' => ! empty($data['max_redemptions_per_customer']) ? (int) $data['max_redemptions_per_customer'] : null,
         ];
 
+        $products = array_values(array_unique(array_filter(array_map('strval', (array) ($data['products'] ?? [])), fn ($id) => trim($id) !== '')));
+
         if ($creating) {
             $payload['duration'] = 'once';
             $payload['type'] = $data['type'];
+
+            if ($products !== []) {
+                $payload['products'] = $products;
+            }
+        } else {
+            // An empty list removes the product limit in Polar (all products).
+            $payload['products'] = $products;
         }
 
         if ($data['type'] === 'percentage') {

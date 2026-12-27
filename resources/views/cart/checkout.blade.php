@@ -130,7 +130,7 @@
                 <div style="margin-top: 16px;">
                     @if ($coupon)
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-                            <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off)</span>
+                            <span class="hint"><b>{{ $coupon->code }}</b> applied ({{ $coupon->label() }} off) · You save <b>${{ number_format($discount, 2) }}</b></span>
                             <button type="submit" form="promo-remove-form" class="btn btn-outline btn-sm">Remove</button>
                         </div>
                     @else

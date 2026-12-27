@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Models\HostingPlan;
 use App\Models\WhmPackage;
+use App\Services\PolarClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,11 +21,16 @@ class PlanController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(PolarClient $polar): View
     {
+        [$products, $error] = $this->polarProducts($polar);
+
         return view('admin.plans.create', [
             'plan' => new HostingPlan(['is_active' => true, 'sort_order' => 0]),
             'packages' => WhmPackage::orderBy('name')->get(),
+            'polarConfigured' => $polar->configured(),
+            'polarProducts' => $products,
+            'polarError' => $error,
         ]);
     }
 
@@ -35,11 +42,16 @@ class PlanController extends Controller
         return redirect()->route('admin.plans.index')->with('status', 'Plan created.');
     }
 
-    public function edit(HostingPlan $plan): View
+    public function edit(HostingPlan $plan, PolarClient $polar): View
     {
+        [$products, $error] = $this->polarProducts($polar);
+
         return view('admin.plans.edit', [
             'plan' => $plan,
             'packages' => WhmPackage::orderBy('name')->get(),
+            'polarConfigured' => $polar->configured(),
+            'polarProducts' => $products,
+            'polarError' => $error,
         ]);
     }
 
@@ -58,6 +70,69 @@ class PlanController extends Controller
         Activity::log('plan.deleted', 'Deleted hosting plan "'.$name.'"');
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan deleted.');
+    }
+
+    /**
+     * Create a monthly Polar product for this plan and link it.
+     */
+    public function createPolarProduct(HostingPlan $plan, PolarClient $polar): RedirectResponse
+    {
+        if (! $polar->configured()) {
+            return back()->with('error', 'Connect Polar first in Admin → Integrations.');
+        }
+
+        if (trim((string) $plan->polar_product_id) !== '') {
+            return back()->with('error', 'This plan is already linked to a Polar product.');
+        }
+
+        try {
+            $product = $polar->createProduct($plan->name, (float) $plan->price);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Polar could not create the product. '.$exception->getMessage());
+        }
+
+        $id = is_string($product['id'] ?? null) ? $product['id'] : '';
+
+        if ($id === '') {
+            return back()->with('error', 'Polar did not return a product ID.');
+        }
+
+        $plan->update(['polar_product_id' => $id]);
+        Activity::log('plan.polar', 'Created Polar product for plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
+
+        return back()->with('status', 'Polar product created and linked to plan '.$plan->name.'.');
+    }
+
+    /**
+     * Load Polar products for the plan form. Returns [products, error].
+     *
+     * @return array{0: list<array{id: string, name: string, recurring: bool}>, 1: ?string}
+     */
+    private function polarProducts(PolarClient $polar): array
+    {
+        if (! $polar->configured()) {
+            return [[], null];
+        }
+
+        try {
+            $items = $polar->listProducts();
+        } catch (IntegrationException $exception) {
+            return [[], $exception->getMessage()];
+        }
+
+        $products = [];
+
+        foreach ($items as $item) {
+            if (is_array($item) && isset($item['id'])) {
+                $products[] = [
+                    'id' => (string) $item['id'],
+                    'name' => (string) ($item['name'] ?? $item['id']),
+                    'recurring' => isset($item['recurring_interval']),
+                ];
+            }
+        }
+
+        return [$products, null];
     }
 
     /**
