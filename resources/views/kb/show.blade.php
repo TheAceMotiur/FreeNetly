@@ -9,6 +9,18 @@
 @section('og_type', 'article')
 @section('canonical', route('kb.show', $article))
 
+@push('jsonld')
+    @php
+        $articleSchema = \App\Support\Seo::article($article);
+        $crumbSchema = \App\Support\Seo::breadcrumbs([
+            ['name' => 'Home', 'url' => route('home')],
+            ['name' => 'Help center', 'url' => route('kb.index')],
+            ['name' => $article->title, 'url' => route('kb.show', $article)],
+        ]);
+    @endphp
+    <script type="application/ld+json">{!! \App\Support\Seo::json([$articleSchema, $crumbSchema]) !!}</script>
+@endpush
+
 @section('content')
 <section class="page-header">
     <div class="wrap">

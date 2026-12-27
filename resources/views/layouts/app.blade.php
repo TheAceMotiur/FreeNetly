@@ -7,6 +7,11 @@
         $seoTitle = trim($__env->yieldContent('title'));
         $seoTitle = $seoTitle !== '' ? $seoTitle : 'Hosting and domains without the friction';
         $seoDescription = trim($__env->yieldContent('meta_description'));
+
+        if ($seoDescription === '') {
+            $seoDescription = trim((string) \App\Support\Settings::get('seo_default_description', ''));
+        }
+
         $seoDescription = $seoDescription !== '' ? $seoDescription : 'OneNetly sells fast web hosting and domain names with no hidden fees.';
         $seoCanonical = trim($__env->yieldContent('canonical'));
         $seoCanonical = $seoCanonical !== '' ? $seoCanonical : url()->current();
@@ -16,6 +21,23 @@
             $seoCanonical .= '/';
         }
         $seoImage = trim($__env->yieldContent('og_image'));
+
+        if ($seoImage === '') {
+            $seoImage = trim((string) \App\Support\Settings::get('seo_og_image', ''));
+        }
+
+        if ($seoImage !== '' && str_starts_with($seoImage, '/')) {
+            $seoImage = url($seoImage);
+        }
+
+        $seoGoogle = trim((string) \App\Support\Settings::get('seo_google_verification', ''));
+        $seoBing = trim((string) \App\Support\Settings::get('seo_bing_verification', ''));
+        $seoTwitter = trim((string) \App\Support\Settings::get('seo_twitter_handle', ''));
+
+        if ($seoTwitter !== '' && ! str_starts_with($seoTwitter, '@')) {
+            $seoTwitter = '@'.$seoTwitter;
+        }
+
         $seoType = trim($__env->yieldContent('og_type'));
         $seoType = $seoType !== '' ? $seoType : 'website';
         $seoRobots = trim($__env->yieldContent('robots'));
@@ -58,6 +80,19 @@
     @if ($seoImage !== '')
         <meta name="twitter:image" content="{{ $seoImage }}">
     @endif
+    @if ($seoTwitter !== '')
+        <meta name="twitter:site" content="{{ $seoTwitter }}">
+    @endif
+    @if ($seoGoogle !== '')
+        <meta name="google-site-verification" content="{{ $seoGoogle }}">
+    @endif
+    @if ($seoBing !== '')
+        <meta name="msvalidate.01" content="{{ $seoBing }}">
+    @endif
+    @if (! $isPrivatePage)
+        <script type="application/ld+json">{!! \App\Support\Seo::json([\App\Support\Seo::organization(), \App\Support\Seo::website()]) !!}</script>
+    @endif
+    @stack('jsonld')
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
     <script>
@@ -151,6 +186,7 @@
                         <li><a href="{{ route('hosting.index') }}">Web hosting</a></li>
                         <li><a href="{{ route('domains.index') }}">Domain names</a></li>
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
+                        <li><a href="{{ route('faq.index') }}">FAQ</a></li>
                         <li><a href="{{ route('home') }}#features">Features</a></li>
                     </ul>
                 </div>

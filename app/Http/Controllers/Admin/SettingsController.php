@@ -46,6 +46,13 @@ class SettingsController extends Controller
                 'normal' => Settings::get('sla_hours_normal', '24'),
                 'low' => Settings::get('sla_hours_low', '48'),
             ],
+            'seo' => [
+                'default_description' => Settings::get('seo_default_description', ''),
+                'og_image' => Settings::get('seo_og_image', ''),
+                'google_verification' => Settings::get('seo_google_verification', ''),
+                'bing_verification' => Settings::get('seo_bing_verification', ''),
+                'twitter_handle' => Settings::get('seo_twitter_handle', ''),
+            ],
         ]);
     }
 
@@ -166,6 +173,43 @@ class SettingsController extends Controller
         Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));
 
         return back()->with('status', 'Business and billing settings saved.');
+    }
+
+    /**
+     * Save the search engine settings: default description, share image and
+     * site verification codes.
+     */
+    public function updateSeo(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'seo_default_description' => ['nullable', 'string', 'max:300'],
+            'seo_og_image' => ['nullable', 'string', 'max:500'],
+            'seo_google_verification' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_\-]+$/'],
+            'seo_bing_verification' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_\-]+$/'],
+            'seo_twitter_handle' => ['nullable', 'string', 'max:50', 'regex:/^@?[A-Za-z0-9_]+$/'],
+        ], [
+            'seo_google_verification.regex' => 'Paste only the code value from the meta tag, not the full tag.',
+            'seo_bing_verification.regex' => 'Paste only the code value from the meta tag, not the full tag.',
+            'seo_twitter_handle.regex' => 'Use letters, numbers and underscores, like @onenetly.',
+        ]);
+
+        $image = trim((string) ($data['seo_og_image'] ?? ''));
+
+        if ($image !== '' && ! preg_match('~^(https?://|/)~i', $image)) {
+            return back()->withInput()->withErrors([
+                'seo_og_image' => 'Use a full https address or a path that starts with a slash, like /images/share.png.',
+            ]);
+        }
+
+        Settings::set('seo_default_description', (string) ($data['seo_default_description'] ?? ''));
+        Settings::set('seo_og_image', $image);
+        Settings::set('seo_google_verification', (string) ($data['seo_google_verification'] ?? ''));
+        Settings::set('seo_bing_verification', (string) ($data['seo_bing_verification'] ?? ''));
+        Settings::set('seo_twitter_handle', (string) ($data['seo_twitter_handle'] ?? ''));
+
+        Activity::log('settings.updated', 'SEO settings saved.');
+
+        return back()->with('status', 'SEO settings saved.');
     }
 
     public function test(Request $request): RedirectResponse

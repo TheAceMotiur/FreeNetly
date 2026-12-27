@@ -153,6 +153,65 @@
     </form>
 </div>
 
+<div class="card" style="margin-bottom: 18px;">
+    <span class="eyebrow">SEO</span>
+    <h2 style="margin-top: 14px; font-size: 24px;">Search engines and link previews</h2>
+    <p class="hint" style="margin-top: 10px;">
+        The sitemap is ready at <a href="{{ route('seo.sitemap') }}" style="text-decoration: underline;">{{ route('seo.sitemap') }}</a> and the robots rules at <a href="{{ route('seo.robots') }}" style="text-decoration: underline;">{{ route('seo.robots') }}</a>. You do not need to edit them.
+    </p>
+
+    <form method="POST" action="{{ route('admin.settings.seo') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field full">
+                <label for="seo_default_description">Default page description</label>
+                <textarea class="input" id="seo_default_description" name="seo_default_description" rows="2" maxlength="300">{{ old('seo_default_description', $seo['default_description']) }}</textarea>
+                <p class="hint">About 150 to 160 characters works best. This shows under your site name in search results when a page has no own description. Hosting, domains, help articles and the FAQ have their own text.</p>
+                @error('seo_default_description') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field full">
+                <label for="seo_og_image">Share image address (optional)</label>
+                <input class="input" id="seo_og_image" name="seo_og_image" type="text" value="{{ old('seo_og_image', $seo['og_image']) }}" maxlength="500" placeholder="https://your-site.com/images/share.png or /images/share.png">
+                <p class="hint">A wide picture (1200 x 630 pixels) that shows when people share your links. You can also upload it to public/images and use /images/share.png.</p>
+                @error('seo_og_image') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="seo_google_verification">Google Search Console code (optional)</label>
+                <input class="input" id="seo_google_verification" name="seo_google_verification" type="text" value="{{ old('seo_google_verification', $seo['google_verification']) }}" maxlength="100" placeholder="abc123...">
+                <p class="hint">Choose the HTML tag method in Search Console and paste only the content value.</p>
+                @error('seo_google_verification') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="seo_bing_verification">Bing Webmaster code (optional)</label>
+                <input class="input" id="seo_bing_verification" name="seo_bing_verification" type="text" value="{{ old('seo_bing_verification', $seo['bing_verification']) }}" maxlength="100" placeholder="ABC123...">
+                @error('seo_bing_verification') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="seo_twitter_handle">X / Twitter handle (optional)</label>
+                <input class="input" id="seo_twitter_handle" name="seo_twitter_handle" type="text" value="{{ old('seo_twitter_handle', $seo['twitter_handle']) }}" maxlength="50" placeholder="@onenetly">
+                <p class="hint">Shows as the site name on shared links.</p>
+                @error('seo_twitter_handle') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save SEO settings</button>
+        </div>
+    </form>
+
+    <hr style="border: 0; border-top: 1px solid var(--border-soft); margin: 24px 0;">
+
+    <span class="eyebrow">SEO checklist</span>
+    <ol class="hint" style="margin-top: 10px; padding-left: 18px; line-height: 1.9;">
+        <li>Add your site in Google Search Console and Bing Webmaster Tools. Paste the codes above.</li>
+        <li>Send the sitemap address to both tools. They then know your pages.</li>
+        <li>Write help articles that answer real customer questions. Each article gets its own title, description and structured data.</li>
+        <li>Keep plan names, prices and the business details in Settings up to date. They feed the product data for search.</li>
+        <li>Ask happy customers for reviews on public sites. Search engines and new visitors trust them.</li>
+        <li>Share your offers and status page links on social media. Check that the link preview looks right.</li>
+        <li>Check Search Console every month for broken pages and queries with many views but few clicks.</li>
+    </ol>
+</div>
+
 <div class="card">
     <span class="eyebrow">Check</span>
     <h2 style="margin-top: 14px; font-size: 24px;">Send a test email</h2>

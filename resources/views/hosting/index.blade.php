@@ -5,6 +5,16 @@
 @section('meta_description', 'Compare OneNetly web hosting plans. Fast hosting with no hidden fees and simple monthly prices.')
 @section('canonical', route('hosting.index'))
 
+@push('jsonld')
+    @php
+        $productSchemas = [];
+        foreach ($plans as $plan) {
+            $productSchemas[] = \App\Support\Seo::product($plan);
+        }
+    @endphp
+    <script type="application/ld+json">{!! \App\Support\Seo::json($productSchemas) !!}</script>
+@endpush
+
 @section('content')
 <section class="page-header">
     <div class="wrap">
