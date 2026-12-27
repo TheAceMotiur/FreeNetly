@@ -1,0 +1,153 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Support\PhpMailTransport;
+use App\Support\Settings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mime\Email;
+use Tests\TestCase;
+
+class MailSystemTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function makeUser(array $attributes = []): \App\Models\User
+    {
+        return \App\Models\User::create(array_merge([
+            'name' => 'Test '.Str::random(4),
+            'email' => Str::lower(Str::random(10)).'@example.test',
+            'password' => 'password',
+            'email_verified_at' => now(),
+            'role' => 'customer',
+        ], $attributes));
+    }
+
+    public function test_php_mail_transport_is_registered_and_needs_no_smtp(): void
+    {
+        $mailer = Mail::mailer('phpmail');
+
+        $this->assertSame('phpmail://', (string) $mailer->getSymfonyTransport());
+        $this->assertSame('phpmail', config('mail.mailers.phpmail.transport'));
+    }
+
+    public function test_php_mail_transport_sends_message_with_headers_and_recipients(): void
+    {
+        $transport = new class extends PhpMailTransport
+        {
+            public array $sent = [];
+
+            public bool $result = true;
+
+            protected function deliver(string $to, string $subject, string $body, string $headers, string $params = ''): bool
+            {
+                $this->sent[] = compact('to', 'subject', 'body', 'headers', 'params');
+
+                if (! $this->result) {
+                    $this->lastError = 'mail() failed in the test.';
+                }
+
+                return $this->result;
+            }
+        };
+
+        $email = (new Email)
+            ->from('OneNetly <shop@example.test>')
+            ->to('Ann <ann@example.test>')
+            ->cc('copy@example.test')
+            ->bcc('hidden@example.test')
+            ->replyTo('reply+5-abc@replies.example.test')
+            ->subject('Your invoice is ready')
+            ->text('Hello Ann, your invoice is ready.');
+
+        $transport->send($email);
+
+        $this->assertCount(1, $transport->sent);
+        $sent = $transport->sent[0];
+
+        // All envelope recipients are passed, including Bcc.
+        $this->assertStringContainsString('ann@example.test', $sent['to']);
+        $this->assertStringContainsString('copy@example.test', $sent['to']);
+        $this->assertStringContainsString('hidden@example.test', $sent['to']);
+
+        // Subject goes as an argument, not in the headers.
+        $this->assertSame('Your invoice is ready', $sent['subject']);
+
+        // The Bcc header must not show up in the message headers.
+        $this->assertStringContainsString('From: OneNetly <shop@example.test>', $sent['headers']);
+        $this->assertStringContainsString('Reply-To: reply+5-abc@replies.example.test', $sent['headers']);
+        $this->assertStringNotContainsString('Bcc:', $sent['headers']);
+        $this->assertStringNotContainsString('Subject:', $sent['headers']);
+
+        $this->assertStringContainsString('Hello Ann, your invoice is ready.', $sent['body']);
+        $this->assertStringContainsString('shop@example.test', $sent['params']);
+
+        // A failed mail() call becomes a clear error.
+        $transport->result = false;
+
+        $this->expectException(TransportException::class);
+        $this->expectExceptionMessage('mail() failed in the test.');
+
+        $transport->send($email);
+    }
+
+    public function test_admin_can_select_php_mail_and_smtp_settings_stay_saved(): void
+    {
+        $admin = $this->makeUser(['role' => 'admin']);
+
+        $this->actingAs($admin);
+        $this->get(route('admin.settings.index'))
+            ->assertOk()
+            ->assertSee('PHP Mail')
+            ->assertSee('Only used when the mailer is SMTP');
+
+        $this->post(route('admin.settings.update'), [
+            'mailer' => 'smtp',
+            'host' => 'smtp.example.test',
+            'port' => 587,
+            'username' => 'mailer@example.test',
+            'password' => 'smtp-secret',
+            'encryption' => 'tls',
+            'from_address' => 'hello@example.test',
+            'from_name' => 'OneNetly',
+            'admin_email' => 'admin@example.test',
+        ])->assertSessionHasNoErrors();
+
+        // Switch to PHP Mail. The SMTP details must remain for later.
+        $this->post(route('admin.settings.update'), [
+            'mailer' => 'phpmail',
+            'host' => 'smtp.example.test',
+            'port' => 587,
+            'username' => 'mailer@example.test',
+            'encryption' => 'tls',
+            'from_address' => 'hello@example.test',
+            'from_name' => 'OneNetly',
+            'admin_email' => 'admin@example.test',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('phpmail', Settings::get('mail_mailer'));
+        $this->assertSame('smtp.example.test', Settings::get('mail_host'));
+        $this->assertSame('587', Settings::get('mail_port'));
+        $this->assertSame('mailer@example.test', Settings::get('mail_username'));
+        $this->assertSame('smtp-secret', Settings::get('mail_password'));
+        $this->assertSame('tls', Settings::get('mail_encryption'));
+
+        Settings::applyToConfig();
+        $this->assertSame('phpmail', config('mail.default'));
+        $this->assertSame('smtp.example.test', config('mail.mailers.smtp.host'));
+
+        // The settings page shows PHP Mail as the saved choice.
+        $this->get(route('admin.settings.index'))
+            ->assertOk()
+            ->assertSee('value="phpmail" selected', false);
+
+        // Unknown mailers are refused.
+        $this->post(route('admin.settings.update'), [
+            'mailer' => 'sendmail',
+            'encryption' => 'tls',
+        ])->assertSessionHasErrors('mailer');
+    }
+}

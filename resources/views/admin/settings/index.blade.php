@@ -15,7 +15,7 @@
     <span class="eyebrow">Email delivery</span>
     <h2 style="margin-top: 14px; font-size: 24px;">Mail settings</h2>
     <p class="hint" style="margin-top: 10px;">
-        Order, invoice and ticket emails use these settings. Leave the mailer on "Log" until your mailbox details are ready: emails are then written to the Laravel log file only.
+        Order, invoice and ticket emails use these settings. "PHP Mail" sends with the mail function of your server. You do not need SMTP details for it. The SMTP fields stay saved and are only used when you choose SMTP later. "Log" writes emails to the Laravel log file and sends nothing.
     </p>
 
     <form method="POST" action="{{ route('admin.settings.update') }}" style="margin-top: 18px;">
@@ -24,13 +24,14 @@
             <div class="field">
                 <label for="mailer">Mailer</label>
                 <select class="select" id="mailer" name="mailer">
+                    <option value="phpmail" @selected(old('mailer', $mail['mailer']) === 'phpmail')>PHP Mail (send with the server, no SMTP needed)</option>
                     <option value="log" @selected(old('mailer', $mail['mailer']) === 'log')>Log (write to file, do not send)</option>
                     <option value="smtp" @selected(old('mailer', $mail['mailer']) === 'smtp')>SMTP (send through your mail server)</option>
                 </select>
                 @error('mailer') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
-                <label for="encryption">Encryption</label>
+                <label for="encryption">SMTP encryption</label>
                 <select class="select" id="encryption" name="encryption">
                     @foreach (['tls' => 'TLS (usually port 587)', 'ssl' => 'SSL (usually port 465)', 'none' => 'None'] as $value => $label)
                         <option value="{{ $value }}" @selected(old('encryption', $mail['encryption']) === $value)>{{ $label }}</option>
@@ -41,6 +42,7 @@
             <div class="field">
                 <label for="host">SMTP host</label>
                 <input class="input" id="host" name="host" type="text" value="{{ old('host', $mail['host']) }}" placeholder="smtp.example.com">
+                <p class="hint">Only used when the mailer is SMTP.</p>
                 @error('host') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">

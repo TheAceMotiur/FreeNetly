@@ -14,7 +14,7 @@ return [
     |
     */
 
-    'default' => env('MAIL_MAILER', 'log'),
+    'default' => env('MAIL_MAILER', 'phpmail'),
 
     /*
     |--------------------------------------------------------------------------
@@ -29,13 +29,18 @@ return [
     | when delivering an email. You may specify which one you're using for
     | your mailers below. You may also add additional mailers if needed.
     |
-    | Supported: "smtp", "sendmail", "mailgun", "ses", "ses-v2",
+    | Supported: "phpmail", "smtp", "sendmail", "mailgun", "ses", "ses-v2",
     |            "postmark", "resend", "log", "array",
     |            "failover", "roundrobin"
     |
     */
 
     'mailers' => [
+
+        // Sends with the PHP mail() function of the server. No SMTP setup.
+        'phpmail' => [
+            'transport' => 'phpmail',
+        ],
 
         'smtp' => [
             'transport' => 'smtp',

@@ -60,7 +60,7 @@ class SettingsController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'mailer' => ['required', 'in:log,smtp'],
+            'mailer' => ['required', 'in:phpmail,smtp,log'],
             'host' => ['nullable', 'string', 'max:255'],
             'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
             'username' => ['nullable', 'string', 'max:255'],

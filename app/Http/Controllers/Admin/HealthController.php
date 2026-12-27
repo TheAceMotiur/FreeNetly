@@ -42,7 +42,11 @@ class HealthController extends Controller
         $checks[] = [
             'name' => 'Email',
             'ok' => $mailer !== '' && $from !== '',
-            'detail' => 'Mailer: '.$mailer.'. From: '.$from.($mailer === 'log' ? ' The log mailer writes emails to the log file only; switch to SMTP in Settings to send real email.' : ''),
+            'detail' => 'Mailer: '.$mailer.'. From: '.$from.match ($mailer) {
+                'log' => ' The log mailer writes emails to the log file only; switch to PHP Mail in Settings to send real email.',
+                'phpmail' => ' Emails go out with the PHP mail() function of the server.',
+                default => '',
+            },
         ];
 
         if ($polar->configured()) {
