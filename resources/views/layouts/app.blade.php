@@ -105,7 +105,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=8">
+    <link rel="stylesheet" href="/css/app.css?v=9">
 </head>
 <body>
     <header class="site-header">
