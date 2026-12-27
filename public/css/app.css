@@ -89,10 +89,18 @@
 
 html {
     scroll-behavior: smooth;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
 }
 
 body {
     margin: 0;
+    width: 100%;
+    max-width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
@@ -108,7 +116,10 @@ a {
 }
 
 img,
-svg {
+svg,
+video,
+canvas,
+iframe {
     display: block;
     max-width: 100%;
 }
@@ -136,15 +147,19 @@ p {
     color: var(--muted-2);
 }
 
+/* Full width layout: the page fills the screen on every size. */
 .wrap {
     width: 100%;
-    max-width: 1160px;
-    margin: 0 auto;
-    padding: 0 24px;
+    max-width: none;
+    margin: 0;
+    padding: 0 clamp(16px, 2.6vw, 44px);
 }
 
 .wrap-narrow {
-    max-width: 760px;
+    width: 100%;
+    max-width: 900px;
+    margin-left: auto;
+    margin-right: auto;
 }
 
 /* ---------- Header ---------- */
@@ -347,7 +362,7 @@ p {
 
 .hero {
     position: relative;
-    padding: 112px 0 84px;
+    padding: clamp(56px, 8vw, 112px) 0 clamp(48px, 6vw, 84px);
     text-align: center;
     overflow: hidden;
 }
@@ -400,8 +415,8 @@ p {
 
 .hero h1 {
     margin: 22px auto 0;
-    max-width: 980px;
-    font-size: clamp(2.7rem, 7.4vw, 5.4rem);
+    max-width: 1200px;
+    font-size: clamp(2rem, 7.4vw, 5.4rem);
     font-weight: 700;
     letter-spacing: -0.045em;
     line-height: 0.99;
@@ -409,14 +424,14 @@ p {
 
 .hero .lead {
     margin: 26px auto 0;
-    max-width: 620px;
+    max-width: 720px;
     color: var(--muted);
     font-size: 18px;
 }
 
 .hero-search {
     margin: 38px auto 0;
-    max-width: 660px;
+    max-width: 760px;
 }
 
 .search-bar {
@@ -510,7 +525,7 @@ p {
 }
 
 .stat {
-    padding: 34px 24px;
+    padding: clamp(20px, 2.4vw, 34px) clamp(12px, 1.6vw, 24px);
     text-align: center;
     border-left: 1px solid var(--border-soft);
 }
@@ -539,11 +554,11 @@ p {
 /* ---------- Sections ---------- */
 
 .section {
-    padding: 92px 0;
+    padding: clamp(48px, 6vw, 92px) 0;
 }
 
 .section-tight {
-    padding: 64px 0;
+    padding: clamp(36px, 4.5vw, 64px) 0;
 }
 
 .section + .section {
@@ -551,8 +566,8 @@ p {
 }
 
 .section-head {
-    max-width: 640px;
-    margin-bottom: 44px;
+    max-width: 720px;
+    margin-bottom: clamp(24px, 3vw, 44px);
 }
 
 .section-head.center {
@@ -574,13 +589,13 @@ p {
 }
 
 .page-header {
-    padding: 84px 0 44px;
+    padding: clamp(40px, 6vw, 84px) 0 clamp(28px, 3.4vw, 44px);
     border-bottom: 1px solid var(--border-soft);
 }
 
 .page-header h1 {
     margin-top: 16px;
-    font-size: clamp(2.3rem, 5.4vw, 3.8rem);
+    font-size: clamp(1.8rem, 5.4vw, 3.8rem);
     letter-spacing: -0.045em;
 }
 
@@ -606,7 +621,9 @@ p {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 28px;
+    padding: clamp(18px, 2.2vw, 28px);
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .card-hover {
@@ -1182,10 +1199,12 @@ p {
 }
 
 .table-wrap {
+    max-width: 100%;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .table {
@@ -1208,9 +1227,14 @@ p {
 }
 
 .table td {
-    padding: 15px 20px;
+    padding: clamp(11px, 1.2vw, 15px) clamp(12px, 1.5vw, 20px);
     border-top: 1px solid var(--border-soft);
     vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.table th {
+    padding: clamp(11px, 1.2vw, 14px) clamp(12px, 1.5vw, 20px);
 }
 
 .table tr:first-child td {
@@ -1282,8 +1306,10 @@ p {
 
 .admin-shell {
     display: grid;
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: clamp(210px, 16vw, 248px) minmax(0, 1fr);
+    width: 100%;
     min-height: 100vh;
+    min-height: 100dvh;
 }
 
 .admin-side {
@@ -1292,6 +1318,8 @@ p {
     display: flex;
     flex-direction: column;
     height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
     padding: 22px 16px;
     background: var(--admin-side-bg);
     border-right: 1px solid var(--border-soft);
@@ -1375,7 +1403,7 @@ p {
 
 .admin-main {
     min-width: 0;
-    padding: 34px 38px 70px;
+    padding: clamp(20px, 2.4vw, 34px) clamp(16px, 2.6vw, 38px) 70px;
     background: var(--bg);
 }
 
@@ -1402,7 +1430,7 @@ p {
 
 .admin-stats {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     gap: 14px;
 }
 
@@ -1458,8 +1486,9 @@ p {
 }
 
 .admin-card {
-    max-width: 760px;
-    padding: 30px;
+    width: 100%;
+    max-width: none;
+    padding: clamp(18px, 2.4vw, 30px);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -1535,12 +1564,32 @@ p {
 }
 
 @media (max-width: 720px) {
-    .nav { gap: 12px; }
-    .nav-links { display: none; }
+    /* Header fits the phone: brand and buttons on row 1, links scroll on row 2. */
+    .nav {
+        height: auto;
+        min-height: 60px;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+    .nav-links {
+        display: flex;
+        order: 3;
+        width: 100%;
+        gap: 2px;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .nav-links::-webkit-scrollbar { display: none; }
+    .nav-link { white-space: nowrap; padding: 7px 10px; }
+    .nav-right { gap: 6px; }
     .nav-user { display: none; }
-    .hero { padding: 78px 0 64px; }
+    .brand { font-size: 16px; }
+    .hero { padding: 56px 0 48px; }
     .hero .lead { font-size: 16px; }
-    .section { padding: 66px 0; }
+    .section { padding: 48px 0; }
     .stats { grid-template-columns: repeat(2, 1fr); }
     .stat:nth-child(3) { border-left: 0; }
     .stat:nth-child(n+3) { border-top: 1px solid var(--border-soft); }
@@ -1559,7 +1608,14 @@ p {
 @media (max-width: 480px) {
     .tld-grid { grid-template-columns: 1fr; }
     .admin-stats { grid-template-columns: 1fr 1fr; }
-    .wrap { padding: 0 18px; }
+    .wrap { padding: 0 14px; }
+    .admin-main { padding: 18px 14px 48px; }
+    .footer-grid { grid-template-columns: 1fr; gap: 24px; }
+    .stat { padding: 18px 10px; }
+    .table th, .table td { padding: 10px 12px; }
+    .card { padding: 16px; }
+    .nav-right .btn { padding: 7px 10px; }
+    .filter-tabs, .admin-head { gap: 10px; }
 }
 
 /* Report bars */

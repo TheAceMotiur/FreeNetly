@@ -2,7 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     @php
         $seoTitle = trim($__env->yieldContent('title'));
         $seoTitle = $seoTitle !== '' ? $seoTitle : 'Hosting and domains without the friction';
@@ -105,7 +105,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=6">
+    <link rel="stylesheet" href="/css/app.css?v=7">
 </head>
 <body>
     <header class="site-header">
