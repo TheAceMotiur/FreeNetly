@@ -2,6 +2,13 @@
 
 @section('title', $article->title.' — Help center')
 
+@section('meta_description')
+    {{ \Illuminate\Support\Str::limit(preg_replace('/\s+/', ' ', $article->body), 155) }}
+@endsection
+
+@section('og_type', 'article')
+@section('canonical', route('kb.show', $article))
+
 @section('content')
 <section class="page-header">
     <div class="wrap">

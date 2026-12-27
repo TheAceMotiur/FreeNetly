@@ -48,6 +48,7 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RefundController;
+use App\Http\Controllers\SeoController;
 use App\Http\Controllers\StatusController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
@@ -65,6 +66,10 @@ Route::post('/contact', [ContactController::class, 'send'])->middleware('throttl
 Route::get('/status', [StatusController::class, 'index'])->name('status.index');
 Route::post('/status/subscribe', [StatusController::class, 'subscribe'])->middleware('throttle:10,1')->name('status.subscribe');
 Route::get('/status/unsubscribe/{token}', [StatusController::class, 'unsubscribe'])->name('status.unsubscribe');
+
+// Search engine files
+Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
+Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
 
 // Polar payment webhook (signature checked in the controller)
 Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');

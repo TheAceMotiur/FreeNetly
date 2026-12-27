@@ -2,6 +2,9 @@
 
 @section('title', 'Contact us')
 
+@section('meta_description', 'Contact the OneNetly team about hosting, domains, billing or your account.')
+@section('canonical', route('contact.show'))
+
 @section('content')
 <section class="page-header">
     <div class="wrap">

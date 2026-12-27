@@ -2,6 +2,9 @@
 
 @section('title', 'Web Hosting Plans')
 
+@section('meta_description', 'Compare OneNetly web hosting plans. Fast hosting with no hidden fees and simple monthly prices.')
+@section('canonical', route('hosting.index'))
+
 @section('content')
 <section class="page-header">
     <div class="wrap">

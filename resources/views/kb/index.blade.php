@@ -2,6 +2,9 @@
 
 @section('title', 'Help center')
 
+@section('meta_description', 'Help articles for OneNetly web hosting, domains, billing and your account.')
+@section('canonical', route('kb.index'))
+
 @section('content')
 <section class="page-header">
     <div class="wrap">

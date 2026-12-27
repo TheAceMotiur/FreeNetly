@@ -3,8 +3,61 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Hosting and domains without the friction') — OneNetly</title>
-    <meta name="description" content="@yield('meta_description', 'OneNetly sells fast web hosting and domain names with no hidden fees.')">
+    @php
+        $seoTitle = trim($__env->yieldContent('title'));
+        $seoTitle = $seoTitle !== '' ? $seoTitle : 'Hosting and domains without the friction';
+        $seoDescription = trim($__env->yieldContent('meta_description'));
+        $seoDescription = $seoDescription !== '' ? $seoDescription : 'OneNetly sells fast web hosting and domain names with no hidden fees.';
+        $seoCanonical = trim($__env->yieldContent('canonical'));
+        $seoCanonical = $seoCanonical !== '' ? $seoCanonical : url()->current();
+
+        if ($seoCanonical === url('/')) {
+            // The home page canonical ends with a slash, as search engines expect.
+            $seoCanonical .= '/';
+        }
+        $seoImage = trim($__env->yieldContent('og_image'));
+        $seoType = trim($__env->yieldContent('og_type'));
+        $seoType = $seoType !== '' ? $seoType : 'website';
+        $seoRobots = trim($__env->yieldContent('robots'));
+        $privateRoutes = [
+            'dashboard',
+            'invoices.*',
+            'tickets.*',
+            'profile.*',
+            'api-keys.*',
+            'cart.*',
+            'login*',
+            'register',
+            'password.*',
+            'verification.*',
+            'domains.checkout',
+            'domains.transfer.*',
+            'hosting.change*',
+            'renewals.*',
+            'refunds.*',
+            'orders.*',
+            'transfers.*',
+        ];
+        $isPrivatePage = request()->routeIs(...$privateRoutes);
+    @endphp
+    <title>{{ $seoTitle }} — OneNetly</title>
+    <meta name="description" content="{{ $seoDescription }}">
+    <meta name="robots" content="{{ $isPrivatePage ? 'noindex, nofollow' : ($seoRobots !== '' ? $seoRobots : 'index, follow') }}">
+    <link rel="canonical" href="{{ $seoCanonical }}">
+    <meta property="og:site_name" content="OneNetly">
+    <meta property="og:type" content="{{ $seoType }}">
+    <meta property="og:title" content="{{ $seoTitle }} — OneNetly">
+    <meta property="og:description" content="{{ $seoDescription }}">
+    <meta property="og:url" content="{{ $seoCanonical }}">
+    @if ($seoImage !== '')
+        <meta property="og:image" content="{{ $seoImage }}">
+    @endif
+    <meta name="twitter:card" content="{{ $seoImage !== '' ? 'summary_large_image' : 'summary' }}">
+    <meta name="twitter:title" content="{{ $seoTitle }} — OneNetly">
+    <meta name="twitter:description" content="{{ $seoDescription }}">
+    @if ($seoImage !== '')
+        <meta name="twitter:image" content="{{ $seoImage }}">
+    @endif
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
     <script>
