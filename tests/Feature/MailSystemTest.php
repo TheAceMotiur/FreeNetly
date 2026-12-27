@@ -42,15 +42,19 @@ class MailSystemTest extends TestCase
 
             public bool $result = true;
 
+            public bool $failWithParams = false;
+
             protected function deliver(string $to, string $subject, string $body, string $headers, string $params = ''): bool
             {
                 $this->sent[] = compact('to', 'subject', 'body', 'headers', 'params');
 
-                if (! $this->result) {
+                if (! $this->result || ($this->failWithParams && $params !== '')) {
                     $this->lastError = 'mail() failed in the test.';
+
+                    return false;
                 }
 
-                return $this->result;
+                return true;
             }
         };
 
@@ -68,24 +72,37 @@ class MailSystemTest extends TestCase
         $this->assertCount(1, $transport->sent);
         $sent = $transport->sent[0];
 
-        // All envelope recipients are passed, including Bcc.
-        $this->assertStringContainsString('ann@example.test', $sent['to']);
-        $this->assertStringContainsString('copy@example.test', $sent['to']);
-        $this->assertStringContainsString('hidden@example.test', $sent['to']);
+        // The To value goes as the first argument with the display name.
+        // mail() builds the To: header, so the extra headers must not have one.
+        $this->assertSame('Ann <ann@example.test>', $sent['to']);
+        $this->assertFalse(str_starts_with($sent['headers'], 'To:'));
+        $this->assertStringNotContainsString("\r\nTo:", $sent['headers']);
 
         // Subject goes as an argument, not in the headers.
         $this->assertSame('Your invoice is ready', $sent['subject']);
+        $this->assertFalse(str_starts_with($sent['headers'], 'Subject:'));
+        $this->assertStringNotContainsString("\r\nSubject:", $sent['headers']);
 
-        // The Bcc header must not show up in the message headers.
         $this->assertStringContainsString('From: OneNetly <shop@example.test>', $sent['headers']);
         $this->assertStringContainsString('Reply-To: reply+5-abc@replies.example.test', $sent['headers']);
-        $this->assertStringNotContainsString('Bcc:', $sent['headers']);
-        $this->assertStringNotContainsString('Subject:', $sent['headers']);
+        $this->assertStringContainsString('Cc: copy@example.test', $sent['headers']);
+
+        // The Bcc address comes from the envelope, not from the raw header.
+        $this->assertStringContainsString('Bcc: hidden@example.test', $sent['headers']);
+        $this->assertStringNotContainsString('ann@example.test', $sent['headers']);
 
         $this->assertStringContainsString('Hello Ann, your invoice is ready.', $sent['body']);
         $this->assertStringContainsString('shop@example.test', $sent['params']);
 
+        // The -f flag failed: the transport tries again without it and works.
+        $transport->result = true;
+        $transport->failWithParams = true;
+        $transport->send($email);
+        $this->assertCount(3, $transport->sent);
+        $this->assertSame('', $transport->sent[2]['params']);
+
         // A failed mail() call becomes a clear error.
+        $transport->failWithParams = false;
         $transport->result = false;
 
         $this->expectException(TransportException::class);

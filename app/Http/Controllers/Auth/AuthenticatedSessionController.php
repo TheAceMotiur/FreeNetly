@@ -57,7 +57,15 @@ class AuthenticatedSessionController extends Controller
             }
 
             $request->session()->put('login.pending_method', 'email');
-            $user->sendLoginCode();
+
+            try {
+                $user->sendLoginCode();
+            } catch (\Throwable $exception) {
+                report($exception);
+
+                return redirect()->route('login.code')
+                    ->with('error', 'The login code email could not be sent. '.$exception->getMessage());
+            }
 
             return redirect()->route('login.code')
                 ->with('status', 'We sent a 6-digit login code to '.$user->email.'.');

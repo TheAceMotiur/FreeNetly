@@ -251,9 +251,13 @@ class SettingsController extends Controller
             return back()->with('error', 'Test email failed: '.$exception->getMessage());
         }
 
-        $hint = config('mail.default') === 'smtp'
-            ? 'Check the inbox.'
-            : 'The log mailer is on, so the email was written to storage/logs/laravel.log.';
+        $hint = match (config('mail.default')) {
+            'smtp' => 'Check the inbox.',
+            'phpmail' => function_exists('mail')
+                ? 'Check the inbox and the spam folder.'
+                : 'PHP mail() is disabled on this server, so nothing was sent.',
+            default => 'The log mailer is on, so the email was written to storage/logs/laravel.log.',
+        };
 
         return back()->with('status', 'Test email sent to '.$to.'. '.$hint);
     }

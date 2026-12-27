@@ -39,14 +39,33 @@ class HealthController extends Controller
 
         $mailer = (string) config('mail.default');
         $from = trim((string) config('mail.from.address'));
+        $mailOk = $mailer !== '' && $from !== '';
+        $mailDetail = 'Mailer: '.$mailer.'. From: '.$from.match ($mailer) {
+            'log' => ' The log mailer writes emails to the log file only; switch to PHP Mail in Settings to send real email.',
+            'phpmail' => function_exists('mail')
+                ? ' Emails go out with the PHP mail() function of the server. Sendmail path: '.(ini_get('sendmail_path') ?: 'not set').'.'
+                : ' The PHP mail() function is disabled on this server. Ask your host to enable it, or use SMTP in Settings.',
+            default => '',
+        };
+
+        if ($mailer === 'phpmail' && ! function_exists('mail')) {
+            $mailOk = false;
+        }
+
+        try {
+            $lastFail = \App\Models\EmailLog::where('status', 'failed')->latest('id')->first();
+
+            if ($lastFail) {
+                $mailDetail .= ' Last email error ('.mb_substr((string) $lastFail->error, 0, 200).').';
+            }
+        } catch (Throwable) {
+            // Email log table may not exist yet.
+        }
+
         $checks[] = [
             'name' => 'Email',
-            'ok' => $mailer !== '' && $from !== '',
-            'detail' => 'Mailer: '.$mailer.'. From: '.$from.match ($mailer) {
-                'log' => ' The log mailer writes emails to the log file only; switch to PHP Mail in Settings to send real email.',
-                'phpmail' => ' Emails go out with the PHP mail() function of the server.',
-                default => '',
-            },
+            'ok' => $mailOk,
+            'detail' => $mailDetail,
         ];
 
         if ($polar->configured()) {

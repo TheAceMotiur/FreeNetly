@@ -11,6 +11,9 @@ use Symfony\Component\Mailer\Transport\AbstractTransport;
  *
  * No SMTP server details are needed. The transport takes the finished
  * Symfony email, splits it into headers and body, then hands it to mail().
+ *
+ * mail() adds its own To: header from the first argument. So the transport
+ * sends the To value there and leaves the To header out of the extra headers.
  */
 class PhpMailTransport extends AbstractTransport
 {
@@ -62,23 +65,41 @@ class PhpMailTransport extends AbstractTransport
             $headers[$last] = trim($pair[1]);
         }
 
-        // mail() takes the subject as a separate argument and sets the
-        // envelope recipients itself. Do not pass the Bcc header through.
+        // Read the special headers. mail() sets To and Subject itself.
+        $toHeader = '';
+        $ccHeader = '';
         $subject = '';
+        $extra = [];
 
-        foreach (array_keys($headers) as $name) {
-            if (strcasecmp($name, 'Subject') === 0) {
-                $subject = $headers[$name];
-                unset($headers[$name]);
-            } elseif (strcasecmp($name, 'Bcc') === 0) {
-                unset($headers[$name]);
+        foreach ($headers as $name => $value) {
+            $lower = strtolower($name);
+
+            if ($lower === 'to') {
+                $toHeader = $this->unfold($value);
+            } elseif ($lower === 'cc') {
+                $ccHeader = $this->unfold($value);
+                $extra[] = $name.': '.$value;
+            } elseif ($lower === 'subject') {
+                $subject = $this->unfold($value);
+            } elseif ($lower === 'bcc') {
+                // Bcc addresses are added again below from the envelope.
+                continue;
+            } else {
+                $extra[] = $name.': '.$value;
             }
         }
 
-        $headerLines = [];
+        if ($toHeader === '') {
+            $toHeader = implode(', ', $recipients);
+        }
 
-        foreach ($headers as $name => $value) {
-            $headerLines[] = $name.': '.$value;
+        // Any envelope recipient that is not in the To or Cc header is a Bcc.
+        // Add a Bcc header so sendmail -t also delivers to those addresses.
+        $visible = strtolower($toHeader.', '.$ccHeader);
+        $hidden = array_values(array_filter($recipients, fn ($address) => ! str_contains($visible, strtolower($address))));
+
+        if ($hidden !== []) {
+            $extra[] = 'Bcc: '.implode(', ', $hidden);
         }
 
         $sender = $envelope->getSender();
@@ -86,13 +107,20 @@ class PhpMailTransport extends AbstractTransport
             ? '-f'.escapeshellarg($sender->getAddress())
             : '';
 
-        $sent = $this->deliver(
-            implode(', ', $recipients),
-            $subject,
-            str_replace("\n", "\r\n", $body),
-            implode("\r\n", $headerLines),
-            $params
-        );
+        $headersText = implode("\r\n", $extra);
+        $bodyText = str_replace("\n", "\r\n", $body);
+
+        $sent = $this->deliver($toHeader, $subject, $bodyText, $headersText, $params);
+
+        // Some hosts block the -f flag. Try once more without it.
+        if (! $sent && $params !== '') {
+            $firstError = $this->lastError;
+            $sent = $this->deliver($toHeader, $subject, $bodyText, $headersText, '');
+
+            if (! $sent) {
+                $this->lastError = trim($firstError.' / '.$this->lastError, ' /');
+            }
+        }
 
         if (! $sent) {
             throw new TransportException(
@@ -101,6 +129,14 @@ class PhpMailTransport extends AbstractTransport
         }
 
         $this->getLogger()->debug('Email sent with the PHP mail() function.');
+    }
+
+    /**
+     * Join folded header lines into one line.
+     */
+    private function unfold(string $value): string
+    {
+        return trim((string) preg_replace('/\r?\n[ \t]+/', ' ', $value));
     }
 
     /**
