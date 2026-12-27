@@ -175,10 +175,22 @@ class MoneyPathsTest extends TestCase
         $this->assertSame('active', Domain::where('name', 'example.net')->first()->status);
     }
 
-    public function test_staff_login_needs_an_email_code_and_roles_are_limited(): void
+    public function test_staff_login_is_password_only_by_default_and_roles_are_limited(): void
     {
         $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);
         $support = $this->makeUser(['role' => 'support']);
+
+        // Two-step login is off by default, also for admin and staff.
+        $this->post('/login', ['email' => $admin->email, 'password' => 'password'])->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($admin);
+        $this->get(route('admin.settings.index'))->assertOk();
+
+        $this->post('/logout');
+
+        // Staff can turn the email code on in Profile. Then it is required.
+        $this->actingAs($admin)->put(route('profile.two-factor'), ['current_password' => 'password'])->assertSessionHasNoErrors();
+        $this->assertTrue($admin->fresh()->two_factor_login);
+        $this->post('/logout');
 
         $this->post('/login', ['email' => $admin->email, 'password' => 'password'])->assertRedirect(route('login.code'));
         $this->assertGuest();

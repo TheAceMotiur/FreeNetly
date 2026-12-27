@@ -33,10 +33,10 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
 
-        // Staff accounts always use a second step. An authenticator app is used
-        // when it is set up; otherwise a 6-digit code goes by email. Customers
-        // can turn either step on in Profile.
-        if ($user->isStaff() || $user->two_factor_login || $user->hasTotp()) {
+        // Two-step login is optional for every account, staff included. A user
+        // turns it on in Profile. An authenticator app is used when it is set
+        // up; otherwise a 6-digit code goes by email.
+        if ($user->two_factor_login || $user->hasTotp()) {
             $intended = $request->session()->pull('url.intended');
             $remember = $request->boolean('remember');
 

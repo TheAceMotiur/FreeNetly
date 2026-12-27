@@ -78,30 +78,26 @@
                 <p class="hint" style="margin-top: 10px;">
                     @if ($user->hasTotp())
                         Two-step login is <b>on with your authenticator app</b>. Each time you log in, enter the 6-digit code from the app or a backup code.
-                    @elseif ($user->isStaff())
-                        Staff accounts always use a login code. We email you a 6-digit code each time you log in. Add an authenticator app below to use codes from your phone instead.
                     @elseif ($user->two_factor_login)
                         Two-step login is <b>on</b>. After you enter your password, we email you a new 6-digit code.
                     @else
-                        Two-step login is <b>off</b>. Turn on the email code, or add an authenticator app below.
+                        Two-step login is <b>off</b>. You log in with your email and password only. Turn on the email code, or add an authenticator app below.
                     @endif
                 </p>
 
-                @unless ($user->isStaff())
-                    <form method="POST" action="{{ route('profile.two-factor') }}" style="margin-top: 16px;">
-                        @csrf
-                        @method('PUT')
-                        <div class="field">
-                            <label for="two_factor_password">Current password</label>
-                            <input id="two_factor_password" type="password" name="current_password" class="input" required autocomplete="current-password">
-                            @error('current_password') <p class="error-text">{{ $message }}</p> @enderror
-                        </div>
-                        <div class="form-actions">
-                            <button type="submit" class="btn {{ $user->two_factor_login ? 'btn-outline' : 'btn-light' }}">{{ $user->two_factor_login ? 'Turn off two-step login' : 'Turn on two-step login' }}</button>
-                        </div>
-                        <p class="hint" style="margin-top: 8px;">Email every time. No app needed.</p>
-                    </form>
-                @endunless
+                <form method="POST" action="{{ route('profile.two-factor') }}" style="margin-top: 16px;">
+                    @csrf
+                    @method('PUT')
+                    <div class="field">
+                        <label for="two_factor_password">Current password</label>
+                        <input id="two_factor_password" type="password" name="current_password" class="input" required autocomplete="current-password">
+                        @error('current_password') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn {{ $user->two_factor_login ? 'btn-outline' : 'btn-light' }}">{{ $user->two_factor_login ? 'Turn off two-step login' : 'Turn on two-step login' }}</button>
+                    </div>
+                    <p class="hint" style="margin-top: 8px;">Email every time. No app needed.</p>
+                </form>
 
                 <hr style="border: 0; border-top: 1px solid var(--border-soft); margin: 22px 0;">
 

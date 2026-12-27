@@ -48,7 +48,7 @@ class ProfileController extends Controller
     }
 
     /**
-     * Turn the email login code on or off for a customer account.
+     * Turn the email login code on or off for any account.
      */
     public function updateTwoFactor(Request $request): RedirectResponse
     {
@@ -59,10 +59,6 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
-
-        if ($user->isStaff()) {
-            return back()->with('status', 'Staff accounts always use a login code.');
-        }
 
         $user->forceFill(['two_factor_login' => ! $user->two_factor_login])->save();
 
@@ -151,7 +147,7 @@ class ProfileController extends Controller
             'two_factor_backup_codes' => null,
         ])->save();
 
-        return back()->with('status', 'The authenticator app is off for your account.'.($user->isStaff() ? ' Staff accounts still get an email code.' : ''));
+        return back()->with('status', 'The authenticator app is off for your account.');
     }
 
     /**

@@ -142,7 +142,7 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Send a 6-digit code to the user's email. Needed for admin and staff login.
+     * Send a 6-digit code to the user's email. Used when two-step login is on.
      */
     public function sendLoginCode(): void
     {
