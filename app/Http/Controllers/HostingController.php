@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Addon;
 use App\Models\HostingPlan;
 use App\Models\Order;
 use Illuminate\Http\RedirectResponse;
@@ -14,6 +15,7 @@ class HostingController extends Controller
     {
         return view('hosting.index', [
             'plans' => HostingPlan::active()->get(),
+            'addons' => Addon::active()->get(),
         ]);
     }
 

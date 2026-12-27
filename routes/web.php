@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\ActivityController;
+use App\Http\Controllers\Admin\AddonController;
 use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\ArticleController;
 use App\Http\Controllers\Admin\CannedReplyController;
@@ -63,6 +64,7 @@ Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.d
 Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
 Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
 Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
+Route::post('/cart/addons/{addonId}/remove', [CartController::class, 'removeAddon'])->whereNumber('addonId')->name('cart.addons.remove');
 Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])->middleware('throttle:20,1')->name('cart.coupon.apply');
 Route::post('/cart/coupon/remove', [CartController::class, 'removeCoupon'])->name('cart.coupon.remove');
 Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
@@ -118,6 +120,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
+    Route::put('/profile/two-factor', [ProfileController::class, 'updateTwoFactor'])->name('profile.two-factor');
 
     Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
     Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
@@ -125,6 +128,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
     Route::post('/tickets/{ticket}/reply', [TicketController::class, 'reply'])->name('tickets.reply');
     Route::post('/tickets/{ticket}/close', [TicketController::class, 'close'])->name('tickets.close');
+    Route::post('/tickets/{ticket}/feedback', [TicketController::class, 'feedback'])->name('tickets.feedback');
     Route::get('/tickets/{ticket}/messages/{message}/attachment', [TicketController::class, 'attachment'])->name('tickets.attachment');
 });
 
@@ -141,6 +145,11 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/plans/{plan}/polar-product', [PlanController::class, 'createPolarProduct'])->name('plans.polar-product');
     Route::post('/plans/{plan}/polar-sync', [PlanController::class, 'syncPolarProduct'])->name('plans.polar-sync');
 
+    Route::get('/addons', [AddonController::class, 'index'])->name('addons.index');
+    Route::post('/addons', [AddonController::class, 'store'])->name('addons.store');
+    Route::put('/addons/{addon}', [AddonController::class, 'update'])->name('addons.update');
+    Route::delete('/addons/{addon}', [AddonController::class, 'destroy'])->name('addons.destroy');
+
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [AdminOrderController::class, 'export'])->name('orders.export');
     Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
@@ -150,6 +159,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/hosting-accounts', [HostingAccountController::class, 'index'])->name('hosting-accounts.index');
     Route::post('/hosting-accounts/import', [HostingAccountController::class, 'import'])->name('hosting-accounts.import');
+    Route::post('/hosting-accounts/usage-check', [HostingAccountController::class, 'usageCheck'])->name('hosting-accounts.usage-check');
     Route::patch('/hosting-accounts/{account}/assign', [HostingAccountController::class, 'assign'])->name('hosting-accounts.assign');
     Route::post('/hosting-accounts/{account}/suspend', [HostingAccountController::class, 'suspend'])->name('hosting-accounts.suspend');
     Route::post('/hosting-accounts/{account}/resume', [HostingAccountController::class, 'resume'])->name('hosting-accounts.resume');

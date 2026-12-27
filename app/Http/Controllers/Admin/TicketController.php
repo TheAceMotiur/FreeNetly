@@ -50,7 +50,7 @@ class TicketController extends Controller
     public function show(Ticket $ticket): View
     {
         return view('admin.tickets.show', [
-            'ticket' => $ticket->load(['messages.user', 'user']),
+            'ticket' => $ticket->load(['messages.user', 'user', 'feedback']),
             'cannedReplies' => CannedReply::orderBy('title')->get(),
         ]);
     }
@@ -92,7 +92,7 @@ class TicketController extends Controller
         ]);
         CustomerTicketController::saveAttachment($request, $message);
 
-        $ticket->update(['status' => 'answered']);
+        $ticket->update(['status' => 'answered', 'closed_at' => null]);
         $ticket->load('user');
         Notifier::ticketActivity($ticket, $message);
 
@@ -105,8 +105,15 @@ class TicketController extends Controller
             'status' => ['required', Rule::in(Ticket::STATUSES)],
         ]);
 
-        $ticket->update(['status' => $data['status']]);
+        $status = $data['status'];
 
-        return back()->with('status', 'Ticket #'.$ticket->id.' is now '.$data['status'].'.');
+        $ticket->update([
+            'status' => $status,
+            'closed_at' => $status === 'closed' ? ($ticket->closed_at ?? now()) : null,
+        ]);
+
+        Activity::log('ticket.status', 'Ticket #'.$ticket->id.' is now '.$status.'.', ['ticket_id' => $ticket->id]);
+
+        return back()->with('status', 'Ticket #'.$ticket->id.' is now '.$status.'.');
     }
 }

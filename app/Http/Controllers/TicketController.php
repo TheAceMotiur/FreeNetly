@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Ticket;
+use App\Models\TicketFeedback;
 use App\Models\TicketMessage;
 use App\Support\Notifier;
 use Illuminate\Http\RedirectResponse;
@@ -103,7 +104,7 @@ class TicketController extends Controller
 
         // Internal staff notes stay hidden from the customer.
         return view('tickets.show', [
-            'ticket' => $ticket->load(['messages' => fn ($query) => $query->where('is_internal', false)->with('user')]),
+            'ticket' => $ticket->load(['messages' => fn ($query) => $query->where('is_internal', false)->with('user'), 'feedback']),
         ]);
     }
 
@@ -127,7 +128,7 @@ class TicketController extends Controller
         ]);
         self::saveAttachment($request, $message);
 
-        $ticket->update(['status' => 'open']);
+        $ticket->update(['status' => 'open', 'closed_at' => null]);
         $ticket->load('user');
         Notifier::ticketActivity($ticket, $message);
 
@@ -142,9 +143,42 @@ class TicketController extends Controller
             return back()->with('status', 'Ticket #'.$ticket->id.' is already closed.');
         }
 
-        $ticket->update(['status' => 'closed']);
+        $ticket->update(['status' => 'closed', 'closed_at' => now()]);
 
         return back()->with('status', 'Ticket #'.$ticket->id.' is closed. Open a new ticket if you need more help.');
+    }
+
+    /**
+     * Rate a closed ticket. One rating per ticket.
+     */
+    public function feedback(Request $request, Ticket $ticket): RedirectResponse
+    {
+        abort_unless($ticket->user_id === $request->user()->id, 403);
+
+        if ($ticket->status !== 'closed') {
+            return back()->with('error', 'Close the ticket first, then rate the support you got.');
+        }
+
+        if ($ticket->feedback()->exists()) {
+            return back()->with('error', 'You already rated this ticket.');
+        }
+
+        $data = $request->validate([
+            'rating' => ['required', 'integer', 'between:1,5'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'rating.required' => 'Pick a rating from 1 to 5.',
+            'rating.between' => 'Pick a rating from 1 to 5.',
+        ]);
+
+        TicketFeedback::create([
+            'ticket_id' => $ticket->id,
+            'user_id' => $request->user()->id,
+            'rating' => (int) $data['rating'],
+            'comment' => isset($data['comment']) && trim($data['comment']) !== '' ? trim($data['comment']) : null,
+        ]);
+
+        return back()->with('status', 'Thank you. Your rating helps us improve support.');
     }
 
     /**

@@ -3,9 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
+use App\Models\Addon;
 use App\Models\HostingPlan;
+use App\Models\OfferView;
 use App\Support\Promo;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
+use Throwable;
 
 class OfferController extends Controller
 {
@@ -43,6 +47,15 @@ class OfferController extends Controller
             } else {
                 $plans = HostingPlan::active()->get();
             }
+
+            // Count one view per visitor per hour.
+            try {
+                if (Cache::add('offer_view:'.$code.':'.session()->getId(), true, 3600)) {
+                    OfferView::create(['code' => $code]);
+                }
+            } catch (Throwable) {
+                // View counts must never break the page.
+            }
         }
 
         return view('offers.show', [
@@ -50,6 +63,7 @@ class OfferController extends Controller
             'promo' => $promo,
             'error' => $error,
             'plans' => $plans,
+            'addons' => Addon::active()->get(),
         ]);
     }
 }

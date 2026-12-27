@@ -99,16 +99,34 @@ class SettingsController extends Controller
             'auto_suspend_overdue' => ['nullable', 'boolean'],
         ]);
 
-        Settings::set('business_name', (string) ($data['business_name'] ?? ''));
-        Settings::set('business_address', (string) ($data['business_address'] ?? ''));
-        Settings::set('business_email', (string) ($data['business_email'] ?? ''));
-        Settings::set('business_tax_number', (string) ($data['business_tax_number'] ?? ''));
-        Settings::set('tax_label', (string) ($data['tax_label'] ?? ''));
-        Settings::set('tax_rate', isset($data['tax_rate']) ? (string) round((float) $data['tax_rate'], 2) : '');
-        Settings::set('referral_reward', isset($data['referral_reward']) ? (string) round((float) $data['referral_reward'], 2) : '');
-        Settings::set('auto_suspend_overdue', $request->boolean('auto_suspend_overdue') ? '1' : null);
+        $fields = ['business_name', 'business_address', 'business_email', 'business_tax_number', 'tax_label', 'tax_rate', 'referral_reward', 'auto_suspend_overdue'];
+        $old = [];
 
-        Activity::log('settings.updated', 'Business, tax and automation settings saved.');
+        foreach ($fields as $field) {
+            $old[$field] = $field === 'auto_suspend_overdue'
+                ? (Settings::get($field) === '1' ? 'yes' : 'no')
+                : (string) Settings::get($field);
+        }
+
+        $values = [
+            'business_name' => (string) ($data['business_name'] ?? ''),
+            'business_address' => (string) ($data['business_address'] ?? ''),
+            'business_email' => (string) ($data['business_email'] ?? ''),
+            'business_tax_number' => (string) ($data['business_tax_number'] ?? ''),
+            'tax_label' => (string) ($data['tax_label'] ?? ''),
+            'tax_rate' => isset($data['tax_rate']) ? (string) round((float) $data['tax_rate'], 2) : '',
+            'referral_reward' => isset($data['referral_reward']) ? (string) round((float) $data['referral_reward'], 2) : '',
+            'auto_suspend_overdue' => $request->boolean('auto_suspend_overdue') ? '1' : null,
+        ];
+
+        foreach ($values as $key => $value) {
+            Settings::set($key, $value);
+        }
+
+        $new = $values;
+        $new['auto_suspend_overdue'] = $values['auto_suspend_overdue'] === '1' ? 'yes' : 'no';
+
+        Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));
 
         return back()->with('status', 'Business and billing settings saved.');
     }

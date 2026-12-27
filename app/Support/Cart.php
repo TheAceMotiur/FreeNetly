@@ -15,7 +15,7 @@ class Cart
     private const COUPON_KEY = 'cart_coupon';
 
     /**
-     * @return array{domains: list<array{name: string, tld: string, full: string, price: float, years: int}>, plans: list<array{plan_id: int, plan_name: string, domain: string, price: float}>}
+     * @return array{domains: list<array{name: string, tld: string, full: string, price: float, years: int}>, plans: list<array{plan_id: int, plan_name: string, domain: string, price: float}>, addons: list<array{addon_id: int, name: string, price: float}>}
      */
     public static function all(): array
     {
@@ -24,6 +24,7 @@ class Cart
         return [
             'domains' => array_values($cart['domains'] ?? []),
             'plans' => array_values($cart['plans'] ?? []),
+            'addons' => array_values($cart['addons'] ?? []),
         ];
     }
 
@@ -31,7 +32,7 @@ class Cart
     {
         $cart = self::all();
 
-        return count($cart['domains']) + count($cart['plans']);
+        return count($cart['domains']) + count($cart['plans']) + count($cart['addons']);
     }
 
     public static function subtotal(): float
@@ -43,6 +44,10 @@ class Cart
         }
 
         foreach (self::all()['plans'] as $item) {
+            $total += $item['price'];
+        }
+
+        foreach (self::all()['addons'] as $item) {
             $total += $item['price'];
         }
 
@@ -189,8 +194,9 @@ class Cart
     {
         $domains = array_values(array_filter((array) ($cart['domains'] ?? []), fn ($item) => is_array($item) && isset($item['full'], $item['name'], $item['tld'], $item['price'], $item['years'])));
         $plans = array_values(array_filter((array) ($cart['plans'] ?? []), fn ($item) => is_array($item) && isset($item['plan_id'], $item['plan_name'], $item['domain'], $item['price'])));
+        $addons = array_values(array_filter((array) ($cart['addons'] ?? []), fn ($item) => is_array($item) && isset($item['addon_id'], $item['name'], $item['price'])));
 
-        session([self::KEY => ['domains' => $domains, 'plans' => $plans]]);
+        session([self::KEY => ['domains' => $domains, 'plans' => $plans, 'addons' => $addons]]);
 
         if ($couponCode) {
             try {
@@ -336,6 +342,38 @@ class Cart
             $cart['plans'] = array_values($cart['plans']);
             session([self::KEY => $cart]);
         }
+    }
+
+    /**
+     * Add a one-time extra to the cart. Returns false when it is already there.
+     */
+    public static function addAddon(int $addonId, string $name, float $price): bool
+    {
+        $cart = self::all();
+
+        foreach ($cart['addons'] as $item) {
+            if ((int) $item['addon_id'] === $addonId) {
+                return false;
+            }
+        }
+
+        $cart['addons'][] = [
+            'addon_id' => $addonId,
+            'name' => $name,
+            'price' => $price,
+        ];
+
+        session([self::KEY => $cart]);
+
+        return true;
+    }
+
+    public static function removeAddon(int $addonId): void
+    {
+        $cart = self::all();
+        $cart['addons'] = array_values(array_filter($cart['addons'], fn ($item) => (int) $item['addon_id'] !== $addonId));
+
+        session([self::KEY => $cart]);
     }
 
     public static function clear(): void

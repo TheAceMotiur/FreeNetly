@@ -38,6 +38,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'role',
         'two_factor_code',
         'two_factor_expires_at',
+        'two_factor_login',
         'last_login_at',
         'last_login_ip',
         'referral_code',
@@ -64,6 +65,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'two_factor_expires_at' => 'datetime',
+            'two_factor_login' => 'boolean',
             'last_login_at' => 'datetime',
             'referral_rewarded_at' => 'datetime',
         ];

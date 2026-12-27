@@ -33,8 +33,9 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
 
-        // Staff accounts use a second step: a 6-digit code sent by email.
-        if ($user->isStaff()) {
+        // Staff accounts always use a second step: a 6-digit code sent by email.
+        // Customers can turn the same step on in Profile.
+        if ($user->isStaff() || $user->two_factor_login) {
             $intended = $request->session()->pull('url.intended');
             $remember = $request->boolean('remember');
 

@@ -41,6 +41,30 @@ class ProfileController extends Controller
         return back()->with('status', 'Profile saved.');
     }
 
+    /**
+     * Turn the email login code on or off for a customer account.
+     */
+    public function updateTwoFactor(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'current_password' => ['required', 'current_password'],
+        ], [
+            'current_password.current_password' => 'The current password is wrong.',
+        ]);
+
+        $user = $request->user();
+
+        if ($user->isStaff()) {
+            return back()->with('status', 'Staff accounts always use a login code.');
+        }
+
+        $user->forceFill(['two_factor_login' => ! $user->two_factor_login])->save();
+
+        return back()->with('status', $user->two_factor_login
+            ? 'Two-step login is on. We will email you a 6-digit code each time you log in.'
+            : 'Two-step login is off.');
+    }
+
     public function updatePassword(Request $request): RedirectResponse
     {
         $data = $request->validate([

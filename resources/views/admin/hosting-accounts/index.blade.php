@@ -9,10 +9,16 @@
         <h1>Hosting accounts.</h1>
         <p>Accounts imported from FreeNetly / WHM. Assign them to customers, and suspend or resume them on the panel.</p>
     </div>
-    <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
-        @csrf
-        <button type="submit" class="btn btn-light btn-sm">Import from WHM</button>
-    </form>
+    <div class="actions" style="flex-wrap: wrap;">
+        <form method="POST" action="{{ route('admin.hosting-accounts.usage-check') }}">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Check disk usage now</button>
+        </form>
+        <form method="POST" action="{{ route('admin.hosting-accounts.import') }}">
+            @csrf
+            <button type="submit" class="btn btn-light btn-sm">Import from WHM</button>
+        </form>
+    </div>
 </div>
 
 <div class="admin-stats">
@@ -28,7 +34,56 @@
         <b>{{ $counts['suspended'] ?? 0 }}</b>
         <span>Suspended</span>
     </div>
+    <div class="mini-stat">
+        <b>{{ $nearLimit->count() }}</b>
+        <span>Near the disk limit</span>
+    </div>
 </div>
+
+@if ($nearLimit->isNotEmpty())
+    <div class="card" style="margin-bottom: 18px; border-left: 3px solid #b45309;">
+        <span class="eyebrow">Disk space near the limit</span>
+        <p class="hint" style="margin-top: 8px;">Customers at 80% or more get an email when they reach 80% and again at 90%. The daily check runs at 08:00. Use "Check disk usage now" to refresh from the panel.</p>
+        <div class="table-wrap" style="margin-top: 14px;">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Domain</th>
+                        <th>Customer</th>
+                        <th>Disk</th>
+                        <th>Use</th>
+                        <th>Last alert</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($nearLimit as $account)
+                        @php $percent = $account->diskPercent() ?? 0; @endphp
+                        <tr>
+                            <td class="cell-title">{{ $account->domain }}</td>
+                            <td>
+                                @if ($account->user)
+                                    <div class="cell-title">{{ $account->user->name }}</div>
+                                    <div class="cell-sub">{{ $account->user->email }}</div>
+                                @else
+                                    <div class="cell-sub">Unassigned</div>
+                                @endif
+                            </td>
+                            <td class="num muted">{{ $account->diskLabel() ?? '—' }}</td>
+                            <td class="num"><span class="badge badge-{{ $percent >= 90 ? 'cancelled' : 'pending' }}">{{ $percent }}%</span></td>
+                            <td class="num muted">
+                                @if ($account->usage_alert_level > 0)
+                                    {{ $account->usage_alert_level }}% sent {{ $account->usage_alerted_at?->format('M j, Y') }}
+                                @else
+                                    —
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+@endif
 
 <form method="GET" action="{{ route('admin.hosting-accounts.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
     @if ($status)

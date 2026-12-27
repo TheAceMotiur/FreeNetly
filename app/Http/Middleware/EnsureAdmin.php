@@ -31,6 +31,7 @@ class EnsureAdmin
             'admin.domains.',
             'admin.hosting-accounts.',
             'admin.plans.',
+            'admin.addons.',
             'admin.discounts.',
             'admin.coupons.',
             'admin.reports.',

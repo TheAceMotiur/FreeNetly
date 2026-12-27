@@ -12,6 +12,7 @@ class ActivityLog extends Model
         'action',
         'description',
         'meta',
+        'changes',
     ];
 
     /**
@@ -21,6 +22,7 @@ class ActivityLog extends Model
     {
         return [
             'meta' => 'array',
+            'changes' => 'array',
         ];
     }
 

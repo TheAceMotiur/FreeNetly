@@ -73,8 +73,13 @@ class CustomerController extends Controller
             'role' => ['required', Rule::in(array_keys(User::ROLE_LABELS))],
         ]);
 
+        $oldRole = $user->roleLabel();
+
         $user->update(['role' => $data['role']]);
-        Activity::log('customer.role', $user->name.' is now '.$user->roleLabel().'.', ['user_id' => $user->id, 'role' => $user->roleName()]);
+
+        Activity::log('customer.role', $user->name.' is now '.$user->roleLabel().'.', ['user_id' => $user->id, 'role' => $user->roleName()], [
+            'role' => ['old' => $oldRole, 'new' => $user->roleLabel()],
+        ]);
 
         return back()->with('status', $user->name.' is now '.$user->roleLabel().'.');
     }

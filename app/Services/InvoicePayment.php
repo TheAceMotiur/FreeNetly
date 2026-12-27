@@ -34,6 +34,7 @@ class InvoicePayment
         $planChanges = 0;
         $activated = 0;
         $already = false;
+        $originalStatus = (string) $invoice->status;
 
         DB::transaction(function () use ($invoice, $method, $reference, &$notes, &$renewals, &$planChanges, &$activated, &$already) {
             $fresh = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
@@ -76,6 +77,8 @@ class InvoicePayment
                 'renewals' => $renewals,
                 'plan_changes' => $planChanges,
                 'activated' => $activated,
+            ], [
+                'status' => ['old' => $originalStatus, 'new' => 'paid'],
             ]);
 
             $invoice->load(['user', 'orders']);
@@ -164,6 +167,10 @@ class InvoicePayment
                     }
                 } elseif ($order->type === 'domain') {
                     $notes[] = 'Order #'.$order->id.': '.$this->activateDomain($order, $meta);
+                    $activated++;
+                } elseif ($order->type === 'addon') {
+                    // One-time extras need no outside call. Payment makes them active.
+                    $order->update(['status' => 'active']);
                     $activated++;
                 }
             } catch (IntegrationException $exception) {

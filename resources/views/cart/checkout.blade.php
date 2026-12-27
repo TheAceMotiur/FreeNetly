@@ -139,6 +139,13 @@
                             <span class="mono">${{ number_format($item['price'], 2) }}</span>
                         </div>
                     @endforeach
+
+                    @foreach ($cart['addons'] ?? [] as $item)
+                        <div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14px;">
+                            <span>{{ $item['name'] }} <span class="muted">· one-time extra</span></span>
+                            <span class="mono">${{ number_format($item['price'], 2) }}</span>
+                        </div>
+                    @endforeach
                 </div>
 
                 <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft);">

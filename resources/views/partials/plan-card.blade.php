@@ -24,6 +24,22 @@
             <label for="domain-{{ $plan->id }}-{{ $loop->index }}">Your domain</label>
             <input id="domain-{{ $plan->id }}-{{ $loop->index }}" type="text" name="domain" value="{{ old('domain') }}" class="input" placeholder="yourname.com" required maxlength="253" autocomplete="off">
         </div>
+        @if (! empty($addons) && $addons->isNotEmpty())
+            <div style="margin-bottom: 12px; text-align: left;">
+                <span class="hint" style="display: block; margin-bottom: 6px;">Add extras (one-time):</span>
+                @foreach ($addons as $addon)
+                    <label style="display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin-bottom: 6px;">
+                        <input type="checkbox" name="addons[]" value="{{ $addon->id }}" style="margin-top: 3px;" @checked(in_array($addon->id, array_map('intval', (array) old('addons', []))))>
+                        <span>
+                            {{ $addon->name }} <b>+${{ number_format((float) $addon->price, 2) }}</b>
+                            @if ($addon->description)
+                                <span class="hint" style="display: block;">{{ $addon->description }}</span>
+                            @endif
+                        </span>
+                    </label>
+                @endforeach
+            </div>
+        @endif
         <button type="submit" class="btn {{ $featured ? 'btn-light' : 'btn-outline' }} btn-block">Add {{ $plan->name }} to cart</button>
     </form>
 </article>

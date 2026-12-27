@@ -40,6 +40,41 @@
 
             @if ($ticket->status === 'closed')
                 <div class="card empty">This ticket is closed. Open a new ticket if you need more help.</div>
+
+                <div class="card" style="margin-top: 14px;">
+                    @if ($ticket->feedback)
+                        <span class="eyebrow">Your rating</span>
+                        <p style="margin-top: 8px;"><b>{{ $ticket->feedback->rating }} / 5</b></p>
+                        @if ($ticket->feedback->comment)
+                            <p class="muted" style="margin-top: 8px; white-space: pre-line;">{{ $ticket->feedback->comment }}</p>
+                        @endif
+                    @else
+                        <span class="eyebrow">How did we do?</span>
+                        <p class="hint" style="margin-top: 8px;">Rate the support you got on this ticket. Your answer goes to the team only.</p>
+                        <form method="POST" action="{{ route('tickets.feedback', $ticket) }}" style="margin-top: 14px;">
+                            @csrf
+                            <div class="form-grid">
+                                <div class="field">
+                                    <label for="rating">Rating</label>
+                                    <select id="rating" name="rating" class="select" required>
+                                        @for ($i = 1; $i <= 5; $i++)
+                                            <option value="{{ $i }}" @selected((string) old('rating') === (string) $i)>{{ $i }} — {{ [1 => 'Very bad', 2 => 'Bad', 3 => 'Okay', 4 => 'Good', 5 => 'Great'][$i] }}</option>
+                                        @endfor
+                                    </select>
+                                    @error('rating') <p class="error-text">{{ $message }}</p> @enderror
+                                </div>
+                                <div class="field full">
+                                    <label for="comment">Comment (optional)</label>
+                                    <textarea id="comment" name="comment" class="input" rows="2" maxlength="1000">{{ old('comment') }}</textarea>
+                                    @error('comment') <p class="error-text">{{ $message }}</p> @enderror
+                                </div>
+                            </div>
+                            <div class="form-actions" style="margin-top: 12px;">
+                                <button type="submit" class="btn btn-light btn-sm">Send rating</button>
+                            </div>
+                        </form>
+                    @endif
+                </div>
             @else
                 <form method="POST" action="{{ route('tickets.reply', $ticket) }}" class="card" style="margin-top: 20px;" enctype="multipart/form-data">
                     @csrf

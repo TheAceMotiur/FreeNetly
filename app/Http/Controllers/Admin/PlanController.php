@@ -85,8 +85,14 @@ class PlanController extends Controller
 
     public function update(Request $request, HostingPlan $plan): RedirectResponse
     {
+        $fields = ['name', 'tagline', 'price', 'features', 'whm_package', 'polar_product_id', 'is_active', 'sort_order'];
+        $old = $plan->only($fields);
+
         $plan->update($this->validated($request));
-        Activity::log('plan.updated', 'Updated hosting plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
+
+        $new = $plan->fresh()->only($fields);
+
+        Activity::log('plan.updated', 'Updated hosting plan "'.$plan->name.'"', ['plan_id' => $plan->id], Activity::changes($old, $new));
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan updated.');
     }

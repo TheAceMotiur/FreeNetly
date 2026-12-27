@@ -16,6 +16,14 @@
     <a href="{{ route('admin.tickets.index') }}" class="btn btn-outline btn-sm">Back to tickets</a>
 </div>
 
+@if ($ticket->feedback)
+    <div class="card" style="margin-bottom: 18px; max-width: 860px;">
+        <span class="eyebrow">Customer rating</span>
+        <p style="margin-top: 8px;"><b>{{ $ticket->feedback->rating }} / 5</b>@if ($ticket->feedback->comment) — {{ $ticket->feedback->comment }}@endif</p>
+        <p class="hint" style="margin-top: 4px;">Sent {{ $ticket->feedback->created_at->format('M j, Y H:i') }}</p>
+    </div>
+@endif
+
 <div style="max-width: 860px;">
     @foreach ($ticket->messages as $message)
         <div class="card" style="margin-bottom: 14px;">

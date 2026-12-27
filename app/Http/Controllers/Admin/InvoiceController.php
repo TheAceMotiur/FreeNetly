@@ -86,6 +86,7 @@ class InvoiceController extends Controller
         ]);
 
         $new = $data['status'];
+        $originalStatus = $invoice->status;
 
         if ($new === $invoice->status) {
             return back()->with('status', 'Invoice '.$invoice->number.' is already '.$new.'.');
@@ -140,10 +141,12 @@ class InvoiceController extends Controller
             }
         });
 
-        Activity::log('invoice.status', 'Invoice '.$invoice->number.' changed from '.$invoice->status.' to '.$new, [
+        Activity::log('invoice.status', 'Invoice '.$invoice->number.' changed from '.$originalStatus.' to '.$new, [
             'invoice_id' => $invoice->id,
             'to' => $new,
             'credit_note' => $creditNote,
+        ], [
+            'status' => ['old' => $originalStatus, 'new' => $new],
         ]);
 
         if ($new === 'cancelled') {

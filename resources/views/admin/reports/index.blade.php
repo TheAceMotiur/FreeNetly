@@ -218,5 +218,109 @@
             Domains: {{ $totals['domains_active'] }} active · {{ $totals['domains_reserved'] }} reserved.
         </p>
     </div>
+
+    <div class="card">
+        <span class="eyebrow">Support quality</span>
+        <div class="admin-stats" style="margin-top: 16px;">
+            <div class="mini-stat">
+                <b>{{ $support['avg_first_reply'] !== null ? $support['avg_first_reply'].' h' : '—' }}</b>
+                <span>Average first reply</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $support['avg_close'] !== null ? $support['avg_close'].' h' : '—' }}</b>
+                <span>Average time to close</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $support['avg_rating'] !== null ? $support['avg_rating'].' / 5' : '—' }}</b>
+                <span>Average rating ({{ $support['rated'] }} rated)</span>
+            </div>
+        </div>
+
+        @if ($support['recent']->isEmpty())
+            <p class="hint" style="margin-top: 14px;">No customer ratings yet. Customers can rate a ticket after they close it.</p>
+        @else
+            <div class="table-wrap" style="margin-top: 16px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Ticket</th>
+                            <th>Rating</th>
+                            <th>Comment</th>
+                            <th>When</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($support['recent'] as $rating)
+                            <tr>
+                                <td class="cell-title">{{ $rating->ticket->subject ?? 'Deleted ticket' }}</td>
+                                <td class="num">{{ $rating->rating }} / 5</td>
+                                <td class="muted">{{ $rating->comment ?: '—' }}</td>
+                                <td class="num muted">{{ $rating->created_at->format('M j, Y') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+        <p class="hint" style="margin-top: 12px;">First reply time counts the first public staff reply. Close time counts tickets closed after this update.</p>
+    </div>
+
+    <div class="card">
+        <span class="eyebrow">Growth</span>
+        <div class="admin-stats" style="margin-top: 16px;">
+            <div class="mini-stat">
+                <b>{{ $growth['referrals_rewarded'] }}</b>
+                <span>Referrals rewarded</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['referral_coupons_used'] }} / {{ $growth['referral_coupons'] }}</b>
+                <span>Referral coupons used</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['carts_saved'] }}</b>
+                <span>Saved carts</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['carts_reminded'] }}</b>
+                <span>Cart emails sent</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['carts_restored'] }}</b>
+                <span>Carts restored</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['carts_converted'] }}</b>
+                <span>Carts turned into orders</span>
+            </div>
+            <div class="mini-stat">
+                <b>{{ $growth['offer_views'] }}</b>
+                <span>Offer page views</span>
+            </div>
+        </div>
+
+        @if ($growth['top_offers']->isNotEmpty())
+            <div class="table-wrap" style="margin-top: 16px;">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Offer code</th>
+                            <th class="num">Views</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($growth['top_offers'] as $offer)
+                            <tr>
+                                <td class="cell-title">{{ $offer->code }}</td>
+                                <td class="num">{{ $offer->total }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="hint" style="margin-top: 14px;">No offer page views yet. Share an offer link like /offers/CODE.</p>
+        @endif
+        <p class="hint" style="margin-top: 12px;">Referral coupons come from the referral program. A cart counts as converted when the visitor places an order in the same visit.</p>
+    </div>
 </div>
 @endsection

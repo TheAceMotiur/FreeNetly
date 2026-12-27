@@ -176,6 +176,8 @@ class OrderController extends Controller
         Activity::log('order.status', 'Order #'.$order->id.' ('.$order->item_name.') changed from '.$original.' to '.$new, [
             'order_id' => $order->id,
             'to' => $new,
+        ], [
+            'status' => ['old' => $original, 'new' => $new],
         ]);
 
         $message = 'Order #'.$order->id.' is now '.$new.'.';

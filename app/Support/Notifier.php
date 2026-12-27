@@ -11,7 +11,9 @@ use App\Mail\OrderPlaced;
 use App\Mail\ReferralReward as ReferralRewardMail;
 use App\Mail\RenewalReminder;
 use App\Mail\TicketActivity;
+use App\Mail\UsageAlert;
 use App\Models\Coupon;
+use App\Models\HostingAccount;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Ticket;
@@ -169,6 +171,21 @@ class Notifier
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A login alert email could not be sent: '.$exception->getMessage());
+        }
+    }
+
+    public static function usageAlert(HostingAccount $account, int $level, float $percent): void
+    {
+        try {
+            $account->loadMissing('user');
+            $email = $account->user?->email;
+
+            if ($email) {
+                Mail::to($email)->send(new UsageAlert($account, $level, $percent));
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+            self::adminAlert('mail', 'A disk usage alert email could not be sent: '.$exception->getMessage());
         }
     }
 

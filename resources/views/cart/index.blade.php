@@ -13,7 +13,7 @@
 
 <section class="section-tight">
     <div class="wrap">
-        @if (empty($cart['domains']) && empty($cart['plans']))
+        @if (empty($cart['domains']) && empty($cart['plans']) && empty($cart['addons']))
             <div class="card empty">
                 Your cart is empty.
                 <a href="{{ route('hosting.index') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Pick a hosting plan</a>
@@ -77,6 +77,38 @@
                                                 <td class="num">${{ number_format($item['price'], 2) }}/mo</td>
                                                 <td>
                                                     <form method="POST" action="{{ route('cart.plans.remove', $index) }}">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+                                                    </form>
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    @endif
+                    @if (! empty($cart['addons']))
+                        <div class="card" style="margin-top: 18px;">
+                            <span class="eyebrow">Extras</span>
+                            <div class="table-wrap" style="margin-top: 16px;">
+                                <table class="table">
+                                    <thead>
+                                        <tr>
+                                            <th>Extra</th>
+                                            <th>Type</th>
+                                            <th>Price</th>
+                                            <th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($cart['addons'] as $item)
+                                            <tr>
+                                                <td class="cell-title">{{ $item['name'] }}</td>
+                                                <td class="num muted">One-time</td>
+                                                <td class="num">${{ number_format($item['price'], 2) }}</td>
+                                                <td>
+                                                    <form method="POST" action="{{ route('cart.addons.remove', $item['addon_id']) }}">
                                                         @csrf
                                                         <button type="submit" class="btn btn-outline btn-sm">Remove</button>
                                                     </form>

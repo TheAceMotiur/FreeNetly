@@ -71,6 +71,35 @@
                     </div>
                 </form>
             </div>
+
+            <div class="card">
+                <span class="eyebrow">Security</span>
+                <h2 style="margin-top: 14px; font-size: 24px;">Two-step login</h2>
+                <p class="hint" style="margin-top: 10px;">
+                    @if ($user->isStaff())
+                        Staff accounts always use a login code. We email you a 6-digit code each time you log in.
+                    @elseif ($user->two_factor_login)
+                        Two-step login is <b>on</b>. After you enter your password, we email you a new 6-digit code.
+                    @else
+                        Two-step login is <b>off</b>. Turn it on to get a 6-digit email code each time you log in.
+                    @endif
+                </p>
+
+                @unless ($user->isStaff())
+                    <form method="POST" action="{{ route('profile.two-factor') }}" style="margin-top: 16px;">
+                        @csrf
+                        @method('PUT')
+                        <div class="field">
+                            <label for="two_factor_password">Current password</label>
+                            <input id="two_factor_password" type="password" name="current_password" class="input" required autocomplete="current-password">
+                            @error('current_password') <p class="error-text">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn {{ $user->two_factor_login ? 'btn-outline' : 'btn-light' }}">{{ $user->two_factor_login ? 'Turn off two-step login' : 'Turn on two-step login' }}</button>
+                        </div>
+                    </form>
+                @endunless
+            </div>
         </div>
     </div>
 </section>

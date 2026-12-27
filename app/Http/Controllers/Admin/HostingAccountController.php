@@ -9,6 +9,7 @@ use App\Models\HostingAccount;
 use App\Models\User;
 use App\Services\FreeNetlyClient;
 use App\Support\Activity;
+use App\Support\UsageAlerts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
@@ -44,7 +45,20 @@ class HostingAccountController extends Controller
             'q' => $q,
             'counts' => HostingAccount::selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
             'users' => User::orderBy('name')->get(['id', 'name', 'email']),
+            'nearLimit' => UsageAlerts::nearLimit(),
         ]);
+    }
+
+    /**
+     * Refresh disk usage from the panel and send the 80% / 90% emails now.
+     */
+    public function usageCheck(): RedirectResponse
+    {
+        $result = UsageAlerts::run();
+
+        Activity::log('hosting.usage_checked', 'Checked disk usage for '.$result['checked'].' account(s): '.$result['alerts'].' alert(s) sent.', $result);
+
+        return back()->with('status', 'Disk usage checked for '.$result['checked'].' account(s). '.$result['alerts'].' alert email(s) sent. '.$result['near_limit'].' account(s) are near the limit.');
     }
 
     public function import(FreeNetlyClient $freenetly): RedirectResponse

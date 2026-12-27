@@ -26,6 +26,8 @@ class HostingAccount extends Model
         'suspend_reason',
         'started_at',
         'last_synced_at',
+        'usage_alert_level',
+        'usage_alerted_at',
     ];
 
     /**
@@ -37,6 +39,8 @@ class HostingAccount extends Model
             'suspended_at' => 'datetime',
             'started_at' => 'datetime',
             'last_synced_at' => 'datetime',
+            'usage_alert_level' => 'integer',
+            'usage_alerted_at' => 'datetime',
         ];
     }
 
@@ -53,6 +57,49 @@ class HostingAccount extends Model
     public function statusLabel(): string
     {
         return ucfirst($this->status);
+    }
+
+    /**
+     * Disk use as a percent of the limit, or null when the limit is unknown.
+     */
+    public function diskPercent(): ?float
+    {
+        $used = self::toMegabytes($this->disk_used);
+        $limit = self::toMegabytes($this->disk_limit);
+
+        if ($used === null || $limit === null || $limit <= 0) {
+            return null;
+        }
+
+        return round(min(999.0, $used / $limit * 100), 1);
+    }
+
+    /**
+     * Read disk values like "512 M", "1.5 GB" or "0" as megabytes.
+     */
+    public static function toMegabytes(?string $value): ?float
+    {
+        $value = trim((string) $value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        if (! preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]*)$/', $value, $matches)) {
+            return null;
+        }
+
+        $amount = (float) $matches[1];
+        $unit = strtolower($matches[2]);
+
+        return match (true) {
+            in_array($unit, ['', 'b', 'bytes'], true) => $amount / 1048576,
+            in_array($unit, ['k', 'kb', 'kib'], true) => $amount / 1024,
+            in_array($unit, ['m', 'mb', 'mib'], true) => $amount,
+            in_array($unit, ['g', 'gb', 'gib'], true) => $amount * 1024,
+            in_array($unit, ['t', 'tb', 'tib'], true) => $amount * 1024 * 1024,
+            default => null,
+        };
     }
 
     public function diskLabel(): ?string

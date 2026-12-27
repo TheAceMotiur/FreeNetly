@@ -33,6 +33,7 @@
 
                 <span class="group-label">Manage</span>
                 <a href="{{ route('admin.plans.index') }}" class="admin-link {{ request()->routeIs('admin.plans.*') ? 'active' : '' }}">Hosting plans</a>
+                <a href="{{ route('admin.addons.index') }}" class="admin-link {{ request()->routeIs('admin.addons.*') ? 'active' : '' }}">Add-ons</a>
                 <a href="{{ route('admin.orders.index') }}" class="admin-link {{ request()->routeIs('admin.orders.*') ? 'active' : '' }}">Orders</a>
                 <a href="{{ route('admin.domains.index') }}" class="admin-link {{ request()->routeIs('admin.domains.*') ? 'active' : '' }}">Domains</a>
                 <a href="{{ route('admin.hosting-accounts.index') }}" class="admin-link {{ request()->routeIs('admin.hosting-accounts.*') ? 'active' : '' }}">Hosting accounts</a>

@@ -174,6 +174,8 @@
                                             }
                                         @endphp
                                         <div class="cell-sub">{{ $hostingNote }}</div>
+                                    @elseif ($order->type === 'addon')
+                                        <div class="cell-sub">One-time extra</div>
                                     @else
                                         <div class="cell-sub">{{ $order->meta['years'] ?? 1 }} year {{ ! empty($order->meta['renewal']) ? 'renewal' : 'registration' }}</div>
                                     @endif

@@ -133,6 +133,8 @@
                                     {{ ucfirst($order->type) }}
                                     @if ($order->type === 'hosting')
                                         · {{ $order->domain ? $order->domain.' · ' : '' }}monthly
+                                    @elseif ($order->type === 'addon')
+                                        · one-time extra
                                     @else
                                         · {{ $order->meta['years'] ?? 1 }} year registration
                                     @endif

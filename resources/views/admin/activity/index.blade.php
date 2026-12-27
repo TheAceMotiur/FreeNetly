@@ -7,20 +7,44 @@
     <div>
         <span class="eyebrow">System</span>
         <h1>Activity log.</h1>
-        <p>The last admin actions: plans, orders, invoices, promo codes, settings and help articles.</p>
+        <p>The last admin actions: plans, add-ons, orders, invoices, promo codes, roles, settings and help articles. Key changes show the old and new value.</p>
     </div>
 </div>
 
-<form method="GET" action="{{ route('admin.activity.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
-    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Action, description or admin" aria-label="Search activity" style="flex: 1; min-width: 0;">
-    <button type="submit" class="btn btn-outline btn-sm">Search</button>
-    @if ($q !== '')
-        <a href="{{ route('admin.activity.index') }}" class="btn btn-outline btn-sm">Clear</a>
-    @endif
+<form method="GET" action="{{ route('admin.activity.index') }}" class="card" style="margin-bottom: 16px;">
+    <div class="form-grid">
+        <div class="field">
+            <label for="q">Search</label>
+            <input id="q" type="search" name="q" value="{{ $q }}" class="input" placeholder="Action, description, old value or admin">
+        </div>
+        <div class="field">
+            <label for="action">Area</label>
+            <select id="action" name="action" class="select">
+                <option value="">All areas</option>
+                @foreach ($groups as $group)
+                    <option value="{{ $group }}" @selected($action === $group)>{{ ucfirst(str_replace('.', ' ', $group)) }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="field">
+            <label for="from">From date</label>
+            <input id="from" type="date" name="from" value="{{ $from }}" class="input">
+        </div>
+        <div class="field">
+            <label for="to">To date</label>
+            <input id="to" type="date" name="to" value="{{ $to }}" class="input">
+        </div>
+    </div>
+    <div class="form-actions" style="margin-top: 12px;">
+        <button type="submit" class="btn btn-light btn-sm">Apply filters</button>
+        @if ($q !== '' || $action !== '' || $from !== null || $to !== null)
+            <a href="{{ route('admin.activity.index') }}" class="btn btn-outline btn-sm">Clear</a>
+        @endif
+    </div>
 </form>
 
 @if ($logs->isEmpty())
-    <div class="card empty">No activity recorded yet.</div>
+    <div class="card empty">No activity matches these filters.</div>
 @else
     <div class="table-wrap">
         <table class="table">
@@ -29,7 +53,7 @@
                     <th>When</th>
                     <th>Admin</th>
                     <th>Action</th>
-                    <th>Description</th>
+                    <th>Description and changes</th>
                 </tr>
             </thead>
             <tbody>
@@ -41,7 +65,21 @@
                             <div class="cell-sub">{{ $log->user->email ?? '' }}</div>
                         </td>
                         <td><span class="badge">{{ $log->action }}</span></td>
-                        <td class="muted">{{ $log->description }}</td>
+                        <td class="muted">
+                            <div>{{ $log->description }}</div>
+                            @if (! empty($log->changes))
+                                <div style="margin-top: 8px; display: grid; gap: 4px;">
+                                    @foreach ($log->changes as $field => $change)
+                                        <div style="font-size: 13px;">
+                                            <span class="mono">{{ str_replace('_', ' ', $field) }}</span>:
+                                            <span style="text-decoration: line-through;">{{ $change['old'] !== '' ? $change['old'] : 'empty' }}</span>
+                                            →
+                                            <b>{{ $change['new'] !== '' ? $change['new'] : 'empty' }}</b>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

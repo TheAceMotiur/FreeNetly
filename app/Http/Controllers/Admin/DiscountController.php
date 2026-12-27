@@ -111,7 +111,14 @@ class DiscountController extends Controller
             return back()->withInput()->with('error', 'Polar could not create the promo code. '.$exception->getMessage());
         }
 
-        Activity::log('discount.created', 'Created Polar promo code '.$data['code']);
+        $name = trim((string) ($data['name'] ?? '')) !== '' ? trim((string) $data['name']) : $data['code'];
+
+        Activity::log('discount.created', 'Created Polar promo code '.$data['code'], ['code' => $data['code']], [
+            'code' => ['old' => '', 'new' => $data['code']],
+            'name' => ['old' => '', 'new' => $name],
+            'type' => ['old' => '', 'new' => $data['type']],
+            'value' => ['old' => '', 'new' => (string) $data['value']],
+        ]);
 
         return redirect()->route('admin.discounts.index')
             ->with('status', 'Promo code '.$data['code'].' is created in Polar. Customers can use it in the cart and on the Polar checkout page.');
@@ -136,7 +143,9 @@ class DiscountController extends Controller
             return back()->with('error', 'Polar could not update the promo code. '.$exception->getMessage());
         }
 
-        Activity::log('discount.updated', 'Polar promo code is now '.($active ? 'active' : 'paused').'.');
+        Activity::log('discount.updated', 'Polar promo code is now '.($active ? 'active' : 'paused').'.', ['discount_id' => $discount], [
+            'active' => ['old' => $active ? 'paused' : 'active', 'new' => $active ? 'active' : 'paused'],
+        ]);
 
         return back()->with('status', 'Promo code is now '.($active ? 'active' : 'paused').' in Polar.');
     }
@@ -149,13 +158,45 @@ class DiscountController extends Controller
     {
         $data = $this->validateDetails($request, false);
 
+        $before = null;
+
+        try {
+            $before = $this->normalize($polar->getDiscount($discount));
+        } catch (IntegrationException) {
+            $before = null;
+        }
+
         try {
             $polar->updateDiscount($discount, $this->payload($data, false));
         } catch (IntegrationException $exception) {
             return back()->withInput()->with('error', 'Polar could not update the promo code. '.$exception->getMessage());
         }
 
-        Activity::log('discount.updated', 'Updated Polar promo code '.$data['code'].'.');
+        $name = trim((string) ($data['name'] ?? '')) !== '' ? trim((string) $data['name']) : $data['code'];
+        $valueLabel = $data['type'] === 'percentage'
+            ? rtrim(rtrim(number_format((float) $data['value'], 2, '.', ''), '0'), '.').'%'
+            : '$'.number_format((float) $data['value'], 2);
+        $changes = [];
+
+        if ($before !== null) {
+            $oldValue = ($before['type'] ?? '') === 'percentage'
+                ? rtrim(rtrim(number_format((float) ($before['value'] ?? 0), 2, '.', ''), '0'), '.').'%'
+                : '$'.number_format((float) ($before['value'] ?? 0), 2);
+
+            $changes = Activity::changes([
+                'code' => $before['code'] ?? '',
+                'name' => $before['name'] ?? '',
+                'value' => $oldValue,
+                'ends_at' => $before['ends_date'] ?? '',
+            ], [
+                'code' => $data['code'],
+                'name' => $name,
+                'value' => $valueLabel,
+                'ends_at' => ! empty($data['ends_at']) ? Carbon::parse($data['ends_at'])->toDateString() : '',
+            ]);
+        }
+
+        Activity::log('discount.updated', 'Updated Polar promo code '.$data['code'].'.', ['discount_id' => $discount], $changes);
 
         return redirect()->route('admin.discounts.index')
             ->with('status', 'Promo code '.$data['code'].' is updated in Polar.');
@@ -184,9 +225,13 @@ class DiscountController extends Controller
             'active' => ['required', 'boolean'],
         ]);
 
+        $wasActive = $coupon->is_active ? 'active' : 'paused';
+
         $coupon->update(['is_active' => (bool) $data['active']]);
 
-        Activity::log('coupon.updated', 'Cart promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'paused').'.');
+        Activity::log('coupon.updated', 'Cart promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'paused').'.', ['coupon_id' => $coupon->id], [
+            'is_active' => ['old' => $wasActive, 'new' => $coupon->is_active ? 'active' : 'paused'],
+        ]);
 
         return back()->with('status', 'Cart promo code '.$coupon->code.' is now '.($coupon->is_active ? 'active' : 'paused').'.');
     }

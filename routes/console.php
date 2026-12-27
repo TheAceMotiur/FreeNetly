@@ -25,3 +25,6 @@ Schedule::command('carts:remind')->hourlyAt(15)->withoutOverlapping();
 
 // Daily backup of the database and private files.
 Schedule::command('backup:run')->dailyAt('02:00');
+
+// Check hosting disk usage and warn customers at 80% and 90%.
+Schedule::command('usage:check')->dailyAt('08:00');

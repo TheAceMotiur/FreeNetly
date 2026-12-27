@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
 use App\Models\AbandonedCart;
+use App\Models\Addon;
 use App\Models\Coupon;
 use App\Models\Domain;
 use App\Models\HostingPlan;
@@ -78,7 +79,7 @@ class CartController extends Controller
 
         $cart = Cart::all();
 
-        if (empty($cart['domains']) && empty($cart['plans'])) {
+        if (empty($cart['domains']) && empty($cart['plans']) && empty($cart['addons'])) {
             return back()->with('error', 'Add an item to your cart first.');
         }
 
@@ -97,6 +98,10 @@ class CartController extends Controller
         abort_unless($saved !== null, 404);
 
         Cart::restore(is_array($saved->cart) ? $saved->cart : [], $saved->coupon_code);
+
+        if ($saved->restored_at === null) {
+            $saved->forceFill(['restored_at' => now()])->save();
+        }
 
         return redirect()->route('cart.index')->with('status', 'Your saved cart is back. Check the items and go to checkout.');
     }
@@ -141,6 +146,8 @@ class CartController extends Controller
 
         $data = $request->validate([
             'domain' => ['required', 'string', 'max:253', 'regex:/^(?!-)[a-z0-9-]{1,63}(?<!-)(\.[a-z0-9-]{1,63})+$/i'],
+            'addons' => ['nullable', 'array'],
+            'addons.*' => ['integer'],
         ], [
             'domain.required' => 'Enter the domain for this hosting plan, for example yourname.com.',
             'domain.regex' => 'Enter a domain like yourname.com (letters, numbers and hyphens only).',
@@ -148,11 +155,32 @@ class CartController extends Controller
 
         $domain = strtolower(preg_replace('/^www\./i', '', trim($data['domain'])) ?? trim($data['domain']));
 
-        if (! Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price)) {
-            return back()->with('status', $plan->name.' hosting for '.$domain.' is already in your cart.');
+        $added = Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price);
+        $addonIds = array_values(array_unique(array_map('intval', (array) ($data['addons'] ?? []))));
+        $extras = 0;
+
+        if ($addonIds !== []) {
+            foreach (Addon::active()->whereIn('id', $addonIds)->get() as $addon) {
+                if (Cart::addAddon($addon->id, $addon->name, (float) $addon->price)) {
+                    $extras++;
+                }
+            }
         }
 
-        return back()->with('status', $plan->name.' hosting for '.$domain.' is added to your cart.');
+        $extraNote = $extras > 0 ? ' '.$extras.' extra'.($extras === 1 ? '' : 's').' added.' : '';
+
+        if (! $added) {
+            return back()->with('status', $plan->name.' hosting for '.$domain.' is already in your cart.'.$extraNote);
+        }
+
+        return back()->with('status', $plan->name.' hosting for '.$domain.' is added to your cart.'.$extraNote);
+    }
+
+    public function removeAddon(int $addonId): RedirectResponse
+    {
+        Cart::removeAddon($addonId);
+
+        return back()->with('status', 'The extra is removed from your cart.');
     }
 
     public function removePlan(int $index): RedirectResponse
@@ -190,7 +218,7 @@ class CartController extends Controller
     {
         $cart = Cart::all();
 
-        if (empty($cart['domains']) && empty($cart['plans'])) {
+        if (empty($cart['domains']) && empty($cart['plans']) && empty($cart['addons'])) {
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
         }
 
@@ -219,7 +247,7 @@ class CartController extends Controller
     {
         $cart = Cart::all();
 
-        if (empty($cart['domains']) && empty($cart['plans'])) {
+        if (empty($cart['domains']) && empty($cart['plans']) && empty($cart['addons'])) {
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
         }
 
@@ -294,6 +322,18 @@ class CartController extends Controller
             $planLines[] = ['plan' => $plan, 'domain' => $item['domain']];
         }
 
+        $addonLines = [];
+
+        foreach ($cart['addons'] as $item) {
+            $addon = Addon::find((int) ($item['addon_id'] ?? 0));
+
+            if (! $addon || ! $addon->is_active) {
+                return back()->withInput()->with('error', 'An extra in your cart is no longer available. Remove it and try again.');
+            }
+
+            $addonLines[] = $addon;
+        }
+
         // Live registrar check when it is configured. On API errors, fall back to our own records.
         if ($domainLines && $registrar->configured()) {
             try {
@@ -320,6 +360,10 @@ class CartController extends Controller
 
         foreach ($planLines as $line) {
             $subtotal += (float) $line['plan']->price;
+        }
+
+        foreach ($addonLines as $addon) {
+            $subtotal += (float) $addon->price;
         }
 
         $subtotal = round($subtotal, 2);
@@ -357,7 +401,7 @@ class CartController extends Controller
         $guestAccount = null;
 
         try {
-            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $promo, $data, &$guestAccount) {
+            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $addonLines, $contact, $promo, $data, &$guestAccount) {
                 $user = $request->user();
 
                 if (! $user) {
@@ -379,6 +423,10 @@ class CartController extends Controller
 
                 foreach ($planLines as $line) {
                     $total += (float) $line['plan']->price;
+                }
+
+                foreach ($addonLines as $addon) {
+                    $total += (float) $addon->price;
                 }
 
                 $total = round($total, 2);
@@ -483,6 +531,18 @@ class CartController extends Controller
                     ]);
                 }
 
+                foreach ($addonLines as $addon) {
+                    $orders[] = Order::create([
+                        'invoice_id' => $invoice->id,
+                        'user_id' => $user->id,
+                        'type' => 'addon',
+                        'item_name' => $addon->name,
+                        'amount' => (float) $addon->price,
+                        'status' => 'pending',
+                        'meta' => ['addon_id' => $addon->id],
+                    ]);
+                }
+
                 return [$invoice, $orders];
             });
         } catch (UniqueConstraintViolationException $exception) {
@@ -508,6 +568,13 @@ class CartController extends Controller
         }
 
         Cart::clear();
+
+        // Link this order back to the saved cart, when there is one.
+        $cartToken = session('cart_token');
+
+        if (is_string($cartToken) && $cartToken !== '') {
+            AbandonedCart::where('token', $cartToken)->whereNull('converted_at')->update(['converted_at' => now()]);
+        }
 
         $accountNote = $guestAccount ? ' Your account is created and logged in. We sent a verification link to '.$guestAccount->email.'.' : '';
 
