@@ -297,19 +297,78 @@ p {
     background: var(--surface);
 }
 
-.mobile-panel {
+/* Mobile sidebar drawer: hidden on desktop. */
+.mobile-overlay,
+.mobile-side {
     display: none;
-    border-top: 1px solid var(--border-soft);
-    background: var(--bg);
 }
 
-.mobile-panel-inner {
+.mobile-side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+}
+
+.mobile-side-head .brand {
+    padding: 2px 4px;
+}
+
+.mobile-side-nav {
     display: grid;
     gap: 2px;
-    padding: 12px clamp(16px, 2.6vw, 44px) 18px;
-    max-height: calc(100vh - 60px);
-    max-height: calc(100dvh - 60px);
-    overflow-y: auto;
+}
+
+.mobile-group {
+    margin: 0;
+}
+
+.mobile-group summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 13px 10px 7px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted-2);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.mobile-group summary::-webkit-details-marker {
+    display: none;
+}
+
+.mobile-group summary::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    margin-right: 4px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg) translateY(-2px);
+    transition: transform 0.15s ease;
+    opacity: 0.7;
+}
+
+.mobile-group[open] summary::after {
+    transform: rotate(-135deg) translateY(-1px);
+}
+
+.mobile-group summary.has-active {
+    color: var(--text);
+}
+
+.mobile-sub {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 6px;
 }
 
 .mobile-link {
@@ -317,27 +376,41 @@ p {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 12px;
-    border-radius: 12px;
+    padding: 11px 12px;
+    border-radius: 10px;
     font-size: 15px;
     font-weight: 500;
-    color: var(--text);
+    color: var(--text-soft);
 }
 
 .mobile-link:hover,
 .mobile-link.active {
     background: var(--surface-2);
+    color: var(--text);
 }
 
-.mobile-actions {
-    display: flex;
+.mobile-link.active {
+    font-weight: 600;
+}
+
+.mobile-side-foot {
+    margin-top: auto;
+    display: grid;
     gap: 10px;
-    margin: 8px 0 0;
-    padding-top: 12px;
+    padding-top: 14px;
     border-top: 1px solid var(--border-soft);
 }
 
-.mobile-actions .btn {
+.mobile-side-foot .btn {
+    width: 100%;
+}
+
+.mobile-foot-row {
+    display: flex;
+    gap: 10px;
+}
+
+.mobile-foot-row .btn {
     flex: 1;
 }
 
@@ -1771,7 +1844,47 @@ p {
     .nav-right > a,
     .nav-right > form { display: none; }
     .mobile-menu-btn { display: inline-flex; }
-    .mobile-panel:not([hidden]) { display: block; }
+    .mobile-side {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 80;
+        display: flex;
+        flex-direction: column;
+        width: min(310px, 86vw);
+        height: 100vh;
+        height: 100dvh;
+        padding: 14px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: var(--bg);
+        border-right: 1px solid var(--border);
+        box-shadow: 12px 0 40px rgba(0, 0, 0, 0.18);
+        transform: translateX(-105%);
+        visibility: hidden;
+        transition: transform 0.22s ease, visibility 0.22s;
+    }
+    body.site-menu-open .mobile-side {
+        transform: translateX(0);
+        visibility: visible;
+    }
+    body.site-menu-open { overflow: hidden; }
+    .mobile-side .admin-close { display: inline-flex; }
+    .mobile-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 75;
+        display: block;
+        background: rgba(0, 0, 0, 0.48);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+    }
+    body.site-menu-open .mobile-overlay {
+        opacity: 1;
+        pointer-events: auto;
+    }
     .brand { font-size: 16px; }
     .hero { padding: 56px 0 48px; }
     .hero .lead { font-size: 16px; }
@@ -1795,7 +1908,6 @@ p {
     .tld-grid { grid-template-columns: 1fr; }
     .admin-stats { grid-template-columns: 1fr 1fr; }
     .wrap { padding: 0 14px; }
-    .mobile-panel-inner { padding-left: 14px; padding-right: 14px; }
     .admin-main { padding: 18px 14px 48px; }
     .footer-grid { grid-template-columns: 1fr; gap: 24px; }
     .stat { padding: 18px 10px; }

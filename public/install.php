@@ -1340,7 +1340,7 @@ function pageStart(string $title, string $baseUrl): void
     <meta name="robots" content="noindex">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700,800|jetbrains-mono:400,500" rel="stylesheet">
-    <link rel="stylesheet" href="<?= e($baseUrl) ?>/css/app.css?v=9">
+    <link rel="stylesheet" href="<?= e($baseUrl) ?>/css/app.css?v=10">
     <style>
         .install-shell { width: 100%; max-width: none; margin: 0; padding: clamp(20px, 4vw, 38px) clamp(14px, 3vw, 32px) 80px; }
         .install-brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 34px; }

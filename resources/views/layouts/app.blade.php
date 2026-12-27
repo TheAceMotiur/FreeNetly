@@ -105,7 +105,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=9">
+    <link rel="stylesheet" href="/css/app.css?v=10">
 </head>
 <body>
     <header class="site-header">
@@ -151,37 +151,64 @@
             </button>
         </nav>
 
-        <div class="mobile-panel" id="mobile-panel" hidden>
-            <div class="mobile-panel-inner">
-                <a href="{{ route('hosting.index') }}" class="mobile-link {{ request()->routeIs('hosting.*') ? 'active' : '' }}">Web hosting</a>
-                <a href="{{ route('domains.index') }}" class="mobile-link {{ request()->routeIs('domains.*') ? 'active' : '' }}">Domain names</a>
-                <a href="{{ route('cart.index') }}" class="mobile-link {{ request()->routeIs('cart.*') ? 'active' : '' }}">
-                    Cart
-                    @if ($cartCount > 0)
-                        <span class="badge badge-white">{{ $cartCount }}</span>
-                    @endif
-                </a>
-                @auth
-                    <a href="{{ route('dashboard') }}" class="mobile-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">Dashboard</a>
-                    <a href="{{ route('invoices.index') }}" class="mobile-link {{ request()->routeIs('invoices.*') ? 'active' : '' }}">Invoices</a>
-                    <a href="{{ route('tickets.index') }}" class="mobile-link {{ request()->routeIs('tickets.*') ? 'active' : '' }}">Support</a>
-                    <a href="{{ route('profile.edit') }}" class="mobile-link {{ request()->routeIs('profile.*') ? 'active' : '' }}">Profile</a>
-                    @if (auth()->user()->isStaff())
-                        <a href="{{ route('admin.dashboard') }}" class="mobile-link {{ request()->routeIs('admin.*') ? 'active' : '' }}">Admin panel</a>
-                    @endif
-                    <form method="POST" action="{{ route('logout') }}" class="mobile-actions">
-                        @csrf
-                        <button type="submit" class="btn btn-outline">Log out</button>
-                    </form>
-                @else
-                    <div class="mobile-actions">
-                        <a href="{{ route('login') }}" class="btn btn-outline">Log in</a>
-                        <a href="{{ route('register') }}" class="btn btn-light">Get started</a>
-                    </div>
-                @endauth
-            </div>
-        </div>
     </header>
+
+    <div class="mobile-overlay" data-mobile-overlay></div>
+    <aside class="mobile-side" id="mobile-panel" aria-label="Site menu">
+        <div class="mobile-side-head">
+            <a href="{{ route('home') }}" class="brand">
+                <span class="brand-mark">/</span> OneNetly
+            </a>
+            <button type="button" class="admin-close" data-mobile-close aria-label="Close menu">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+        </div>
+
+        <nav class="mobile-side-nav" aria-label="Mobile">
+            <details class="mobile-group" open>
+                <summary class="{{ request()->routeIs('hosting.*', 'domains.*', 'cart.*') ? 'has-active' : '' }}">Explore</summary>
+                <div class="mobile-sub">
+                    <a href="{{ route('hosting.index') }}" class="mobile-link {{ request()->routeIs('hosting.*') ? 'active' : '' }}">Web hosting</a>
+                    <a href="{{ route('domains.index') }}" class="mobile-link {{ request()->routeIs('domains.*') ? 'active' : '' }}">Domain names</a>
+                    <a href="{{ route('cart.index') }}" class="mobile-link {{ request()->routeIs('cart.*') ? 'active' : '' }}">
+                        Cart
+                        @if ($cartCount > 0)
+                            <span class="badge badge-white">{{ $cartCount }}</span>
+                        @endif
+                    </a>
+                </div>
+            </details>
+
+            @auth
+                <details class="mobile-group" open>
+                    <summary class="{{ request()->routeIs('dashboard', 'invoices.*', 'tickets.*', 'profile.*', 'admin.*') ? 'has-active' : '' }}">Account</summary>
+                    <div class="mobile-sub">
+                        <a href="{{ route('dashboard') }}" class="mobile-link {{ request()->routeIs('dashboard') ? 'active' : '' }}">Dashboard</a>
+                        <a href="{{ route('invoices.index') }}" class="mobile-link {{ request()->routeIs('invoices.*') ? 'active' : '' }}">Invoices</a>
+                        <a href="{{ route('tickets.index') }}" class="mobile-link {{ request()->routeIs('tickets.*') ? 'active' : '' }}">Support</a>
+                        <a href="{{ route('profile.edit') }}" class="mobile-link {{ request()->routeIs('profile.*') ? 'active' : '' }}">Profile</a>
+                        @if (auth()->user()->isStaff())
+                            <a href="{{ route('admin.dashboard') }}" class="mobile-link {{ request()->routeIs('admin.*') ? 'active' : '' }}">Admin panel</a>
+                        @endif
+                    </div>
+                </details>
+            @endauth
+        </nav>
+
+        <div class="mobile-side-foot">
+            @auth
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" class="btn btn-outline">Log out</button>
+                </form>
+            @else
+                <div class="mobile-foot-row">
+                    <a href="{{ route('login') }}" class="btn btn-outline">Log in</a>
+                    <a href="{{ route('register') }}" class="btn btn-light">Get started</a>
+                </div>
+            @endauth
+        </div>
+    </aside>
 
     <main>
         <div class="wrap">
@@ -260,20 +287,27 @@
     </footer>
     <script>
         (function () {
+            var body = document.body;
             var button = document.querySelector('[data-mobile-menu]');
             var panel = document.getElementById('mobile-panel');
+            var overlay = document.querySelector('[data-mobile-overlay]');
+            var closeBtn = document.querySelector('[data-mobile-close]');
             if (!button || !panel) return;
-            button.addEventListener('click', function () {
-                var open = panel.hasAttribute('hidden');
-                panel.toggleAttribute('hidden', !open);
+            function setOpen(open) {
+                body.classList.toggle('site-menu-open', open);
                 button.setAttribute('aria-expanded', open ? 'true' : 'false');
                 button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+            }
+            button.addEventListener('click', function () {
+                setOpen(!body.classList.contains('site-menu-open'));
+            });
+            if (closeBtn) closeBtn.addEventListener('click', function () { setOpen(false); });
+            if (overlay) overlay.addEventListener('click', function () { setOpen(false); });
+            panel.querySelectorAll('a').forEach(function (link) {
+                link.addEventListener('click', function () { setOpen(false); });
             });
             document.addEventListener('keydown', function (event) {
-                if (event.key === 'Escape' && !panel.hasAttribute('hidden')) {
-                    panel.setAttribute('hidden', '');
-                    button.setAttribute('aria-expanded', 'false');
-                }
+                if (event.key === 'Escape') setOpen(false);
             });
         })();
         document.querySelectorAll('[data-theme-toggle]').forEach(function (button) {
