@@ -321,4 +321,59 @@
         </form>
     @endif
 </div>
+
+<div class="card" style="margin-top: 18px;">
+    <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;">
+        <div>
+            <span class="eyebrow">Support</span>
+            <h2 style="margin-top: 10px; font-size: 24px;">Email replies to tickets</h2>
+        </div>
+        @if ($inbound['enabled'])
+            <span class="badge badge-active">Ready</span>
+        @else
+            <span class="badge badge-pending">Needs setup</span>
+        @endif
+    </div>
+
+    <p class="hint" style="margin-top: 12px;">
+        When this is set up, each email we send to a customer about a ticket gets a <b>Reply-To</b> address like <span class="mono">reply+12-a1b2c3d4e5f6a7b8@{{ $inbound['effective_domain'] !== '' ? $inbound['effective_domain'] : 'replies.yourdomain.com' }}</span>.
+        The customer can answer that email like any other mail. Your mail service forwards mail for that domain to the webhook URL below. The reply becomes a new message on the ticket and reopens it if it was closed.
+        The sender must be the email address on the ticket. Attachments are not read from email replies.
+    </p>
+
+    <dl class="kv" style="margin-top: 14px;">
+        <dt>Reply domain</dt>
+        <dd class="muted">{{ $inbound['effective_domain'] !== '' ? $inbound['effective_domain'] : 'Not set' }}@if ($inbound['reply_domain'] === '' && $inbound['effective_domain'] !== '') (taken from your From address)@endif</dd>
+        <dt>Webhook secret</dt>
+        <dd class="muted">{{ $inbound['has_secret'] ? 'Created' : 'Not created yet' }}</dd>
+        <dt>Webhook URL</dt>
+        <dd class="mono muted" style="word-break: break-all;">{{ $inbound['webhook_url'] ?? 'Create a webhook secret first' }}</dd>
+    </dl>
+
+    <form method="POST" action="{{ route('admin.integrations.inbound.update') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field">
+                <label for="inbound_reply_domain">Reply domain</label>
+                <input class="input" id="inbound_reply_domain" name="reply_domain" type="text" value="{{ old('reply_domain', $inbound['reply_domain']) }}" maxlength="190" placeholder="replies.onenetly.com">
+                <p class="hint">Use a domain or subdomain where your mail service can receive mail and forward it to the webhook URL. Leave empty to use the domain of your From address.</p>
+                @error('reply_domain') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions" style="margin-top: 12px;">
+            <button type="submit" class="btn btn-light btn-sm">Save reply domain</button>
+        </div>
+    </form>
+
+    <form method="POST" action="{{ route('admin.integrations.inbound.secret') }}" style="margin-top: 12px;" onsubmit="return confirm('Make a new webhook secret? The old webhook URL stops working at once.');">
+        @csrf
+        <button type="submit" class="btn btn-outline btn-sm">{{ $inbound['has_secret'] ? 'New webhook secret' : 'Create webhook secret' }}</button>
+    </form>
+
+    <p class="hint" style="margin-top: 14px;">
+        How to connect: make a forwarding rule at your mail service for the reply domain. Forward all mail to the webhook URL and keep the original recipient address.
+        The forwarder must send a POST with these fields in the body: <span class="mono">to</span>, <span class="mono">from</span> (or <span class="mono">sender</span>), <span class="mono">subject</span> and <span class="mono">text</span> (or <span class="mono">body-plain</span>). JSON or form data works.
+        If the original recipient address is lost, the ticket number in the subject is used instead.
+    </p>
+</div>
 @endsection

@@ -39,6 +39,7 @@ class SettingsController extends Controller
                 'rate' => Settings::get('tax_rate', '0'),
             ],
             'referralReward' => Settings::get('referral_reward', '5'),
+            'retentionOffer' => Settings::get('retention_offer_percent', '20'),
             'autoSuspend' => Settings::get('auto_suspend_overdue') === '1',
             'staffDigest' => Settings::get('staff_digest', '1') === '1',
             'sla' => [
@@ -109,6 +110,7 @@ class SettingsController extends Controller
             'tax_label' => ['nullable', 'string', 'max:30'],
             'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'referral_reward' => ['nullable', 'numeric', 'min:0', 'max:500'],
+            'retention_offer_percent' => ['nullable', 'integer', 'min:0', 'max:90'],
             'auto_suspend_overdue' => ['nullable', 'boolean'],
             'staff_digest' => ['nullable', 'boolean'],
             'sla_hours_high' => ['nullable', 'integer', 'min:1', 'max:720'],
@@ -118,9 +120,14 @@ class SettingsController extends Controller
 
         $fields = ['business_name', 'business_address', 'business_email', 'business_tax_number', 'tax_label', 'tax_rate', 'referral_reward', 'auto_suspend_overdue', 'staff_digest'];
         $slaFields = ['sla_hours_high', 'sla_hours_normal', 'sla_hours_low'];
+        $hasRetention = $request->has('retention_offer_percent');
 
         if ($request->hasAny($slaFields)) {
             $fields = array_merge($fields, $slaFields);
+        }
+
+        if ($hasRetention) {
+            $fields[] = 'retention_offer_percent';
         }
 
         $old = [];
@@ -130,6 +137,8 @@ class SettingsController extends Controller
                 $old[$field] = (Settings::get($field, $field === 'staff_digest' ? '1' : null) === '1') ? 'yes' : 'no';
             } elseif (in_array($field, $slaFields, true)) {
                 $old[$field] = (string) Settings::get($field, (string) \App\Support\TicketSla::DEFAULTS[str_replace('sla_hours_', '', $field)]);
+            } elseif ($field === 'retention_offer_percent') {
+                $old[$field] = (string) Settings::get($field, '20');
             } else {
                 $old[$field] = (string) Settings::get($field);
             }
@@ -143,6 +152,9 @@ class SettingsController extends Controller
             'tax_label' => (string) ($data['tax_label'] ?? ''),
             'tax_rate' => isset($data['tax_rate']) ? (string) round((float) $data['tax_rate'], 2) : '',
             'referral_reward' => isset($data['referral_reward']) ? (string) round((float) $data['referral_reward'], 2) : '',
+            'retention_offer_percent' => isset($data['retention_offer_percent']) && $data['retention_offer_percent'] !== ''
+                ? (string) (int) $data['retention_offer_percent']
+                : (string) (int) Settings::get('retention_offer_percent', '20'),
             'auto_suspend_overdue' => $request->boolean('auto_suspend_overdue') ? '1' : null,
             'staff_digest' => $request->boolean('staff_digest') ? '1' : null,
         ];
@@ -168,6 +180,11 @@ class SettingsController extends Controller
         if (! $request->hasAny($slaFields)) {
             $old = array_diff_key($old, array_flip($slaFields));
             $new = array_diff_key($new, array_flip($slaFields));
+        }
+
+        if (! $hasRetention) {
+            $old = array_diff_key($old, ['retention_offer_percent' => true]);
+            $new = array_diff_key($new, ['retention_offer_percent' => true]);
         }
 
         Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));

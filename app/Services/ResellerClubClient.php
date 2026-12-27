@@ -225,6 +225,19 @@ class ResellerClubClient
     }
 
     /**
+     * Read the current state of a domain order: expiry date, status and more.
+     *
+     * @return array<string, mixed>
+     */
+    public function domainDetails(string $registrarOrderId): array
+    {
+        return $this->request('GET', 'domains/details.json', [
+            'order-id' => $registrarOrderId,
+            'options' => 'All',
+        ]);
+    }
+
+    /**
      * @param  array<string, string>  $contact
      */
     private function createCustomer(array $contact): string

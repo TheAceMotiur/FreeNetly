@@ -119,6 +119,11 @@
                 <input class="input" id="referral_reward" name="referral_reward" type="number" step="0.01" min="0" max="500" value="{{ old('referral_reward', $referralReward) }}">
                 <p class="hint">Account credit a customer gets when a friend places a first paid order. The credit comes off their next invoice. 0 turns rewards off.</p>
             </div>
+            <div class="field">
+                <label for="retention_offer_percent">Save offer on cancel requests (% of price)</label>
+                <input class="input" id="retention_offer_percent" name="retention_offer_percent" type="number" min="0" max="90" value="{{ old('retention_offer_percent', $retentionOffer ?? 20) }}">
+                <p class="hint">When a customer asks to cancel a service, the dashboard offers account credit worth this share of the monthly price. If they accept, the cancel request is withdrawn and the service stays. 0 turns the offer off. Max 90.</p>
+            </div>
             <div class="field full">
                 <label class="check">
                     <input type="checkbox" name="auto_suspend_overdue" value="1" @checked(old('auto_suspend_overdue', $autoSuspend))>

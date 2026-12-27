@@ -21,6 +21,7 @@ class TicketActivity extends Mailable
         public Ticket $ticket,
         public TicketMessage $ticketMessage,
         public bool $toCustomer = false,
+        public ?string $replyToAddress = null,
     ) {}
 
     public function envelope(): Envelope
@@ -29,7 +30,10 @@ class TicketActivity extends Mailable
             ? 'Support replied to ticket #'.$this->ticket->id.' — '.$this->ticket->subject
             : 'Ticket #'.$this->ticket->id.' from '.($this->ticket->user->name ?? 'a customer').' — '.$this->ticket->subject;
 
-        return new Envelope(subject: $subject);
+        return new Envelope(
+            subject: $subject,
+            replyTo: $this->toCustomer && $this->replyToAddress ? [$this->replyToAddress] : [],
+        );
     }
 
     public function content(): Content

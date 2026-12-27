@@ -16,6 +16,7 @@ use App\Http\Controllers\Admin\HealthController;
 use App\Http\Controllers\Admin\HostingAccountController;
 use App\Http\Controllers\Admin\IntegrationController;
 use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
+use App\Http\Controllers\Admin\MonitorController as AdminMonitorController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\ReportController;
@@ -45,6 +46,7 @@ use App\Http\Controllers\FaqController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingController;
 use App\Http\Controllers\HostingLoginController;
+use App\Http\Controllers\InboundEmailController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
@@ -75,6 +77,9 @@ Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
 
 // Polar payment webhook (signature checked in the controller)
 Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');
+
+// Inbound email reply webhook (secret in the URL, set in Admin -> Integrations)
+Route::post('/webhooks/inbound-email/{secret}', InboundEmailController::class)->name('webhooks.inbound-email');
 
 // Cart (works for guests too; guests can create an account on the checkout page)
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
@@ -145,6 +150,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/invoices/{invoice}/refund', [RefundController::class, 'store'])->middleware('throttle:10,1')->name('refunds.store');
     Route::post('/orders/{order}/cancel-request', [RefundController::class, 'cancelService'])->middleware('throttle:10,1')->name('orders.cancel-request');
     Route::post('/refunds/{refundRequest}/withdraw', [RefundController::class, 'withdraw'])->name('refunds.withdraw');
+    Route::post('/refunds/{refundRequest}/accept-offer', [RefundController::class, 'acceptOffer'])->name('refunds.accept-offer');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -204,6 +210,13 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
     Route::get('/domains/export', [AdminDomainController::class, 'export'])->name('domains.export');
+    Route::post('/domains/sync', [AdminDomainController::class, 'sync'])->name('domains.sync');
+
+    Route::get('/monitors', [AdminMonitorController::class, 'index'])->name('monitors.index');
+    Route::post('/monitors', [AdminMonitorController::class, 'store'])->name('monitors.store');
+    Route::post('/monitors/{monitor}', [AdminMonitorController::class, 'update'])->name('monitors.update');
+    Route::delete('/monitors/{monitor}', [AdminMonitorController::class, 'destroy'])->name('monitors.destroy');
+    Route::post('/monitors/{monitor}/check', [AdminMonitorController::class, 'check'])->name('monitors.check');
 
     Route::get('/hosting-accounts', [HostingAccountController::class, 'index'])->name('hosting-accounts.index');
     Route::post('/hosting-accounts/import', [HostingAccountController::class, 'import'])->name('hosting-accounts.import');
@@ -300,6 +313,8 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
     Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');
+    Route::post('/integrations/inbound-email', [IntegrationController::class, 'updateInbound'])->name('integrations.inbound.update');
+    Route::post('/integrations/inbound-email/secret', [IntegrationController::class, 'generateInboundSecret'])->name('integrations.inbound.secret');
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');

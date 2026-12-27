@@ -9,9 +9,11 @@ use App\Services\FreeNetlyClient;
 use App\Services\PolarClient;
 use App\Services\ResellerClubClient;
 use App\Support\Activity;
+use App\Support\InboundEmail;
 use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class IntegrationController extends Controller
@@ -70,12 +72,21 @@ class IntegrationController extends Controller
             'webhook_url' => route('webhooks.polar'),
         ];
 
+        $inboundInfo = [
+            'reply_domain' => (string) Settings::get('inbound_reply_domain', ''),
+            'effective_domain' => InboundEmail::replyDomain(),
+            'has_secret' => InboundEmail::secret() !== '',
+            'webhook_url' => InboundEmail::webhookUrl(),
+            'enabled' => InboundEmail::enabled(),
+        ];
+
         return view('admin.integrations.index', [
             'panel' => $panel,
             'accounts' => $accounts,
             'packages' => WhmPackage::orderBy('name')->get(),
             'registrar' => $registrar,
             'polar' => $polarInfo,
+            'inbound' => $inboundInfo,
         ]);
     }
 
@@ -261,6 +272,28 @@ class IntegrationController extends Controller
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
+    }
+
+    public function updateInbound(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'reply_domain' => ['nullable', 'string', 'max:190', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i'],
+        ], [
+            'reply_domain.regex' => 'Use a domain name like replies.onenetly.com.',
+        ]);
+
+        Settings::set('inbound_reply_domain', strtolower(trim((string) ($data['reply_domain'] ?? ''))));
+        Activity::log('integration.inbound_email', 'Saved the email reply domain.');
+
+        return back()->with('status', 'Email reply settings saved.');
+    }
+
+    public function generateInboundSecret(): RedirectResponse
+    {
+        Settings::set('inbound_email_secret', Str::random(40));
+        Activity::log('integration.inbound_email', 'New inbound email webhook secret created.');
+
+        return back()->with('status', 'New webhook secret created. Copy the webhook URL to your mail forwarding rule.');
     }
 
     public function testRegistrar(ResellerClubClient $resellerclub): RedirectResponse

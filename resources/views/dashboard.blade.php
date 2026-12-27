@@ -184,6 +184,19 @@
                             </form>
                         @endif
                     </div>
+                    @if (isset($retentionOffers[$refund->id]))
+                        @php
+                            $offer = $retentionOffers[$refund->id];
+                        @endphp
+                        <div style="padding: 12px 0 14px; border-bottom: 1px solid var(--border-soft);">
+                            <div class="cell-title" style="font-size: 15px;">Stay and get ${{ number_format($offer['amount'], 2) }} account credit</div>
+                            <p class="hint" style="margin-top: 4px;">Keep {{ $offer['item'] }} active. We add {{ $offer['percent'] }}% of the price as account credit. It comes off your next invoice. This withdraws your cancel request.</p>
+                            <form method="POST" action="{{ route('refunds.accept-offer', $refund) }}" style="margin-top: 8px;" onsubmit="return confirm('Keep the service and get ${{ number_format($offer['amount'], 2) }} account credit?');">
+                                @csrf
+                                <button type="submit" class="btn btn-light btn-sm">Accept offer and keep the service</button>
+                            </form>
+                        </div>
+                    @endif
                 @endforeach
             </div>
         @endif

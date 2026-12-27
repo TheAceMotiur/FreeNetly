@@ -13,6 +13,9 @@
     <blockquote style="border-left: 3px solid #ccc; margin: 0; padding: 8px 14px; white-space: pre-line;">{{ $ticketMessage->body }}</blockquote>
 
     @if ($toCustomer)
+        @if (! empty($replyToAddress))
+            <p>You can reply to this email to add a message to your ticket. Keep the subject line as it is.</p>
+        @endif
         <p><a href="{{ route('tickets.show', $ticket) }}">Open the ticket</a></p>
     @else
         <p><a href="{{ route('admin.tickets.show', $ticket) }}">Open the ticket in the admin panel</a></p>

@@ -24,8 +24,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->append(\App\Http\Middleware\NormalizeInternalUrls::class);
 
-        // Polar webhooks are signed, not form posts.
-        $middleware->validateCsrfTokens(except: ['webhooks/polar']);
+        // Webhooks come from other servers, not from our forms. Polar signs its
+        // payload; the inbound email webhook uses a secret in the URL.
+        $middleware->validateCsrfTokens(except: ['webhooks/polar', 'webhooks/inbound-email/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

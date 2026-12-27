@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Exceptions\IntegrationException;
 use App\Models\Domain;
 use App\Support\Activity;
+use App\Support\DomainSync;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -70,6 +72,31 @@ class DomainController extends Controller
 
             fclose($out);
         }, 'domains-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Refresh expiry dates and states from the registrar now.
+     */
+    public function sync(DomainSync $sync): RedirectResponse
+    {
+        try {
+            $result = $sync->sync();
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        Activity::log(
+            'domains.synced',
+            'Domain sync checked '.$result['checked'].' domain(s): '.$result['updated'].' updated, '.$result['failed'].' failed.',
+        );
+
+        $message = 'Domain sync checked '.$result['checked'].' domain(s): '.$result['updated'].' updated, '.$result['skipped'].' unchanged, '.$result['failed'].' failed.';
+
+        if ($result['errors'] !== []) {
+            return back()->with('error', $message.' First error: '.$result['errors'][0]);
+        }
+
+        return back()->with('status', $message);
     }
 
     public function destroy(Domain $domain): RedirectResponse

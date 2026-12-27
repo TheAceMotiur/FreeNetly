@@ -330,7 +330,8 @@ class Notifier
                 $email = $ticket->user?->email;
 
                 if ($email) {
-                    self::deliver($email, new TicketActivity($ticket, $message, true), $ticket->user, $ticket);
+                    $replyTo = InboundEmail::enabled() ? InboundEmail::replyAddress($ticket) : null;
+                    self::deliver($email, new TicketActivity($ticket, $message, true, $replyTo), $ticket->user, $ticket);
                 }
 
                 return;

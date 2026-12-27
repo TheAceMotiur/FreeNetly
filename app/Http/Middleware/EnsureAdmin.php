@@ -26,6 +26,7 @@ class EnsureAdmin
             'admin.search',
             'admin.emails.',
             'admin.status.',
+            'admin.monitors.',
         ],
         'billing' => [
             'admin.dashboard',

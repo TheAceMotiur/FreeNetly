@@ -102,7 +102,40 @@ class DashboardController extends Controller
             'creditBalance' => Credit::balance($user),
             'creditHistory' => $user->creditTransactions()->latest('id')->limit(5)->get(),
             'refundRequests' => $user->refundRequests()->with(['invoice', 'order'])->latest('id')->limit(10)->get(),
+            'retentionOffers' => $this->retentionOffers($user),
             'transfers' => DomainTransfer::where('user_id', $user->id)->latest('id')->limit(10)->get(),
         ]);
+    }
+
+    /**
+     * Save offers for pending cancel requests, keyed by refund request id.
+     *
+     * @return array<int, array{percent: int, amount: float, item: string}>
+     */
+    private function retentionOffers(User $user): array
+    {
+        $offers = [];
+
+        $requests = $user->refundRequests()
+            ->with('order')
+            ->where('type', 'cancel')
+            ->where('status', 'pending')
+            ->get();
+
+        foreach ($requests as $refund) {
+            $order = $refund->order;
+
+            if (! $order || $order->status !== 'active') {
+                continue;
+            }
+
+            $offer = RefundController::offerAmount((float) $order->amount);
+
+            if ($offer !== null) {
+                $offers[$refund->id] = $offer + ['item' => $order->item_name];
+            }
+        }
+
+        return $offers;
     }
 }

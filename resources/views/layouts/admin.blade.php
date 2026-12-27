@@ -56,6 +56,7 @@
                 <a href="{{ route('admin.emails.index') }}" class="admin-link {{ request()->routeIs('admin.emails.*') ? 'active' : '' }}">Email log</a>
                 <a href="{{ route('admin.email-templates.index') }}" class="admin-link {{ request()->routeIs('admin.email-templates.*') ? 'active' : '' }}">Email templates</a>
                 <a href="{{ route('admin.status.index') }}" class="admin-link {{ request()->routeIs('admin.status.*') ? 'active' : '' }}">Status page</a>
+                <a href="{{ route('admin.monitors.index') }}" class="admin-link {{ request()->routeIs('admin.monitors.*') ? 'active' : '' }}">Uptime monitors</a>
                 <a href="{{ route('admin.integrations.index') }}" class="admin-link {{ request()->routeIs('admin.integrations.*') ? 'active' : '' }}">Integrations</a>
                 <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">Settings</a>
             </nav>
