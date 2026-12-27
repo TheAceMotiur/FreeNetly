@@ -17,7 +17,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=10">
+    <link rel="stylesheet" href="/css/app.css?v=11">
 </head>
 <body>
     <div class="admin-shell">

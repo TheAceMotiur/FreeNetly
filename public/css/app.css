@@ -1900,7 +1900,15 @@ p {
     .result-row { flex-direction: column; align-items: stretch; gap: 12px; }
     .result-side { justify-content: space-between; }
     .form-grid { grid-template-columns: 1fr; }
-    .footer-grid { grid-template-columns: 1fr 1fr; }
+    /* Footer on phone: brand on row 1, link groups in two neat columns. */
+    .site-footer { padding: 40px 0 26px; }
+    .footer-grid { grid-template-columns: 1fr 1fr; gap: 24px 18px; }
+    .footer-brand { grid-column: 1 / -1; }
+    .footer-blurb { margin-top: 10px; max-width: none; font-size: 14px; }
+    .footer-grid h4 { margin-bottom: 10px; font-size: 10px; }
+    .footer-grid ul { gap: 8px; }
+    .footer-grid a { font-size: 13.5px; line-height: 1.35; }
+    .footer-bottom { margin-top: 28px; padding-top: 16px; gap: 6px; font-size: 10px; }
     .auth-card { padding: 28px 22px; }
 }
 
@@ -1909,7 +1917,6 @@ p {
     .admin-stats { grid-template-columns: 1fr 1fr; }
     .wrap { padding: 0 14px; }
     .admin-main { padding: 18px 14px 48px; }
-    .footer-grid { grid-template-columns: 1fr; gap: 24px; }
     .stat { padding: 18px 10px; }
     .table th, .table td { padding: 10px 12px; }
     .card { padding: 16px; }

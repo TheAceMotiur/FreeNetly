@@ -105,7 +105,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=10">
+    <link rel="stylesheet" href="/css/app.css?v=11">
 </head>
 <body>
     <header class="site-header">
@@ -236,13 +236,13 @@
     <footer class="site-footer">
         <div class="wrap">
             <div class="footer-grid">
-                <div>
+                <div class="footer-brand">
                     <a href="{{ route('home') }}" class="brand">
                         <span class="brand-mark">/</span> OneNetly
                     </a>
                     <p class="footer-blurb">Fast web hosting and domain names for people who build things. No hidden fees, no upsell maze.</p>
                 </div>
-                <div>
+                <div class="footer-col">
                     <h4>Product</h4>
                     <ul>
                         <li><a href="{{ route('hosting.index') }}">Web hosting</a></li>
@@ -252,7 +252,7 @@
                         <li><a href="{{ route('home') }}#features">Features</a></li>
                     </ul>
                 </div>
-                <div>
+                <div class="footer-col">
                     <h4>Account</h4>
                     <ul>
                         @auth
@@ -268,7 +268,7 @@
                         @endauth
                     </ul>
                 </div>
-                <div>
+                <div class="footer-col">
                     <h4>Company</h4>
                     <ul>
                         <li><a href="{{ route('home') }}#features">Why OneNetly</a></li>
