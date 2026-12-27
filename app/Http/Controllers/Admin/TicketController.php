@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\TicketController as CustomerTicketController;
 use App\Models\Ticket;
 use App\Support\Notifier;
 use Illuminate\Http\RedirectResponse;
@@ -55,13 +56,15 @@ class TicketController extends Controller
     {
         $data = $request->validate([
             'body' => ['required', 'string', 'max:5000'],
-        ]);
+            'attachment' => CustomerTicketController::attachmentRules(),
+        ], CustomerTicketController::attachmentMessages());
 
         $message = $ticket->messages()->create([
             'user_id' => $request->user()->id,
             'body' => $data['body'],
             'is_staff' => true,
         ]);
+        CustomerTicketController::saveAttachment($request, $message);
 
         $ticket->update(['status' => 'answered']);
         $ticket->load('user');

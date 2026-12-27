@@ -29,17 +29,28 @@
                         <span class="muted" style="font-size: 13px;">{{ $message->created_at->format('M j, Y H:i') }}</span>
                     </div>
                     <p style="margin-top: 12px; white-space: pre-line;">{{ $message->body }}</p>
+                    @if ($message->attachment_path)
+                        <p style="margin-top: 10px; font-size: 14px;">
+                            <a href="{{ route('tickets.attachment', [$ticket, $message]) }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Download {{ $message->attachment_name }}</a>
+                            <span class="muted">({{ number_format(($message->attachment_size ?? 0) / 1024, 0) }} KB)</span>
+                        </p>
+                    @endif
                 </div>
             @endforeach
 
             @if ($ticket->status === 'closed')
                 <div class="card empty">This ticket is closed. Open a new ticket if you need more help.</div>
             @else
-                <form method="POST" action="{{ route('tickets.reply', $ticket) }}" class="card" style="margin-top: 20px;">
+                <form method="POST" action="{{ route('tickets.reply', $ticket) }}" class="card" style="margin-top: 20px;" enctype="multipart/form-data">
                     @csrf
                     <div class="field">
                         <label for="body">Add a reply</label>
                         <textarea id="body" name="body" class="input" rows="5" required maxlength="5000">{{ old('body') }}</textarea>
+                    </div>
+                    <div class="field" style="margin-top: 12px;">
+                        <label for="attachment">Attachment (optional)</label>
+                        <input id="attachment" type="file" name="attachment" class="input" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.zip,.doc,.docx">
+                        <p class="hint" style="margin-top: 6px;">Max 5 MB. Add a picture, PDF, text file, ZIP or Word document.</p>
                     </div>
                     <div class="form-actions" style="margin-top: 16px;">
                         <button type="submit" class="btn btn-light">Send reply</button>

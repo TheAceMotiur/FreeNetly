@@ -164,6 +164,55 @@
         </div>
 
         @if (auth()->user()->is_admin)
+            @php
+                $summaryLines = ['Invoice '.$invoice->number, 'Customer: '.($invoice->user->name ?? 'Deleted user').' ('.($invoice->user->email ?? 'no email').')', 'Status: '.$invoice->statusLabel(), 'Total: $'.number_format((float) $invoice->amount, 2)];
+                foreach ($invoice->orders as $order) {
+                    $summaryLines[] = '- '.$order->item_name.' ($'.number_format((float) $order->amount, 2).')';
+                }
+                $summaryText = implode("\n", $summaryLines);
+            @endphp
+            <div class="card no-print" style="max-width: 820px; margin-top: 22px;">
+                <span class="eyebrow">Quick actions</span>
+                <div class="form-actions" style="margin-top: 12px;">
+                    @if ($invoice->status !== 'paid')
+                        <form method="POST" action="{{ route('admin.invoices.paid', $invoice) }}" onsubmit="return confirm('Mark invoice {{ $invoice->number }} as paid? The customer gets an email and pending orders are activated.');">
+                            @csrf
+                            <button type="submit" class="btn btn-light btn-sm">Mark as paid</button>
+                        </form>
+                    @endif
+                    @if ($invoice->status !== 'cancelled')
+                        <form method="POST" action="{{ route('admin.invoices.email', $invoice) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-outline btn-sm">{{ $invoice->status === 'paid' ? 'Resend paid email' : 'Email invoice to customer' }}</button>
+                        </form>
+                    @endif
+                    <button type="button" class="btn btn-outline btn-sm" data-copy-summary="{{ $summaryText }}">Copy summary</button>
+                </div>
+                <p class="hint" style="margin-top: 10px;">Mark as paid and email work right away. The customer gets an email for each action.</p>
+            </div>
+            <script>
+                document.querySelectorAll('[data-copy-summary]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        var text = button.getAttribute('data-copy-summary');
+                        function done() {
+                            var label = button.textContent;
+                            button.textContent = 'Copied';
+                            setTimeout(function () { button.textContent = label; }, 1500);
+                        }
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).then(done, function () {});
+                        } else {
+                            var area = document.createElement('textarea');
+                            area.value = text;
+                            document.body.appendChild(area);
+                            area.select();
+                            try { document.execCommand('copy'); done(); } catch (e) {}
+                            document.body.removeChild(area);
+                        }
+                    });
+                });
+            </script>
+
             <form method="POST" action="{{ route('admin.invoices.payment', $invoice) }}" class="card no-print" style="max-width: 820px; margin-top: 22px;">
                 @csrf
                 <span class="eyebrow">Payment details</span>

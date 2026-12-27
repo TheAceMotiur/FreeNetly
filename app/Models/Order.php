@@ -19,6 +19,7 @@ class Order extends Model
         'amount',
         'status',
         'renews_at',
+        'renewal_reminded_at',
         'meta',
     ];
 
@@ -31,6 +32,7 @@ class Order extends Model
             'amount' => 'decimal:2',
             'meta' => 'array',
             'renews_at' => 'datetime',
+            'renewal_reminded_at' => 'datetime',
         ];
     }
 

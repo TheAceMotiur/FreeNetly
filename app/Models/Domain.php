@@ -17,6 +17,7 @@ class Domain extends Model
         'registrar_order_id',
         'registered_at',
         'expires_at',
+        'renewal_reminded_at',
     ];
 
     /**
@@ -27,6 +28,7 @@ class Domain extends Model
         return [
             'registered_at' => 'datetime',
             'expires_at' => 'datetime',
+            'renewal_reminded_at' => 'datetime',
         ];
     }
 

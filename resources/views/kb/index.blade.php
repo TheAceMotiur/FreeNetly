@@ -29,6 +29,12 @@
                 and our team will help.
             </div>
         @else
+            @if ($q !== '')
+                <p class="muted" style="margin-bottom: 18px; font-size: 14px;">
+                    {{ $articles->count() }} {{ \Illuminate\Support\Str::plural('article', $articles->count()) }} match "{{ $q }}".
+                    <a href="{{ route('kb.index') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Clear search</a>
+                </p>
+            @endif
             @foreach ($grouped as $category => $items)
                 <div style="margin-bottom: 30px;">
                     <h2 style="font-size: 22px; margin: 0 0 14px;">{{ $category }}</h2>

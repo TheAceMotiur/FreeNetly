@@ -12,6 +12,9 @@ class TicketMessage extends Model
         'user_id',
         'body',
         'is_staff',
+        'attachment_path',
+        'attachment_name',
+        'attachment_size',
     ];
 
     /**
@@ -21,6 +24,7 @@ class TicketMessage extends Model
     {
         return [
             'is_staff' => 'boolean',
+            'attachment_size' => 'integer',
         ];
     }
 

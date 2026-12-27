@@ -119,6 +119,10 @@
                                     @csrf
                                     <button type="submit" class="btn btn-outline btn-sm">Send reminder</button>
                                 </form>
+                                <form method="POST" action="{{ route('admin.invoices.paid', $invoice) }}" style="margin-top: 8px;" onsubmit="return confirm('Mark invoice {{ $invoice->number }} as paid? The customer gets an email and pending orders are activated.');">
+                                    @csrf
+                                    <button type="submit" class="btn btn-light btn-sm">Mark paid</button>
+                                </form>
                             @endif
                         </td>
                     </tr>

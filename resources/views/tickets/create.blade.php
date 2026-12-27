@@ -13,7 +13,7 @@
 
 <section class="section-tight">
     <div class="wrap">
-        <form method="POST" action="{{ route('tickets.store') }}" class="card" style="max-width: 760px;">
+        <form method="POST" action="{{ route('tickets.store') }}" class="card" style="max-width: 760px;" enctype="multipart/form-data">
             @csrf
 
             <div class="form-grid">
@@ -32,6 +32,11 @@
                 <div class="field full">
                     <label for="body">Message</label>
                     <textarea id="body" name="body" class="input" rows="7" required maxlength="5000" placeholder="Describe your question or problem">{{ old('body') }}</textarea>
+                </div>
+                <div class="field full">
+                    <label for="attachment">Attachment (optional)</label>
+                    <input id="attachment" type="file" name="attachment" class="input" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.zip,.doc,.docx">
+                    <p class="hint" style="margin-top: 6px;">Max 5 MB. Add a picture, PDF, text file, ZIP or Word document.</p>
                 </div>
             </div>
 

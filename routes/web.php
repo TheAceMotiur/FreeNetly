@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\RenewalReminderController as AdminRenewalReminderController;
 use App\Http\Controllers\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -102,6 +103,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
     Route::post('/tickets/{ticket}/reply', [TicketController::class, 'reply'])->name('tickets.reply');
     Route::post('/tickets/{ticket}/close', [TicketController::class, 'close'])->name('tickets.close');
+    Route::get('/tickets/{ticket}/messages/{message}/attachment', [TicketController::class, 'attachment'])->name('tickets.attachment');
 });
 
 // Admin panel (is_admin only)
@@ -139,6 +141,8 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/invoices/export', [AdminInvoiceController::class, 'export'])->name('invoices.export');
     Route::patch('/invoices/{invoice}/status', [AdminInvoiceController::class, 'updateStatus'])->name('invoices.status');
     Route::post('/invoices/{invoice}/remind', [AdminInvoiceController::class, 'remind'])->name('invoices.remind');
+    Route::post('/invoices/{invoice}/paid', [AdminInvoiceController::class, 'markPaid'])->name('invoices.paid');
+    Route::post('/invoices/{invoice}/email', [AdminInvoiceController::class, 'resendEmail'])->name('invoices.email');
     Route::post('/invoices/{invoice}/payment', [AdminInvoiceController::class, 'updatePayment'])->name('invoices.payment');
     Route::post('/invoices/{invoice}/notes', [AdminInvoiceController::class, 'updateNotes'])->name('invoices.notes');
 
@@ -172,6 +176,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::patch('/tickets/{ticket}/status', [AdminTicketController::class, 'updateStatus'])->name('tickets.status');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::post('/renewals/remind', [AdminRenewalReminderController::class, 'send'])->name('renewals.remind');
     Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');
 
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');

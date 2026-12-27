@@ -133,6 +133,63 @@ class InvoiceController extends Controller
         return back()->with('status', 'Invoice '.$invoice->number.' is marked unpaid.');
     }
 
+    /**
+     * One-click action: mark an invoice paid and run the same steps as the status form.
+     */
+    public function markPaid(Invoice $invoice, InvoicePayment $payment): RedirectResponse
+    {
+        if ($invoice->status === 'paid') {
+            return back()->with('status', 'Invoice '.$invoice->number.' is already paid.');
+        }
+
+        $result = $payment->markPaid($invoice);
+
+        $message = 'Invoice '.$invoice->number.' is marked paid. The customer was notified.';
+
+        if ($result['renewals'] > 0) {
+            $message .= ' '.$result['renewals'].' renewal(s) applied.';
+        }
+
+        if ($result['activated'] > 0) {
+            $message .= ' '.$result['activated'].' order(s) activated.';
+        }
+
+        if ($result['notes'] !== []) {
+            $message .= ' '.implode(' ', $result['notes']);
+        }
+
+        return back()->with('status', $message);
+    }
+
+    /**
+     * One-click action: email the invoice to the customer again.
+     */
+    public function resendEmail(Invoice $invoice): RedirectResponse
+    {
+        $invoice->load(['user', 'orders']);
+
+        if (! $invoice->user?->email) {
+            return back()->with('error', 'This invoice has no customer email address.');
+        }
+
+        if ($invoice->status === 'cancelled') {
+            return back()->with('error', 'Cancelled invoices cannot be emailed to the customer.');
+        }
+
+        if ($invoice->status === 'paid') {
+            Notifier::invoicePaid($invoice);
+            $label = 'Paid invoice email';
+        } else {
+            Notifier::invoiceReminder($invoice);
+            $invoice->update(['reminded_at' => now()]);
+            $label = 'Invoice email';
+        }
+
+        Activity::log('invoice.emailed', $label.' sent for invoice '.$invoice->number, ['invoice_id' => $invoice->id]);
+
+        return back()->with('status', $label.' for '.$invoice->number.' sent to '.$invoice->user->email.'.');
+    }
+
     public function updatePayment(Request $request, Invoice $invoice): RedirectResponse
     {
         $data = $request->validate([

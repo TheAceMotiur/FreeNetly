@@ -53,13 +53,37 @@
         @if ($announcements->isNotEmpty())
             <div style="margin-top: 20px; max-width: 720px;">
                 @foreach ($announcements as $announcement)
-                    <div class="card" style="margin-bottom: 10px;">
-                        <span class="eyebrow">Announcement</span>
-                        <div class="cell-title" style="margin-top: 8px;">{{ $announcement->title }}</div>
+                    <div class="card" style="margin-bottom: 10px;" data-announcement="{{ $announcement->id }}">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+                            <div style="flex: 1;">
+                                <span class="eyebrow">Announcement</span>
+                                <div class="cell-title" style="margin-top: 8px;">{{ $announcement->title }}</div>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" data-dismiss-announcement aria-label="Dismiss announcement">Dismiss</button>
+                        </div>
                         <p class="muted" style="font-size: 14px; margin-top: 6px; white-space: pre-line;">{{ $announcement->body }}</p>
                     </div>
                 @endforeach
             </div>
+            <script>
+                (function () {
+                    var key = 'dismissedAnnouncements';
+                    var dismissed = [];
+                    try { dismissed = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+                    if (!Array.isArray(dismissed)) { dismissed = []; }
+                    document.querySelectorAll('[data-announcement]').forEach(function (card) {
+                        var id = card.getAttribute('data-announcement');
+                        if (dismissed.indexOf(id) !== -1) { card.style.display = 'none'; return; }
+                        var button = card.querySelector('[data-dismiss-announcement]');
+                        if (!button) { return; }
+                        button.addEventListener('click', function () {
+                            card.style.display = 'none';
+                            if (dismissed.indexOf(id) === -1) { dismissed.push(id); }
+                            try { localStorage.setItem(key, JSON.stringify(dismissed)); } catch (e) {}
+                        });
+                    });
+                })();
+            </script>
         @endif
     </div>
 </section>

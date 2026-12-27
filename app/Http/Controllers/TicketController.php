@@ -7,11 +7,54 @@ use App\Models\TicketMessage;
 use App\Support\Notifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TicketController extends Controller
 {
+    /**
+     * Validation rules for an optional ticket attachment.
+     *
+     * @return array<int, mixed>
+     */
+    public static function attachmentRules(): array
+    {
+        return ['nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,gif,webp,pdf,txt,zip,doc,docx'];
+    }
+
+    public static function attachmentMessages(): array
+    {
+        return [
+            'attachment.max' => 'The attachment must be 5 MB or smaller.',
+            'attachment.mimes' => 'Attach a picture, PDF, text file, ZIP or Word document.',
+        ];
+    }
+
+    /**
+     * Save the uploaded attachment for a ticket message, when there is one.
+     */
+    public static function saveAttachment(Request $request, TicketMessage $message): void
+    {
+        $file = $request->file('attachment');
+
+        if (! $file || ! $file->isValid()) {
+            return;
+        }
+
+        $path = $file->store('tickets/'.$message->ticket_id, 'local');
+
+        if ($path === false) {
+            return;
+        }
+
+        $message->update([
+            'attachment_path' => $path,
+            'attachment_name' => $file->getClientOriginalName(),
+            'attachment_size' => $file->getSize(),
+        ]);
+    }
     public function index(Request $request): View
     {
         return view('tickets.index', [
@@ -30,7 +73,8 @@ class TicketController extends Controller
             'subject' => ['required', 'string', 'max:150'],
             'priority' => ['required', Rule::in(Ticket::PRIORITIES)],
             'body' => ['required', 'string', 'max:5000'],
-        ]);
+            'attachment' => self::attachmentRules(),
+        ], self::attachmentMessages());
 
         $ticket = Ticket::create([
             'user_id' => $request->user()->id,
@@ -44,6 +88,7 @@ class TicketController extends Controller
             'body' => $data['body'],
             'is_staff' => false,
         ]);
+        self::saveAttachment($request, $message);
 
         $ticket->load('user');
         Notifier::ticketActivity($ticket, $message);
@@ -67,7 +112,8 @@ class TicketController extends Controller
 
         $data = $request->validate([
             'body' => ['required', 'string', 'max:5000'],
-        ]);
+            'attachment' => self::attachmentRules(),
+        ], self::attachmentMessages());
 
         if ($ticket->status === 'closed') {
             return back()->with('error', 'This ticket is closed. Open a new ticket for a new question.');
@@ -78,6 +124,7 @@ class TicketController extends Controller
             'body' => $data['body'],
             'is_staff' => false,
         ]);
+        self::saveAttachment($request, $message);
 
         $ticket->update(['status' => 'open']);
         $ticket->load('user');
@@ -97,5 +144,17 @@ class TicketController extends Controller
         $ticket->update(['status' => 'closed']);
 
         return back()->with('status', 'Ticket #'.$ticket->id.' is closed. Open a new ticket if you need more help.');
+    }
+
+    /**
+     * Download an attachment on a ticket message. The ticket owner and admins can download it.
+     */
+    public function attachment(Request $request, Ticket $ticket, TicketMessage $message): StreamedResponse
+    {
+        abort_unless($message->ticket_id === $ticket->id, 404);
+        abort_unless($ticket->user_id === $request->user()->id || $request->user()->is_admin, 403);
+        abort_unless($message->attachment_path && Storage::disk('local')->exists($message->attachment_path), 404);
+
+        return Storage::disk('local')->download($message->attachment_path, $message->attachment_name ?: 'attachment');
     }
 }
