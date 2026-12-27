@@ -3,10 +3,12 @@
 use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\AnnouncementController;
 use App\Http\Controllers\Admin\ArticleController;
+use App\Http\Controllers\Admin\CannedReplyController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DiscountController as AdminDiscountController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
+use App\Http\Controllers\Admin\HealthController;
 use App\Http\Controllers\Admin\HostingAccountController;
 use App\Http\Controllers\Admin\IntegrationController;
 use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
@@ -17,12 +19,16 @@ use App\Http\Controllers\Admin\RenewalReminderController as AdminRenewalReminder
 use App\Http\Controllers\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
 use App\Http\Controllers\Auth\RegisteredUserController;
+use App\Http\Controllers\AutoRenewController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\KbController;
+use App\Http\Controllers\OfferController;
+use App\Http\Controllers\PlanChangeController;
 use App\Http\Controllers\RenewalController;
 use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
@@ -41,20 +47,26 @@ Route::get('/hosting', [HostingController::class, 'index'])->name('hosting.index
 Route::get('/domains', [DomainController::class, 'index'])->name('domains.index');
 Route::get('/help', [KbController::class, 'index'])->name('kb.index');
 Route::get('/help/{article}', [KbController::class, 'show'])->name('kb.show');
+Route::post('/help/{article}/feedback', [KbController::class, 'feedback'])->middleware('throttle:20,1')->name('kb.feedback');
+Route::get('/offers/{code}', [OfferController::class, 'show'])->name('offers.show');
 Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
 Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:6,1')->name('contact.send');
 
 // Polar payment webhook (signature checked in the controller)
 Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');
 
-// Cart (works for guests too; checkout needs a login)
+// Cart (works for guests too; guests can create an account on the checkout page)
 Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
+Route::post('/cart/save', [CartController::class, 'saveEmail'])->name('cart.save');
+Route::get('/cart/restore/{token}', [CartController::class, 'restore'])->middleware('signed')->name('cart.restore');
 Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.domains.add');
 Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
 Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
 Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
 Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])->middleware('throttle:20,1')->name('cart.coupon.apply');
 Route::post('/cart/coupon/remove', [CartController::class, 'removeCoupon'])->name('cart.coupon.remove');
+Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
+Route::post('/cart/checkout', [CartController::class, 'place'])->middleware('throttle:30,1')->name('cart.place');
 
 // Guest auth
 Route::middleware('guest')->group(function () {
@@ -62,6 +74,8 @@ Route::middleware('guest')->group(function () {
     Route::post('/register', [RegisteredUserController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('/login/code', [AuthenticatedSessionController::class, 'showCode'])->name('login.code');
+    Route::post('/login/code', [AuthenticatedSessionController::class, 'verifyCode'])->middleware('throttle:6,1')->name('login.code.verify');
 
     Route::get('/forgot-password', [PasswordResetLinkController::class, 'create'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->middleware('throttle:6,1')->name('password.email');
@@ -73,20 +87,28 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', CustomerDashboardController::class)->name('dashboard');
+
+    Route::get('/email/verify', [EmailVerificationController::class, 'notice'])->name('verification.notice');
+    Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
+    Route::post('/email/verify/resend', [EmailVerificationController::class, 'send'])->middleware('throttle:6,1')->name('verification.send');
+
     Route::post('/hosting-accounts/{account}/login/{service}', HostingLoginController::class)
         ->whereIn('service', ['cpanel', 'webmail'])
         ->middleware('throttle:30,1')
         ->name('hosting.login');
 
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
+    Route::get('/hosting/{order}/change', [PlanChangeController::class, 'show'])->name('hosting.change');
+    Route::post('/hosting/{order}/change', [PlanChangeController::class, 'apply'])->name('hosting.change.apply');
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
     Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
 
     Route::post('/domains/{domain}/renew', [RenewalController::class, 'domain'])->name('renewals.domain');
     Route::post('/orders/{order}/renew', [RenewalController::class, 'order'])->name('renewals.order');
+    Route::get('/renew/{type}/{id}', [RenewalController::class, 'quick'])->whereIn('type', ['domain', 'hosting'])->middleware('signed')->name('renewals.quick');
 
-    Route::get('/cart/checkout', [CartController::class, 'checkout'])->name('cart.checkout');
-    Route::post('/cart/checkout', [CartController::class, 'place'])->name('cart.place');
+    Route::post('/orders/{order}/auto-renew', [AutoRenewController::class, 'start'])->name('orders.auto-renew');
+    Route::post('/orders/{order}/auto-renew/cancel', [AutoRenewController::class, 'cancel'])->name('orders.auto-renew.cancel');
 
     Route::get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
@@ -106,7 +128,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/tickets/{ticket}/messages/{message}/attachment', [TicketController::class, 'attachment'])->name('tickets.attachment');
 });
 
-// Admin panel (is_admin only)
+// Admin panel (staff only; see EnsureAdmin for the role areas)
 Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
@@ -117,6 +139,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::put('/plans/{plan}', [PlanController::class, 'update'])->name('plans.update');
     Route::delete('/plans/{plan}', [PlanController::class, 'destroy'])->name('plans.destroy');
     Route::post('/plans/{plan}/polar-product', [PlanController::class, 'createPolarProduct'])->name('plans.polar-product');
+    Route::post('/plans/{plan}/polar-sync', [PlanController::class, 'syncPolarProduct'])->name('plans.polar-sync');
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [AdminOrderController::class, 'export'])->name('orders.export');
@@ -135,14 +158,18 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
     Route::get('/customers/export', [CustomerController::class, 'export'])->name('customers.export');
-    Route::patch('/customers/{user}/admin', [CustomerController::class, 'toggleAdmin'])->name('customers.admin');
+    Route::patch('/customers/{user}/role', [CustomerController::class, 'updateRole'])->name('customers.role');
 
     Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/export', [AdminInvoiceController::class, 'export'])->name('invoices.export');
+    Route::post('/invoices/reconcile', [AdminInvoiceController::class, 'reconcile'])->name('invoices.reconcile');
+    Route::post('/invoices/retry-pending', [AdminInvoiceController::class, 'retryPendingAll'])->name('invoices.retry-pending');
     Route::patch('/invoices/{invoice}/status', [AdminInvoiceController::class, 'updateStatus'])->name('invoices.status');
     Route::post('/invoices/{invoice}/remind', [AdminInvoiceController::class, 'remind'])->name('invoices.remind');
     Route::post('/invoices/{invoice}/paid', [AdminInvoiceController::class, 'markPaid'])->name('invoices.paid');
     Route::post('/invoices/{invoice}/email', [AdminInvoiceController::class, 'resendEmail'])->name('invoices.email');
+    Route::post('/invoices/{invoice}/check-payment', [AdminInvoiceController::class, 'checkPayment'])->name('invoices.check-payment');
+    Route::post('/invoices/{invoice}/retry', [AdminInvoiceController::class, 'retryPending'])->name('invoices.retry');
     Route::post('/invoices/{invoice}/payment', [AdminInvoiceController::class, 'updatePayment'])->name('invoices.payment');
     Route::post('/invoices/{invoice}/notes', [AdminInvoiceController::class, 'updateNotes'])->name('invoices.notes');
 
@@ -173,13 +200,22 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/tickets', [AdminTicketController::class, 'index'])->name('tickets.index');
     Route::get('/tickets/{ticket}', [AdminTicketController::class, 'show'])->name('tickets.show');
     Route::post('/tickets/{ticket}/reply', [AdminTicketController::class, 'reply'])->name('tickets.reply');
+    Route::post('/tickets/{ticket}/note', [AdminTicketController::class, 'note'])->name('tickets.note');
     Route::patch('/tickets/{ticket}/status', [AdminTicketController::class, 'updateStatus'])->name('tickets.status');
+    Route::post('/canned-replies', [CannedReplyController::class, 'store'])->name('canned-replies.store');
+    Route::delete('/canned-replies/{cannedReply}', [CannedReplyController::class, 'destroy'])->name('canned-replies.destroy');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::post('/renewals/remind', [AdminRenewalReminderController::class, 'send'])->name('renewals.remind');
+    Route::post('/renewals/dunning', [AdminRenewalReminderController::class, 'dunning'])->name('renewals.dunning');
     Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');
 
-    Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
+    Route::get('/health', [HealthController::class, 'index'])->name('health.index');
+    Route::post('/health/backups', [HealthController::class, 'createBackup'])->name('backups.create');
+    Route::get('/health/backups/{file}', [HealthController::class, 'downloadBackup'])->name('backups.download');
+
+    Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+    Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
     Route::post('/integrations/resellerclub', [IntegrationController::class, 'updateResellerClub'])->name('integrations.resellerclub.update');
     Route::post('/integrations/freenetly/test', [IntegrationController::class, 'testPanel'])->name('integrations.freenetly.test');
     Route::post('/integrations/freenetly/packages/sync', [IntegrationController::class, 'syncPackages'])->name('integrations.freenetly.packages.sync');
@@ -191,5 +227,6 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
+    Route::post('/settings/business', [AdminSettingsController::class, 'updateBusiness'])->name('settings.business');
     Route::post('/settings/test', [AdminSettingsController::class, 'test'])->name('settings.test');
 });

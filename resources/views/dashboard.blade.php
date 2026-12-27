@@ -85,6 +85,49 @@
                 })();
             </script>
         @endif
+
+        @if ($expiringOrders->isNotEmpty() || $expiringDomains->isNotEmpty())
+            <div class="card" style="margin-top: 20px; max-width: 720px; border-color: rgba(248, 113, 113, 0.35);">
+                <span class="eyebrow">Expiring soon</span>
+                <p class="hint" style="margin-top: 6px;">These services end in the next 14 days. Renew now so they stay active.</p>
+                @foreach ($expiringOrders as $expiringOrder)
+                    <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border-soft);">
+                        <div>
+                            <div class="cell-title">{{ $expiringOrder->item_name }}</div>
+                            <div class="cell-sub">{{ $expiringOrder->domain }} · renews {{ $expiringOrder->renews_at->format('M j, Y') }}</div>
+                        </div>
+                        <form method="POST" action="{{ route('renewals.order', $expiringOrder) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-light btn-sm">Renew now</button>
+                        </form>
+                    </div>
+                @endforeach
+                @foreach ($expiringDomains as $expiringDomain)
+                    <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border-soft);">
+                        <div>
+                            <div class="cell-title">{{ $expiringDomain->name }}</div>
+                            <div class="cell-sub">expires {{ $expiringDomain->expires_at->format('M j, Y') }}</div>
+                        </div>
+                        <form method="POST" action="{{ route('renewals.domain', $expiringDomain) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-light btn-sm">Renew now</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        @if ($referralLink)
+            <div class="card" style="margin-top: 20px; max-width: 720px;">
+                <span class="eyebrow">Invite friends</span>
+                <p class="muted" style="font-size: 14px; margin-top: 8px;">Share your link. When a friend places a first paid order, you get a coupon for your next order.</p>
+                <div class="actions" style="margin-top: 12px;">
+                    <input id="referral_link" class="input" type="text" readonly value="{{ $referralLink }}" onclick="this.select()" aria-label="Your referral link" style="flex: 1; min-width: 0;">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="var i=document.getElementById('referral_link'); i.select(); if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(i.value); } else { document.execCommand('copy'); } this.textContent='Copied'; setTimeout(function(){ this.textContent='Copy link'; }.bind(this), 1500);">Copy link</button>
+                </div>
+                <p class="hint" style="margin-top: 8px;">Friends who joined with your link: {{ $referrals }}.</p>
+            </div>
+        @endif
     </div>
 </section>
 
@@ -141,10 +184,27 @@
                                 <td class="num muted">{{ $order->created_at->format('M j, Y') }}</td>
                                 <td>
                                     @if ($order->type === 'hosting' && $order->status === 'active' && empty($order->meta['renewal']))
-                                        <form method="POST" action="{{ route('renewals.order', $order) }}">
-                                            @csrf
-                                            <button type="submit" class="btn btn-outline btn-sm">Renew</button>
-                                        </form>
+                                        <div class="actions" style="flex-wrap: wrap;">
+                                            <form method="POST" action="{{ route('renewals.order', $order) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">Renew</button>
+                                            </form>
+                                            <a href="{{ route('hosting.change', $order) }}" class="btn btn-outline btn-sm">Change plan</a>
+                                            @if ($order->auto_renew)
+                                                <form method="POST" action="{{ route('orders.auto-renew.cancel', $order) }}" onsubmit="return confirm('Turn off auto-renew for {{ $order->item_name }}?');">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-outline btn-sm">Auto-renew: on</button>
+                                                </form>
+                                            @else
+                                                <form method="POST" action="{{ route('orders.auto-renew', $order) }}">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-outline btn-sm" title="Open Polar to save your card for monthly billing">Set up auto-renew</button>
+                                                </form>
+                                            @endif
+                                        </div>
+                                        @if (! empty($order->meta['pending_plan_name']))
+                                            <div class="cell-sub" style="margin-top: 6px;">Switches to {{ $order->meta['pending_plan_name'] }} at the next renewal.</div>
+                                        @endif
                                     @else
                                         <span class="muted">—</span>
                                     @endif

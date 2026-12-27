@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
 use App\Models\Announcement;
+use App\Models\Order;
+use App\Models\User;
 use App\Services\FreeNetlyClient;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -63,14 +65,38 @@ class DashboardController extends Controller
             }
         }
 
+        $soon = now()->addDays(14)->endOfDay();
+
+        $orders = $user->orders()->latest()->get();
+        $domains = $user->domains()->latest()->get();
+
+        $expiringOrders = $orders
+            ->filter(fn (Order $order) => $order->type === 'hosting'
+                && $order->status === 'active'
+                && empty($order->meta['renewal'])
+                && $order->renews_at !== null
+                && $order->renews_at->between(today(), $soon))
+            ->values();
+
+        $expiringDomains = $domains
+            ->filter(fn ($domain) => $domain->status === 'active'
+                && $domain->expires_at !== null
+                && $domain->expires_at->between(today(), $soon))
+            ->values();
+
         return view('dashboard', [
-            'orders' => $user->orders()->latest()->get(),
-            'domains' => $user->domains()->latest()->get(),
+            'orders' => $orders,
+            'domains' => $domains,
             'hostingAccounts' => $hostingAccounts,
             'unpaidInvoices' => $user->invoices()->where('status', 'unpaid')->count(),
             'overdueInvoices' => $user->invoices()->where('status', 'unpaid')->whereNotNull('due_date')->whereDate('due_date', '<', today())->count(),
             'openTickets' => $user->tickets()->where('status', '!=', 'closed')->count(),
             'announcements' => Announcement::active()->take(3)->get(),
+            'expiringOrders' => $expiringOrders,
+            'expiringDomains' => $expiringDomains,
+            'referrals' => User::where('referred_by', $user->id)->count(),
+            'referralLink' => $user->referral_code ? route('register', ['ref' => $user->referral_code]) : null,
+            'autoRenewResult' => $request->query('auto_renew'),
         ]);
     }
 }

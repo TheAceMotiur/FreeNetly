@@ -34,6 +34,35 @@
             @csrf
 
             <div class="card">
+                @if ($guest)
+                    <span class="eyebrow">Create your account</span>
+                    <p class="hint" style="margin-top: 10px;">You can check out as a guest. We create your OneNetly account in the same step. Already have an account? <a href="{{ route('login') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Log in</a> first and your cart stays in place.</p>
+
+                    <div class="form-grid" style="margin-top: 16px;">
+                        <div class="field full">
+                            <label for="name">Full name</label>
+                            <input id="name" type="text" name="name" value="{{ old('name') }}" class="input" required maxlength="255" autocomplete="name">
+                            @error('name') <p class="error-text">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="field">
+                            <label for="email">Email</label>
+                            <input id="email" type="email" name="email" value="{{ old('email') }}" class="input" required maxlength="255" autocomplete="email">
+                            @error('email') <p class="error-text">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="field">
+                            <label for="password">Password</label>
+                            <input id="password" type="password" name="password" class="input" required autocomplete="new-password" placeholder="At least 8 characters">
+                            @error('password') <p class="error-text">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="field">
+                            <label for="password_confirmation">Confirm password</label>
+                            <input id="password_confirmation" type="password" name="password_confirmation" class="input" required autocomplete="new-password">
+                        </div>
+                    </div>
+
+                    <hr style="border: 0; border-top: 1px solid var(--border-soft); margin: 22px 0;">
+                @endif
+
                 @if ($needsContact)
                     <span class="eyebrow">Registrant contact</span>
                     <p class="hint" style="margin-top: 10px;">The registrar needs these details for your domain names.</p>
@@ -41,11 +70,11 @@
                     <div class="form-grid" style="margin-top: 20px;">
                         <div class="field">
                             <label for="contact_name">Full name</label>
-                            <input id="contact_name" type="text" name="contact_name" value="{{ old('contact_name', auth()->user()->name) }}" class="input" required maxlength="100">
+                            <input id="contact_name" type="text" name="contact_name" value="{{ old('contact_name', auth()->user()?->name) }}" class="input" required maxlength="100">
                         </div>
                         <div class="field">
                             <label for="contact_email">Email</label>
-                            <input id="contact_email" type="email" name="contact_email" value="{{ old('contact_email', auth()->user()->email) }}" class="input" required maxlength="190">
+                            <input id="contact_email" type="email" name="contact_email" value="{{ old('contact_email', auth()->user()?->email) }}" class="input" required maxlength="190">
                         </div>
                         <div class="field full">
                             <label for="contact_company">Company (optional)</label>
@@ -120,6 +149,12 @@
                     <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
                         <span class="muted">Discount ({{ $coupon?->code }})</span>
                         <span class="mono">-${{ number_format($discount, 2) }}</span>
+                    </div>
+                @endif
+                @if (($tax ?? 0) > 0)
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <span class="muted">{{ $taxLabel }} ({{ rtrim(rtrim(number_format($taxRate, 2, '.', ''), '0'), '.') }}%)</span>
+                        <span class="mono">${{ number_format($tax, 2) }}</span>
                     </div>
                 @endif
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">

@@ -8,6 +8,7 @@ use App\Support\Activity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -55,16 +56,27 @@ class CustomerController extends Controller
         }, 'customers-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    public function toggleAdmin(Request $request, User $user): RedirectResponse
+    /**
+     * Change a customer role. Only administrators can do this.
+     */
+    public function updateRole(Request $request, User $user): RedirectResponse
     {
-        if ($user->id === $request->user()->id) {
-            return back()->with('error', 'You cannot change your own admin access.');
+        if (! $request->user()->isAdmin()) {
+            return back()->with('error', 'Only an administrator can change roles.');
         }
 
-        $user->update(['is_admin' => ! $user->is_admin]);
-        Activity::log('customer.admin', $user->name.($user->is_admin ? ' became an administrator.' : ' lost administrator access.'), ['user_id' => $user->id]);
+        if ($user->id === $request->user()->id) {
+            return back()->with('error', 'You cannot change your own role.');
+        }
 
-        return back()->with('status', $user->name.($user->is_admin ? ' is now an administrator.' : ' is no longer an administrator.'));
+        $data = $request->validate([
+            'role' => ['required', Rule::in(array_keys(User::ROLE_LABELS))],
+        ]);
+
+        $user->update(['role' => $data['role']]);
+        Activity::log('customer.role', $user->name.' is now '.$user->roleLabel().'.', ['user_id' => $user->id, 'role' => $user->roleName()]);
+
+        return back()->with('status', $user->name.' is now '.$user->roleLabel().'.');
     }
 
     /**

@@ -81,6 +81,58 @@
     </form>
 </div>
 
+<div class="card" style="margin-bottom: 18px;">
+    <span class="eyebrow">Business &amp; billing</span>
+    <h2 style="margin-top: 14px; font-size: 24px;">Invoices, tax and automation</h2>
+    <p class="hint" style="margin-top: 10px;">These details show on every invoice. Tax is added after the discount. Leave the tax rate at 0 to turn tax off.</p>
+
+    <form method="POST" action="{{ route('admin.settings.business') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field">
+                <label for="business_name">Business name</label>
+                <input class="input" id="business_name" name="business_name" type="text" value="{{ old('business_name', $business['name']) }}" maxlength="150">
+            </div>
+            <div class="field">
+                <label for="business_email">Business email on invoices</label>
+                <input class="input" id="business_email" name="business_email" type="email" value="{{ old('business_email', $business['email']) }}" maxlength="190">
+            </div>
+            <div class="field full">
+                <label for="business_address">Business address</label>
+                <textarea class="input" id="business_address" name="business_address" rows="2" maxlength="500">{{ old('business_address', $business['address']) }}</textarea>
+            </div>
+            <div class="field">
+                <label for="business_tax_number">Business tax number (VAT / GST, optional)</label>
+                <input class="input" id="business_tax_number" name="business_tax_number" type="text" value="{{ old('business_tax_number', $business['tax_number']) }}" maxlength="80">
+            </div>
+            <div class="field">
+                <label for="tax_label">Tax label</label>
+                <input class="input" id="tax_label" name="tax_label" type="text" value="{{ old('tax_label', $tax['label']) }}" maxlength="30" placeholder="Tax, VAT or GST">
+            </div>
+            <div class="field">
+                <label for="tax_rate">Tax rate (%)</label>
+                <input class="input" id="tax_rate" name="tax_rate" type="number" step="0.01" min="0" max="50" value="{{ old('tax_rate', $tax['rate']) }}">
+                <p class="hint">0 turns tax off. Prices stay as shown; tax is added on top at checkout and on renewal invoices.</p>
+            </div>
+            <div class="field">
+                <label for="referral_reward">Referral coupon value (USD)</label>
+                <input class="input" id="referral_reward" name="referral_reward" type="number" step="0.01" min="0" max="500" value="{{ old('referral_reward', $referralReward) }}">
+                <p class="hint">The one-time coupon a customer gets when a friend places a first paid order. 0 turns rewards off.</p>
+            </div>
+            <div class="field full">
+                <label class="check">
+                    <input type="checkbox" name="auto_suspend_overdue" value="1" @checked(old('auto_suspend_overdue', $autoSuspend))>
+                    Suspend hosting automatically on day 7 of an unpaid renewal invoice
+                </label>
+                <p class="hint">When it is off, overdue customers still get notices on day 1, 3 and 7, but no service is suspended. A paid invoice turns the service back on.</p>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save business settings</button>
+        </div>
+    </form>
+</div>
+
 <div class="card">
     <span class="eyebrow">Check</span>
     <h2 style="margin-top: 14px; font-size: 24px;">Send a test email</h2>

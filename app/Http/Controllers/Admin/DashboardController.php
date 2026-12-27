@@ -28,6 +28,7 @@ class DashboardController extends Controller
                 'unpaid_invoices' => Invoice::where('status', 'unpaid')->count(),
                 'unpaid_total' => (float) Invoice::where('status', 'unpaid')->sum('amount'),
                 'overdue_invoices' => Invoice::where('status', 'unpaid')->whereNotNull('due_date')->whereDate('due_date', '<', today())->count(),
+                'paid_pending' => Invoice::where('status', 'paid')->whereHas('orders', fn ($query) => $query->where('status', 'pending'))->count(),
             ],
             'recentOrders' => Order::with('user')->latest()->take(8)->get(),
             'recentCustomers' => User::latest()->take(5)->get(),

@@ -16,10 +16,16 @@
         <h1>Business reports.</h1>
         <p>Sales, orders, customers and support over the last six months.</p>
     </div>
-    <form method="POST" action="{{ route('admin.renewals.remind') }}" onsubmit="return confirm('Send renewal reminder emails to customers whose services expire in the next 14 days?');">
-        @csrf
-        <button type="submit" class="btn btn-outline btn-sm">Send renewal reminders</button>
-    </form>
+    <div class="actions" style="flex-wrap: wrap;">
+        <form method="POST" action="{{ route('admin.renewals.remind') }}" onsubmit="return confirm('Send renewal reminder emails to customers whose services expire in the next 14 days?');">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Send renewal reminders</button>
+        </form>
+        <form method="POST" action="{{ route('admin.renewals.dunning') }}" onsubmit="return confirm('Run the overdue invoice steps now? Overdue customers get a notice. Services may be suspended when the auto-suspend setting is on.');">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Run overdue steps now</button>
+        </form>
+    </div>
 </div>
 <p class="hint" style="margin-bottom: 18px;">Renewal reminders go out once a day by themselves. Use the button to send them now. Customers get one email for all their services that expire in the next 14 days.</p>
 

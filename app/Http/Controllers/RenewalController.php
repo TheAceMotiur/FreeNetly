@@ -7,6 +7,7 @@ use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Notifier;
+use App\Support\Tax;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,23 @@ use Illuminate\Support\Str;
 
 class RenewalController extends Controller
 {
+    /**
+     * One-click link from a reminder email. The signature is checked by the
+     * signed middleware and again here. Logged-in owners create the invoice.
+     */
+    public function quick(Request $request, string $type, int $id): RedirectResponse
+    {
+        if (! $request->hasValidSignature()) {
+            abort(403, 'This renewal link is not valid or has expired. Open your dashboard and click Renew.');
+        }
+
+        if ($type === 'domain') {
+            return $this->domain($request, Domain::findOrFail($id));
+        }
+
+        return $this->order($request, Order::findOrFail($id));
+    }
+
     public function domain(Request $request, Domain $domain): RedirectResponse
     {
         abort_unless($domain->user_id === $request->user()->id, 403);
@@ -128,12 +146,16 @@ class RenewalController extends Controller
     {
         return DB::transaction(function () use ($request, $price, $line) {
             $amount = round($price, 2);
+            $tax = Tax::on($amount);
 
             $invoice = Invoice::create([
                 'user_id' => $request->user()->id,
                 'number' => 'TMP-'.Str::uuid(),
-                'amount' => $amount,
+                'amount' => round($amount + $tax, 2),
                 'discount' => 0,
+                'tax_rate' => Tax::rate(),
+                'tax_amount' => $tax,
+                'tax_label' => Tax::label(),
                 'status' => 'unpaid',
                 'due_date' => now()->addDays(7)->toDateString(),
             ]);

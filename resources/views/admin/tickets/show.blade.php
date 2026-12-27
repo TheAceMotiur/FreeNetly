@@ -22,6 +22,9 @@
             <div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline;">
                 <span class="cell-title">
                     {{ $message->is_staff ? ($message->user->name ?? 'Staff').' (staff)' : ($message->user->name ?? 'Customer') }}
+                    @if ($message->is_internal)
+                        <span class="badge badge-white">Internal note</span>
+                    @endif
                 </span>
                 <span class="muted" style="font-size: 13px;">{{ $message->created_at->format('M j, Y H:i') }}</span>
             </div>
@@ -37,6 +40,17 @@
 
     <form method="POST" action="{{ route('admin.tickets.reply', $ticket) }}" class="card" style="margin-top: 20px;" enctype="multipart/form-data">
         @csrf
+        @if (($cannedReplies ?? collect())->isNotEmpty())
+            <div class="field" style="margin-bottom: 12px;">
+                <label for="canned_reply">Saved reply</label>
+                <select id="canned_reply" class="select" onchange="if (this.value) { document.getElementById('body').value = this.value; this.value = ''; }">
+                    <option value="">Insert a saved reply…</option>
+                    @foreach ($cannedReplies as $reply)
+                        <option value="{{ $reply->body }}">{{ $reply->title }}</option>
+                    @endforeach
+                </select>
+            </div>
+        @endif
         <div class="field">
             <label for="body">Reply to the customer</label>
             <textarea id="body" name="body" class="input" rows="5" required maxlength="5000">{{ old('body') }}</textarea>
@@ -50,6 +64,19 @@
             <button type="submit" class="btn btn-light">Send reply</button>
         </div>
         <p class="hint" style="margin-top: 12px;">The ticket moves to "answered" and the customer gets an email.</p>
+    </form>
+
+    <form method="POST" action="{{ route('admin.tickets.note', $ticket) }}" class="card" style="margin-top: 18px;">
+        @csrf
+        <span class="eyebrow">Internal note</span>
+        <p class="hint" style="margin-top: 6px;">Only the team can see this note. The customer gets no email.</p>
+        <div class="field" style="margin-top: 12px;">
+            <label for="note_body">Note</label>
+            <textarea id="note_body" name="body" class="input" rows="3" required maxlength="5000" placeholder="Internal note for the team">{{ old('body') }}</textarea>
+        </div>
+        <div class="form-actions" style="margin-top: 12px;">
+            <button type="submit" class="btn btn-outline btn-sm">Add internal note</button>
+        </div>
     </form>
 
     <form method="POST" action="{{ route('admin.tickets.status', $ticket) }}" class="card" style="margin-top: 18px;">
@@ -69,5 +96,42 @@
             <button type="submit" class="btn btn-outline">Update status</button>
         </div>
     </form>
+
+    <div class="card" style="margin-top: 18px;">
+        <span class="eyebrow">Saved replies</span>
+        @if (($cannedReplies ?? collect())->isNotEmpty())
+            <div style="margin-top: 12px;">
+                @foreach ($cannedReplies as $reply)
+                    <div style="display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-soft);">
+                        <div>
+                            <div class="cell-title">{{ $reply->title }}</div>
+                            <div class="cell-sub">{{ \Illuminate\Support\Str::limit($reply->body, 100) }}</div>
+                        </div>
+                        <form method="POST" action="{{ route('admin.canned-replies.destroy', $reply) }}" onsubmit="return confirm('Delete saved reply {{ $reply->title }}?');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-outline btn-sm">Delete</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+        <form method="POST" action="{{ route('admin.canned-replies.store') }}" style="margin-top: 14px;">
+            @csrf
+            <div class="form-grid">
+                <div class="field">
+                    <label for="reply_title">Title</label>
+                    <input id="reply_title" name="title" type="text" class="input" required maxlength="100" placeholder="e.g. Billing question received">
+                </div>
+                <div class="field full">
+                    <label for="reply_body">Reply text</label>
+                    <textarea id="reply_body" name="body" class="input" rows="3" required maxlength="5000"></textarea>
+                </div>
+            </div>
+            <div class="form-actions" style="margin-top: 12px;">
+                <button type="submit" class="btn btn-outline btn-sm">Save reply</button>
+            </div>
+        </form>
+    </div>
 </div>
 @endsection

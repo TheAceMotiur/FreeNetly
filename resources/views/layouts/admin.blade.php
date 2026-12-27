@@ -44,13 +44,14 @@
                 <a href="{{ route('admin.announcements.index') }}" class="admin-link {{ request()->routeIs('admin.announcements.*') ? 'active' : '' }}">Announcements</a>
 
                 <span class="group-label">System</span>
+                <a href="{{ route('admin.health.index') }}" class="admin-link {{ request()->routeIs('admin.health.*') ? 'active' : '' }}">Health &amp; backups</a>
                 <a href="{{ route('admin.activity.index') }}" class="admin-link {{ request()->routeIs('admin.activity.*') ? 'active' : '' }}">Activity log</a>
                 <a href="{{ route('admin.integrations.index') }}" class="admin-link {{ request()->routeIs('admin.integrations.*') ? 'active' : '' }}">Integrations</a>
                 <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">Settings</a>
             </nav>
 
             <div class="admin-side-foot">
-                <p class="admin-user">{{ auth()->user()->email }}</p>
+                <p class="admin-user">{{ auth()->user()->email }} · {{ auth()->user()->roleLabel() }}</p>
                 <a href="{{ route('home') }}" class="btn btn-outline btn-sm">View site</a>
                 <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch light or dark mode" title="Switch light or dark mode">
                     <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\IntegrationException;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
+use App\Models\Order;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -137,6 +138,127 @@ class PolarClient
         ]);
 
         return $url;
+    }
+
+    /**
+     * Read one Polar product.
+     *
+     * @return array<string, mixed>
+     */
+    public function getProduct(string $id): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('GET', '/v1/products/'.rawurlencode($id));
+    }
+
+    /**
+     * Update a Polar product name and/or price.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function updateProduct(string $id, array $payload): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('PATCH', '/v1/products/'.rawurlencode($id), $payload);
+    }
+
+    /**
+     * Read a checkout session, including its status.
+     *
+     * @return array<string, mixed>
+     */
+    public function getCheckout(string $id): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        return $this->send('GET', '/v1/checkouts/'.rawurlencode($id));
+    }
+
+    /**
+     * List orders, for example by checkout_id or subscription_id.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<array<string, mixed>>
+     */
+    public function listOrders(array $filters = []): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $data = $this->send('GET', '/v1/orders/', array_merge(['limit' => 10], $filters));
+
+        return is_array($data['items'] ?? null) ? array_values($data['items']) : [];
+    }
+
+    /**
+     * Start a recurring checkout for a monthly hosting order. The plan needs a
+     * monthly Polar product. Metadata lets the webhook match the subscription
+     * and each renewal payment to the order.
+     */
+    public function createSubscriptionCheckoutUrl(Order $order, HostingPlan $plan, string $successUrl, string $returnUrl): string
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $productId = trim((string) $plan->polar_product_id);
+
+        if ($productId === '') {
+            throw new IntegrationException('This plan has no Polar product yet. Link one in Admin → Hosting plans first.');
+        }
+
+        $order->loadMissing('user');
+
+        $payload = [
+            'products' => [$productId],
+            'external_customer_id' => (string) $order->user_id,
+            'success_url' => $successUrl,
+            'return_url' => $returnUrl,
+            'allow_discount_codes' => false,
+            'metadata' => [
+                'order_id' => (string) $order->id,
+                'purpose' => 'subscription',
+            ],
+        ];
+
+        if ($order->user?->email) {
+            $payload['customer_email'] = $order->user->email;
+        }
+
+        if ($order->user?->name) {
+            $payload['customer_name'] = $order->user->name;
+        }
+
+        $data = $this->send('POST', '/v1/checkouts/', $payload);
+        $url = $data['url'] ?? null;
+
+        if (! is_string($url) || ! str_starts_with($url, 'https://')) {
+            throw new IntegrationException('Polar did not return a checkout link.');
+        }
+
+        return $url;
+    }
+
+    /**
+     * Cancel a Polar subscription immediately.
+     */
+    public function cancelSubscription(string $id): void
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        $this->send('DELETE', '/v1/subscriptions/'.rawurlencode($id));
     }
 
     public function testConnection(): string

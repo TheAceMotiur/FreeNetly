@@ -28,6 +28,18 @@ class SettingsController extends Controller
                 'from_name' => Settings::get('mail_from_name', (string) config('mail.from.name')),
             ],
             'adminEmail' => Notifier::adminEmail(),
+            'business' => [
+                'name' => Settings::get('business_name', 'OneNetly'),
+                'address' => Settings::get('business_address', ''),
+                'email' => Settings::get('business_email', (string) config('mail.from.address')),
+                'tax_number' => Settings::get('business_tax_number', ''),
+            ],
+            'tax' => [
+                'label' => Settings::get('tax_label', 'Tax'),
+                'rate' => Settings::get('tax_rate', '0'),
+            ],
+            'referralReward' => Settings::get('referral_reward', '5'),
+            'autoSuspend' => Settings::get('auto_suspend_overdue') === '1',
         ]);
     }
 
@@ -43,6 +55,14 @@ class SettingsController extends Controller
             'from_address' => ['nullable', 'email', 'max:190'],
             'from_name' => ['nullable', 'string', 'max:190'],
             'admin_email' => ['nullable', 'email', 'max:190'],
+            'business_name' => ['nullable', 'string', 'max:150'],
+            'business_address' => ['nullable', 'string', 'max:500'],
+            'business_email' => ['nullable', 'email', 'max:190'],
+            'business_tax_number' => ['nullable', 'string', 'max:80'],
+            'tax_label' => ['nullable', 'string', 'max:30'],
+            'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'referral_reward' => ['nullable', 'numeric', 'min:0', 'max:500'],
+            'auto_suspend_overdue' => ['nullable', 'boolean'],
         ]);
 
         Settings::set('mail_mailer', $data['mailer']);
@@ -61,6 +81,36 @@ class SettingsController extends Controller
         Activity::log('settings.updated', 'Email settings saved (mailer: '.$data['mailer'].').');
 
         return back()->with('status', 'Email settings saved.');
+    }
+
+    /**
+     * Save only the business, tax and automation settings.
+     */
+    public function updateBusiness(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'business_name' => ['nullable', 'string', 'max:150'],
+            'business_address' => ['nullable', 'string', 'max:500'],
+            'business_email' => ['nullable', 'email', 'max:190'],
+            'business_tax_number' => ['nullable', 'string', 'max:80'],
+            'tax_label' => ['nullable', 'string', 'max:30'],
+            'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'referral_reward' => ['nullable', 'numeric', 'min:0', 'max:500'],
+            'auto_suspend_overdue' => ['nullable', 'boolean'],
+        ]);
+
+        Settings::set('business_name', (string) ($data['business_name'] ?? ''));
+        Settings::set('business_address', (string) ($data['business_address'] ?? ''));
+        Settings::set('business_email', (string) ($data['business_email'] ?? ''));
+        Settings::set('business_tax_number', (string) ($data['business_tax_number'] ?? ''));
+        Settings::set('tax_label', (string) ($data['tax_label'] ?? ''));
+        Settings::set('tax_rate', isset($data['tax_rate']) ? (string) round((float) $data['tax_rate'], 2) : '');
+        Settings::set('referral_reward', isset($data['referral_reward']) ? (string) round((float) $data['referral_reward'], 2) : '');
+        Settings::set('auto_suspend_overdue', $request->boolean('auto_suspend_overdue') ? '1' : null);
+
+        Activity::log('settings.updated', 'Business, tax and automation settings saved.');
+
+        return back()->with('status', 'Business and billing settings saved.');
     }
 
     public function test(Request $request): RedirectResponse

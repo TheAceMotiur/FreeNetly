@@ -9,7 +9,42 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureAdmin
 {
     /**
-     * Allow only users with the is_admin flag. Guests go to login.
+     * Areas each staff role can open. Administrators can open everything.
+     *
+     * @var array<string, list<string>>
+     */
+    private const AREAS = [
+        'support' => [
+            'admin.dashboard',
+            'admin.tickets.',
+            'admin.articles.',
+            'admin.announcements.',
+            'admin.customers.index',
+            'admin.customers.export',
+            'admin.health.',
+            'admin.canned-replies.',
+        ],
+        'billing' => [
+            'admin.dashboard',
+            'admin.orders.',
+            'admin.invoices.',
+            'admin.domains.',
+            'admin.hosting-accounts.',
+            'admin.plans.',
+            'admin.discounts.',
+            'admin.coupons.',
+            'admin.reports.',
+            'admin.renewals.',
+            'admin.customers.index',
+            'admin.customers.export',
+            'admin.health.',
+            'admin.canned-replies.',
+        ],
+    ];
+
+    /**
+     * Allow administrators and staff. Guests go to login. Staff only reach
+     * the sections for their role.
      */
     public function handle(Request $request, Closure $next): Response
     {
@@ -19,10 +54,23 @@ class EnsureAdmin
             return redirect()->guest(route('login'));
         }
 
-        if (! $user->is_admin) {
+        if (! $user->isStaff()) {
             abort(403, 'This area is for administrators only.');
         }
 
-        return $next($request);
+        if ($user->isAdmin()) {
+            return $next($request);
+        }
+
+        $route = (string) $request->route()?->getName();
+        $areas = self::AREAS[$user->roleName()] ?? [];
+
+        foreach ($areas as $prefix) {
+            if ($route === $prefix || str_starts_with($route, $prefix)) {
+                return $next($request);
+            }
+        }
+
+        abort(403, 'Your staff role does not allow this page.');
     }
 }

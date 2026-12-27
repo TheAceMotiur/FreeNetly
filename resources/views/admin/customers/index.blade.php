@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">Manage</span>
         <h1>Customers.</h1>
-        <p>All accounts. Give or remove admin access with the is_admin flag.</p>
+        <p>All accounts. Set the role: Customer, Support (tickets and help articles), Billing (orders, invoices, plans, promo codes) or Administrator (everything).</p>
     </div>
     <a href="{{ route('admin.customers.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
 </div>
@@ -45,23 +45,24 @@
                     <td class="num muted">{{ $user->domains_count }}</td>
                     <td class="num muted">{{ $user->created_at->format('M j, Y') }}</td>
                     <td>
-                        @if ($user->is_admin)
-                            <span class="badge badge-white">Admin</span>
-                        @else
-                            <span class="badge">Customer</span>
-                        @endif
+                        <span class="badge {{ $user->isAdmin() ? 'badge-white' : '' }}">{{ $user->roleLabel() }}</span>
                     </td>
                     <td>
                         @if ($user->id === auth()->id())
                             <span class="hint">—</span>
-                        @else
-                            <form method="POST" action="{{ route('admin.customers.admin', $user) }}">
+                        @elseif (auth()->user()->isAdmin())
+                            <form method="POST" action="{{ route('admin.customers.role', $user) }}" class="actions">
                                 @csrf
                                 @method('PATCH')
-                                <button type="submit" class="btn {{ $user->is_admin ? 'btn-danger' : 'btn-outline' }} btn-sm">
-                                    {{ $user->is_admin ? 'Remove admin' : 'Make admin' }}
-                                </button>
+                                <select name="role" class="select select-sm" aria-label="Role for {{ $user->name }}">
+                                    @foreach (\App\Models\User::ROLE_LABELS as $value => $label)
+                                        <option value="{{ $value }}" @selected($user->roleName() === $value)>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                                <button type="submit" class="btn btn-outline btn-sm">Save</button>
                             </form>
+                        @else
+                            <span class="hint">Only an administrator can change roles.</span>
                         @endif
                     </td>
                 </tr>

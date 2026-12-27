@@ -101,8 +101,9 @@ class TicketController extends Controller
     {
         abort_unless($ticket->user_id === $request->user()->id, 403);
 
+        // Internal staff notes stay hidden from the customer.
         return view('tickets.show', [
-            'ticket' => $ticket->load(['messages.user']),
+            'ticket' => $ticket->load(['messages' => fn ($query) => $query->where('is_internal', false)->with('user')]),
         ]);
     }
 
@@ -153,6 +154,7 @@ class TicketController extends Controller
     {
         abort_unless($message->ticket_id === $ticket->id, 404);
         abort_unless($ticket->user_id === $request->user()->id || $request->user()->is_admin, 403);
+        abort_if($message->is_internal && ! $request->user()->is_admin, 404);
         abort_unless($message->attachment_path && Storage::disk('local')->exists($message->attachment_path), 404);
 
         return Storage::disk('local')->download($message->attachment_path, $message->attachment_name ?: 'attachment');

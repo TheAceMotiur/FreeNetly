@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Exceptions\IntegrationException;
+use App\Models\AbandonedCart;
 use App\Models\HostingPlan;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class Cart
@@ -144,9 +146,67 @@ class Cart
         return $coupon->discountFor(self::eligibleSubtotal($coupon));
     }
 
+    public static function tax(): float
+    {
+        return Tax::on(round(max(0.0, self::subtotal() - self::discount()), 2));
+    }
+
     public static function total(): float
     {
-        return round(max(0.0, self::subtotal() - self::discount()), 2);
+        return round(max(0.0, self::subtotal() - self::discount() + self::tax()), 2);
+    }
+
+    /**
+     * Remember the email with the current cart, so one follow-up email can
+     * bring the cart back on any device.
+     */
+    public static function saveAbandoned(string $email): void
+    {
+        $token = session('cart_token');
+
+        if (! is_string($token) || $token === '') {
+            $token = Str::random(48);
+            session(['cart_token' => $token]);
+        }
+
+        AbandonedCart::updateOrCreate(
+            ['token' => $token],
+            [
+                'email' => strtolower(trim($email)),
+                'cart' => self::all(),
+                'coupon_code' => self::couponCode(),
+                'reminded_at' => null,
+            ],
+        );
+    }
+
+    /**
+     * Put a saved cart back in this session.
+     *
+     * @param  array<string, mixed>  $cart
+     */
+    public static function restore(array $cart, ?string $couponCode = null): void
+    {
+        $domains = array_values(array_filter((array) ($cart['domains'] ?? []), fn ($item) => is_array($item) && isset($item['full'], $item['name'], $item['tld'], $item['price'], $item['years'])));
+        $plans = array_values(array_filter((array) ($cart['plans'] ?? []), fn ($item) => is_array($item) && isset($item['plan_id'], $item['plan_name'], $item['domain'], $item['price'])));
+
+        session([self::KEY => ['domains' => $domains, 'plans' => $plans]]);
+
+        if ($couponCode) {
+            try {
+                $promo = Promo::find($couponCode, fresh: true);
+
+                if ($promo && $promo->active) {
+                    session([self::COUPON_KEY => $promo->code]);
+                } else {
+                    session()->forget(self::COUPON_KEY);
+                }
+            } catch (IntegrationException) {
+                // Keep the cart; the code can be added again in the cart.
+            }
+        } else {
+            session()->forget(self::COUPON_KEY);
+        }
     }
 
     /**
@@ -186,7 +246,7 @@ class Cart
             ]);
         }
 
-        if ($promo->restricted) {
+        if ($promo->restricted && self::eligibleSubtotal($promo) <= 0) {
             $planIds = array_column(self::all()['plans'], 'plan_id');
             $linked = $planIds === [] ? [] : HostingPlan::whereIn('id', $planIds)->pluck('polar_product_id', 'id')->all();
             $names = $promo->namesFor(array_values(array_filter(array_map(fn ($id) => is_string($id) ? $id : '', $linked))));

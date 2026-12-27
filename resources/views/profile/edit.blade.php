@@ -32,6 +32,7 @@
                         <label for="email">Email</label>
                         <input id="email" type="email" name="email" value="{{ old('email', $user->email) }}" class="input" required maxlength="255" autocomplete="email">
                         @error('email') <p class="error-text">{{ $message }}</p> @enderror
+                        <p class="hint" style="margin-top: 6px;">If you change your email, we send a verification link to the new address. Verify it before your next order.</p>
                     </div>
 
                     <div class="form-actions">

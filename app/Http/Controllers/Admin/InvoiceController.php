@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Services\InvoicePayment;
+use App\Services\PolarClient;
+use App\Services\PolarReconcile;
 use App\Support\Activity;
 use App\Support\Notifier;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class InvoiceController extends Controller
 {
@@ -98,6 +101,10 @@ class InvoiceController extends Controller
                 $message .= ' '.$result['renewals'].' renewal(s) applied.';
             }
 
+            if (($result['plan_changes'] ?? 0) > 0) {
+                $message .= ' '.$result['plan_changes'].' plan change(s) applied.';
+            }
+
             if ($result['activated'] > 0) {
                 $message .= ' '.$result['activated'].' order(s) activated.';
             }
@@ -109,12 +116,24 @@ class InvoiceController extends Controller
             return back()->with('status', $message);
         }
 
-        DB::transaction(function () use ($invoice, $new) {
-            $invoice->update([
+        $creditNote = null;
+        $wasPaid = $invoice->status === 'paid';
+
+        DB::transaction(function () use ($invoice, $new, $wasPaid, &$creditNote) {
+            $update = [
                 'status' => $new,
                 'paid_at' => null,
                 'cancelled_at' => $new === 'cancelled' ? now() : null,
-            ]);
+            ];
+
+            // Cancelling a paid invoice needs a credit note for the books.
+            if ($new === 'cancelled' && $wasPaid && blank($invoice->credit_note_number)) {
+                $creditNote = 'CN-'.now()->format('Ym').'-'.str_pad((string) $invoice->id, 4, '0', STR_PAD_LEFT);
+                $update['credit_note_number'] = $creditNote;
+                $update['credited_at'] = now();
+            }
+
+            $invoice->update($update);
 
             if ($new === 'cancelled') {
                 $invoice->cancelPending();
@@ -124,10 +143,11 @@ class InvoiceController extends Controller
         Activity::log('invoice.status', 'Invoice '.$invoice->number.' changed from '.$invoice->status.' to '.$new, [
             'invoice_id' => $invoice->id,
             'to' => $new,
+            'credit_note' => $creditNote,
         ]);
 
         if ($new === 'cancelled') {
-            return back()->with('status', 'Invoice '.$invoice->number.' is cancelled. Pending orders on it are cancelled too.');
+            return back()->with('status', 'Invoice '.$invoice->number.' is cancelled. Pending orders on it are cancelled too.'.($creditNote ? ' Credit note '.$creditNote.' is added for the paid amount.' : ''));
         }
 
         return back()->with('status', 'Invoice '.$invoice->number.' is marked unpaid.');
@@ -150,9 +170,99 @@ class InvoiceController extends Controller
             $message .= ' '.$result['renewals'].' renewal(s) applied.';
         }
 
+        if (($result['plan_changes'] ?? 0) > 0) {
+            $message .= ' '.$result['plan_changes'].' plan change(s) applied.';
+        }
+
         if ($result['activated'] > 0) {
             $message .= ' '.$result['activated'].' order(s) activated.';
         }
+
+        if ($result['notes'] !== []) {
+            $message .= ' '.implode(' ', $result['notes']);
+        }
+
+        return back()->with('status', $message);
+    }
+
+    /**
+     * Check one unpaid invoice at Polar when the webhook may have been missed.
+     */
+    public function checkPayment(Invoice $invoice, PolarReconcile $reconcile): RedirectResponse
+    {
+        try {
+            $paid = $reconcile->reconcileInvoice($invoice);
+        } catch (Throwable $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        if ($paid) {
+            return back()->with('status', 'Polar shows invoice '.$invoice->number.' is paid. The invoice is marked paid now.');
+        }
+
+        return back()->with('status', 'Polar shows invoice '.$invoice->number.' is not paid yet. The customer can still pay it.');
+    }
+
+    /**
+     * Check all recent unpaid Polar invoices at once.
+     */
+    public function reconcile(PolarReconcile $reconcile, PolarClient $polar): RedirectResponse
+    {
+        if (! $polar->configured()) {
+            return back()->with('error', 'Connect Polar first in Admin → Integrations.');
+        }
+
+        $result = $reconcile->unpaidInvoices();
+        $stuck = $reconcile->paidWithPending(true)['invoices'];
+
+        $message = 'Polar check done: '.$result['checked'].' unpaid invoice(s) checked, '.$result['paid'].' marked paid.';
+
+        if ($result['errors'] > 0) {
+            $message .= ' '.$result['errors'].' check(s) failed; see the log.';
+        }
+
+        if ($stuck > 0) {
+            $message .= ' '.$stuck.' paid invoice(s) still have pending orders. Use Retry pending orders.';
+        }
+
+        Activity::log('invoices.reconciled', $message, $result);
+
+        return back()->with('status', $message);
+    }
+
+    /**
+     * Retry activation for every paid invoice that still has pending orders.
+     */
+    public function retryPendingAll(PolarReconcile $reconcile): RedirectResponse
+    {
+        $result = $reconcile->retryAllPending();
+
+        if ($result['retried'] === 0) {
+            return back()->with('status', 'No paid invoice has pending orders.');
+        }
+
+        $message = 'Retried '.$result['retried'].' invoice(s): '.$result['activated'].' order(s) activated.';
+
+        if ($result['notes'] !== []) {
+            $message .= ' '.implode(' ', array_slice($result['notes'], 0, 3));
+        }
+
+        return back()->with('status', $message);
+    }
+
+    /**
+     * Retry activation of the pending orders on one paid invoice.
+     */
+    public function retryPending(Invoice $invoice, InvoicePayment $payment): RedirectResponse
+    {
+        if ($invoice->status !== 'paid') {
+            return back()->with('error', 'Only paid invoices can activate pending orders.');
+        }
+
+        $result = $payment->retryPending($invoice);
+        $message = $result['activated'] > 0
+            ? 'Invoice '.$invoice->number.': '.$result['activated'].' order(s) activated.'
+            : 'Invoice '.$invoice->number.': no pending order could be activated.';
 
         if ($result['notes'] !== []) {
             $message .= ' '.implode(' ', $result['notes']);

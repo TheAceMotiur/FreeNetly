@@ -3,24 +3,31 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
+use App\Models\AbandonedCart;
 use App\Models\Coupon;
 use App\Models\Domain;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\InvoicePayment;
 use App\Services\ResellerClubClient;
 use App\Support\Cart;
 use App\Support\Notifier;
 use App\Support\Promo;
+use App\Support\Tax;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Throwable;
 
 class CartController extends Controller
 {
@@ -49,9 +56,49 @@ class CartController extends Controller
             'cart' => Cart::all(),
             'subtotal' => Cart::subtotal(),
             'discount' => Cart::discount(),
+            'tax' => Cart::tax(),
+            'taxLabel' => Tax::label(),
+            'taxRate' => Tax::rate(),
             'coupon' => Cart::coupon(),
             'total' => Cart::total(),
         ]);
+    }
+
+    /**
+     * Save the cart with an email address so the customer gets one follow-up
+     * email with a link that brings the cart back on any device.
+     */
+    public function saveEmail(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:190'],
+        ], [
+            'email.required' => 'Enter your email address first.',
+        ]);
+
+        $cart = Cart::all();
+
+        if (empty($cart['domains']) && empty($cart['plans'])) {
+            return back()->with('error', 'Add an item to your cart first.');
+        }
+
+        Cart::saveAbandoned($data['email']);
+
+        return back()->with('status', 'We saved your cart. We will send one email with a link to bring it back on any device.');
+    }
+
+    /**
+     * Restore a saved cart from the signed link in the follow-up email.
+     */
+    public function restore(Request $request, string $token): RedirectResponse
+    {
+        $saved = AbandonedCart::where('token', $token)->first();
+
+        abort_unless($saved !== null, 404);
+
+        Cart::restore(is_array($saved->cart) ? $saved->cart : [], $saved->coupon_code);
+
+        return redirect()->route('cart.index')->with('status', 'Your saved cart is back. Check the items and go to checkout.');
     }
 
     public function addDomain(Request $request): RedirectResponse
@@ -139,7 +186,7 @@ class CartController extends Controller
         return back()->with('status', 'The promo code is removed from your cart.');
     }
 
-    public function checkout(): View|RedirectResponse
+    public function checkout(Request $request): View|RedirectResponse
     {
         $cart = Cart::all();
 
@@ -157,10 +204,14 @@ class CartController extends Controller
             'cart' => $cart,
             'subtotal' => Cart::subtotal(),
             'discount' => Cart::discount(),
+            'tax' => Cart::tax(),
+            'taxLabel' => Tax::label(),
+            'taxRate' => Tax::rate(),
             'coupon' => Cart::coupon(),
             'total' => Cart::total(),
             'needsContact' => ! empty($cart['domains']),
             'years' => (int) config('domains.registration_years', 1),
+            'guest' => $request->user() === null,
         ]);
     }
 
@@ -172,7 +223,14 @@ class CartController extends Controller
             return redirect()->route('cart.index')->with('error', 'Your cart is empty.');
         }
 
+        // Accounts created at registration need a verified email before the next order.
+        if ($request->user() && method_exists($request->user(), 'hasVerifiedEmail') && ! $request->user()->hasVerifiedEmail()) {
+            return redirect()->route('verification.notice')
+                ->with('status', 'Verify your email address before you place an order.');
+        }
+
         $needsContact = ! empty($cart['domains']);
+        $guest = $request->user() === null;
 
         $rules = [
             'contact_name' => [Rule::requiredIf($needsContact), 'nullable', 'string', 'max:100'],
@@ -187,10 +245,17 @@ class CartController extends Controller
             'contact_phone' => [Rule::requiredIf($needsContact), 'nullable', 'string', 'regex:/^[0-9]{5,15}$/'],
         ];
 
+        if ($guest) {
+            $rules['name'] = ['required', 'string', 'max:255'];
+            $rules['email'] = ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'];
+            $rules['password'] = ['required', 'confirmed', Password::defaults()];
+        }
+
         $data = $request->validate($rules, [
             'contact_country.regex' => 'Use the two-letter country code, for example US or GB.',
             'contact_phone_cc.regex' => 'Use digits only for the country code, for example 1 or 44.',
             'contact_phone.regex' => 'Use digits only for the phone number.',
+            'email.unique' => 'This email already has an account. Log in to finish this order.',
         ]);
 
         $tldConfig = config('domains.tlds');
@@ -289,8 +354,23 @@ class CartController extends Controller
             'phone' => $data['contact_phone'] ?? '',
         ];
 
+        $guestAccount = null;
+
         try {
-            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $promo) {
+            $result = DB::transaction(function () use ($request, $domainLines, $planLines, $contact, $promo, $data, &$guestAccount) {
+                $user = $request->user();
+
+                if (! $user) {
+                    // Guest checkout: create the account in the same step.
+                    $user = User::create([
+                        'name' => $data['name'],
+                        'email' => $data['email'],
+                        'password' => $data['password'],
+                        'role' => 'customer',
+                    ]);
+                    $guestAccount = $user;
+                }
+
                 $total = 0.0;
 
                 foreach ($domainLines as $line) {
@@ -331,14 +411,19 @@ class CartController extends Controller
                     }
                 }
 
-                $amount = round($total - $discount, 2);
+                // Tax is charged on the price after the discount.
+                $tax = Tax::on(round($total - $discount, 2));
+                $amount = round($total - $discount + $tax, 2);
 
                 $invoice = Invoice::create([
-                    'user_id' => $request->user()->id,
+                    'user_id' => $user->id,
                     'number' => 'TMP-'.Str::uuid(),
                     'amount' => $amount,
                     'discount' => $discount,
                     'coupon_code' => $couponCode,
+                    'tax_rate' => Tax::rate(),
+                    'tax_amount' => $tax,
+                    'tax_label' => Tax::label(),
                     'status' => 'unpaid',
                     'due_date' => now()->addDays(7)->toDateString(),
                 ]);
@@ -356,7 +441,7 @@ class CartController extends Controller
 
                     $order = Order::create([
                         'invoice_id' => $invoice->id,
-                        'user_id' => $request->user()->id,
+                        'user_id' => $user->id,
                         'type' => 'domain',
                         'item_name' => $line['full'],
                         'domain' => $line['full'],
@@ -371,7 +456,7 @@ class CartController extends Controller
                     ]);
 
                     Domain::create([
-                        'user_id' => $request->user()->id,
+                        'user_id' => $user->id,
                         'order_id' => $order->id,
                         'name' => $line['full'],
                         'tld' => $line['tld'],
@@ -387,7 +472,7 @@ class CartController extends Controller
 
                     $orders[] = Order::create([
                         'invoice_id' => $invoice->id,
-                        'user_id' => $request->user()->id,
+                        'user_id' => $user->id,
                         'hosting_plan_id' => $plan->id,
                         'type' => 'hosting',
                         'item_name' => $plan->name.' hosting',
@@ -410,13 +495,27 @@ class CartController extends Controller
 
         [$invoice, $orders] = $result;
 
+        if ($guestAccount) {
+            Auth::login($guestAccount, true);
+            $request->session()->regenerate();
+
+            try {
+                // Sends the verification link for the new account.
+                event(new Registered($guestAccount));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
         Cart::clear();
+
+        $accountNote = $guestAccount ? ' Your account is created and logged in. We sent a verification link to '.$guestAccount->email.'.' : '';
 
         if ((float) $invoice->amount <= 0) {
             $payments->markPaid($invoice, 'other', 'Promo code '.($invoice->coupon_code ?? ''));
 
             return redirect()->route('invoices.show', $invoice->refresh())
-                ->with('status', 'Your order is placed. The promo code covered the full amount, so invoice '.$invoice->number.' is paid.');
+                ->with('status', 'Your order is placed. The promo code covered the full amount, so invoice '.$invoice->number.' is paid.'.$accountNote);
         }
 
         foreach ($orders as $order) {
@@ -425,7 +524,7 @@ class CartController extends Controller
         }
 
         return redirect()->route('invoices.show', $invoice)
-            ->with('status', 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.');
+            ->with('status', 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.'.$accountNote);
     }
 
     /**

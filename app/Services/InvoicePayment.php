@@ -7,12 +7,15 @@ use App\Models\Domain;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Activity;
+use App\Support\Dunning;
 use App\Support\Notifier;
+use App\Support\ReferralRewards;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Mark an invoice paid and activate its pending orders: renewals are applied,
- * hosting accounts are created on the panel, and domains are registered.
+ * plan changes are applied, hosting accounts are created on the panel, and
+ * domains are registered.
  */
 class InvoicePayment
 {
@@ -22,16 +25,17 @@ class InvoicePayment
     ) {}
 
     /**
-     * @return array{renewals: int, activated: int, notes: list<string>, already: bool}
+     * @return array{renewals: int, plan_changes: int, activated: int, notes: list<string>, already: bool}
      */
     public function markPaid(Invoice $invoice, ?string $method = null, ?string $reference = null): array
     {
         $notes = [];
         $renewals = 0;
+        $planChanges = 0;
         $activated = 0;
         $already = false;
 
-        DB::transaction(function () use ($invoice, $method, $reference, &$notes, &$renewals, &$activated, &$already) {
+        DB::transaction(function () use ($invoice, $method, $reference, &$notes, &$renewals, &$planChanges, &$activated, &$already) {
             $fresh = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
             if ($fresh->status === 'paid') {
@@ -56,52 +60,12 @@ class InvoicePayment
 
             $fresh->update($update);
             $renewals = $fresh->applyRenewals();
+            $planChanges = $fresh->applyPlanChanges();
 
-            $pending = $fresh->orders()->where('status', 'pending')->with('user')->get();
+            // A paid renewal turns a service back on when it was suspended for non-payment.
+            Dunning::resumeHostingFor($fresh);
 
-            foreach ($pending as $order) {
-                $meta = $order->meta ?? [];
-
-                try {
-                    if ($order->type === 'hosting') {
-                        $info = $this->hosting->ensureActive($order);
-                        $meta['freenetly'] = $info;
-
-                        if (! in_array($info['status'] ?? '', ['created', 'resumed', 'already_active'], true)) {
-                            $order->update(['meta' => $meta]);
-
-                            if (! empty($info['message'])) {
-                                $notes[] = 'Order #'.$order->id.': '.$info['message'];
-                            }
-
-                            continue;
-                        }
-
-                        $order->update([
-                            'status' => 'active',
-                            'renews_at' => $order->renews_at ?? now()->addMonth(),
-                            'meta' => $meta,
-                        ]);
-
-                        $activated++;
-
-                        if (! empty($info['message'])) {
-                            $notes[] = 'Order #'.$order->id.': '.$info['message'];
-                        }
-                    } elseif ($order->type === 'domain') {
-                        $notes[] = 'Order #'.$order->id.': '.$this->activateDomain($order, $meta);
-                        $activated++;
-                    }
-                } catch (IntegrationException $exception) {
-                    $meta['last_error'] = [
-                        'message' => $exception->getMessage(),
-                        'at' => now()->toIso8601String(),
-                    ];
-
-                    $order->update(['meta' => $meta]);
-                    $notes[] = 'Order #'.$order->id.' is still pending: '.$exception->getMessage();
-                }
-            }
+            $activated = $this->activatePending($fresh, $notes);
         });
 
         $invoice->refresh();
@@ -110,19 +74,110 @@ class InvoicePayment
             Activity::log('invoice.paid', 'Invoice '.$invoice->number.' is paid'.($method ? ' via '.$method : '').'.', [
                 'invoice_id' => $invoice->id,
                 'renewals' => $renewals,
+                'plan_changes' => $planChanges,
                 'activated' => $activated,
             ]);
 
             $invoice->load(['user', 'orders']);
             Notifier::invoicePaid($invoice);
+            ReferralRewards::handle($invoice);
         }
 
         return [
             'renewals' => $renewals,
+            'plan_changes' => $planChanges,
             'activated' => $activated,
             'notes' => $notes,
             'already' => $already,
         ];
+    }
+
+    /**
+     * Try to activate the pending orders on an invoice that is already paid.
+     * Used after a panel or registrar outage.
+     *
+     * @return array{activated: int, notes: list<string>}
+     */
+    public function retryPending(Invoice $invoice): array
+    {
+        $notes = [];
+        $activated = 0;
+
+        DB::transaction(function () use ($invoice, &$notes, &$activated) {
+            $fresh = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if ($fresh->status !== 'paid') {
+                return;
+            }
+
+            $activated = $this->activatePending($fresh, $notes);
+        });
+
+        if ($activated > 0) {
+            Activity::log('invoice.retried', 'Pending orders on invoice '.$invoice->number.' were activated.', [
+                'invoice_id' => $invoice->id,
+                'activated' => $activated,
+            ]);
+        }
+
+        return ['activated' => $activated, 'notes' => $notes];
+    }
+
+    /**
+     * Create hosting accounts and register domains for pending non-renewal orders.
+     *
+     * @param  list<string>  $notes
+     */
+    private function activatePending(Invoice $invoice, array &$notes): int
+    {
+        $activated = 0;
+        $pending = $invoice->orders()->where('status', 'pending')->with('user')->get();
+
+        foreach ($pending as $order) {
+            $meta = $order->meta ?? [];
+
+            try {
+                if ($order->type === 'hosting') {
+                    $info = $this->hosting->ensureActive($order);
+                    $meta['freenetly'] = $info;
+
+                    if (! in_array($info['status'] ?? '', ['created', 'resumed', 'already_active'], true)) {
+                        $order->update(['meta' => $meta]);
+
+                        if (! empty($info['message'])) {
+                            $notes[] = 'Order #'.$order->id.': '.$info['message'];
+                        }
+
+                        continue;
+                    }
+
+                    $order->update([
+                        'status' => 'active',
+                        'renews_at' => $order->renews_at ?? now()->addMonth(),
+                        'meta' => $meta,
+                    ]);
+
+                    $activated++;
+
+                    if (! empty($info['message'])) {
+                        $notes[] = 'Order #'.$order->id.': '.$info['message'];
+                    }
+                } elseif ($order->type === 'domain') {
+                    $notes[] = 'Order #'.$order->id.': '.$this->activateDomain($order, $meta);
+                    $activated++;
+                }
+            } catch (IntegrationException $exception) {
+                $meta['last_error'] = [
+                    'message' => $exception->getMessage(),
+                    'at' => now()->toIso8601String(),
+                ];
+
+                $order->update(['meta' => $meta]);
+                $notes[] = 'Order #'.$order->id.' is still pending: '.$exception->getMessage();
+            }
+        }
+
+        return $activated;
     }
 
     /**

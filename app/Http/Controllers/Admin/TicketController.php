@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\TicketController as CustomerTicketController;
+use App\Models\CannedReply;
 use App\Models\Ticket;
+use App\Support\Activity;
 use App\Support\Notifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -49,7 +51,31 @@ class TicketController extends Controller
     {
         return view('admin.tickets.show', [
             'ticket' => $ticket->load(['messages.user', 'user']),
+            'cannedReplies' => CannedReply::orderBy('title')->get(),
         ]);
+    }
+
+    /**
+     * Add a private note for the team. The customer cannot see it and gets no email.
+     */
+    public function note(Request $request, Ticket $ticket): RedirectResponse
+    {
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:5000'],
+        ], [
+            'body.required' => 'Write the note first.',
+        ]);
+
+        $ticket->messages()->create([
+            'user_id' => $request->user()->id,
+            'body' => $data['body'],
+            'is_staff' => true,
+            'is_internal' => true,
+        ]);
+
+        Activity::log('ticket.note', 'Internal note added to ticket #'.$ticket->id, ['ticket_id' => $ticket->id]);
+
+        return back()->with('status', 'Internal note added. Only the team can see it.');
     }
 
     public function reply(Request $request, Ticket $ticket): RedirectResponse

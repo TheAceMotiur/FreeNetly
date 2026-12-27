@@ -103,6 +103,12 @@
                             <span class="mono">-${{ number_format($discount, 2) }}</span>
                         </div>
                     @endif
+                    @if ($tax > 0)
+                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                            <span class="muted">{{ $taxLabel }} ({{ rtrim(rtrim(number_format($taxRate, 2, '.', ''), '0'), '.') }}%)</span>
+                            <span class="mono">${{ number_format($tax, 2) }}</span>
+                        </div>
+                    @endif
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                         <span class="muted" style="font-size: 14px;">Total due today</span>
                         <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
@@ -130,12 +136,20 @@
                         </form>
                     @endif
 
-                    @auth
-                        <a href="{{ route('cart.checkout') }}" class="btn btn-light btn-block" style="margin-top: 22px;">Go to checkout</a>
-                    @else
-                        <a href="{{ route('login') }}" class="btn btn-light btn-block" style="margin-top: 22px;">Log in to checkout</a>
-                        <p class="hint" style="margin-top: 12px;">Your cart is saved. Log in or create an account to finish the order.</p>
-                    @endauth
+                    <form method="POST" action="{{ route('cart.save') }}" style="margin-top: 18px;">
+                        @csrf
+                        <label for="save_email" class="eyebrow">Save this cart</label>
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <input id="save_email" type="email" name="email" value="{{ old('email', auth()->user()->email ?? '') }}" class="input" placeholder="you@example.com" required maxlength="190" style="flex: 1; min-width: 0;">
+                            <button type="submit" class="btn btn-outline btn-sm">Email link</button>
+                        </div>
+                        <p class="hint" style="margin-top: 6px;">We send one email with a link that brings this cart back on any device.</p>
+                    </form>
+
+                    <a href="{{ route('cart.checkout') }}" class="btn btn-light btn-block" style="margin-top: 22px;">Go to checkout</a>
+                    @guest
+                        <p class="hint" style="margin-top: 12px;">No account yet? You can create one on the checkout page in the same step.</p>
+                    @endguest
                 </aside>
             </div>
         @endif

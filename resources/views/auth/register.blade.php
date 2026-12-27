@@ -21,6 +21,11 @@
 
         <form method="POST" action="{{ route('register') }}">
             @csrf
+            <input type="hidden" name="ref" value="{{ old('ref', $ref ?? '') }}">
+
+            @if (! empty($ref))
+                <p class="hint" style="margin-bottom: 12px;">You were invited with code <b>{{ $ref }}</b>.</p>
+            @endif
 
             <div class="field">
                 <label for="name">Name</label>

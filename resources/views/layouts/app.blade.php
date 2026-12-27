@@ -62,6 +62,13 @@
 
     <main>
         <div class="wrap">
+            @auth
+                @if (! auth()->user()->hasVerifiedEmail())
+                    <div class="alert alert-error" role="alert">
+                        Your email address is not verified. <a href="{{ route('verification.notice') }}" style="text-decoration: underline;">Verify it now</a> so you can place new orders.
+                    </div>
+                @endif
+            @endauth
             @if (session('status'))
                 <div class="alert alert-success" role="status">{{ session('status') }}</div>
             @endif

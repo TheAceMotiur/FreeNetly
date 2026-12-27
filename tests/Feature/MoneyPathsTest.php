@@ -1,0 +1,366 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AbandonedCart;
+use App\Models\Coupon;
+use App\Models\Domain;
+use App\Models\HostingPlan;
+use App\Models\Invoice;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\InvoicePayment;
+use App\Services\PolarReconcile;
+use App\Support\Cart;
+use App\Support\Dunning;
+use App\Support\Settings;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class MoneyPathsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Mail::fake();
+        Http::preventStrayRequests();
+    }
+
+    private function makeUser(array $attributes = []): User
+    {
+        return User::create(array_merge([
+            'name' => 'Test '.Str::random(4),
+            'email' => Str::lower(Str::random(10)).'@example.test',
+            'password' => 'password',
+            'email_verified_at' => now(),
+            'role' => 'customer',
+        ], $attributes));
+    }
+
+    private function makePlan(array $attributes = []): HostingPlan
+    {
+        return HostingPlan::create(array_merge([
+            'name' => 'Starter',
+            'tagline' => 'Small plan',
+            'price' => 10.00,
+            'features' => ['1 GB'],
+            'is_active' => true,
+            'sort_order' => 0,
+        ], $attributes));
+    }
+
+    public function test_local_coupon_and_tax_are_applied_at_checkout(): void
+    {
+        $user = $this->makeUser();
+        $plan = $this->makePlan(['price' => 10.00]);
+        $coupon = Coupon::create(['code' => 'SAVE2', 'type' => 'fixed', 'value' => 2, 'is_active' => true, 'used_count' => 0, 'max_uses' => 5]);
+
+        Settings::set('tax_rate', '10');
+        Settings::set('tax_label', 'VAT');
+
+        $this->actingAs($user);
+        $this->post(route('cart.plans.add', $plan), ['domain' => 'example.com'])->assertRedirect();
+        $this->post(route('cart.coupon.apply'), ['code' => 'SAVE2'])->assertSessionHasNoErrors();
+
+        $response = $this->post(route('cart.place'));
+        $invoice = Invoice::latest('id')->first();
+
+        $this->assertNotNull($invoice);
+
+        // 10 - 2 = 8; VAT 10% = 0.80; total 8.80
+        $this->assertSame('8.80', (string) $invoice->amount);
+        $this->assertSame('2.00', (string) $invoice->discount);
+        $this->assertSame('0.80', (string) $invoice->tax_amount);
+        $this->assertSame('SAVE2', $invoice->coupon_code);
+        $this->assertSame(1, $coupon->fresh()->used_count);
+        $this->assertSame($user->id, $invoice->user_id);
+        $response->assertRedirect(route('invoices.show', $invoice));
+    }
+
+    public function test_restricted_polar_promo_discounts_only_the_eligible_plan(): void
+    {
+        config(['polar.access_token' => 'test-token', 'polar.environment' => 'sandbox']);
+
+        $eligible = $this->makePlan(['name' => 'Pro', 'price' => 20.00, 'polar_product_id' => 'prod_pro']);
+        $other = $this->makePlan(['name' => 'Basic', 'price' => 10.00, 'polar_product_id' => 'prod_basic']);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/v1/discounts')) {
+                return Http::response(['items' => [[
+                    'id' => 'disc_1',
+                    'code' => 'PRO50',
+                    'type' => 'percentage',
+                    'basis_points' => 5000,
+                    'products' => [['id' => 'prod_pro', 'name' => 'Pro']],
+                    'redemptions_count' => 0,
+                    'max_redemptions' => null,
+                ]]]);
+            }
+
+            return Http::response([], 404);
+        });
+
+        // Only the Basic plan is in the cart: the Pro-only code is refused.
+        $this->post(route('cart.plans.add', $other), ['domain' => 'basic.com'])->assertRedirect();
+        $this->post(route('cart.coupon.apply'), ['code' => 'PRO50'])->assertSessionHasErrors('code');
+
+        // Add the Pro plan: the code applies to its $20 only (50% = $10 off).
+        $this->post(route('cart.plans.add', $eligible), ['domain' => 'pro.com'])->assertRedirect();
+        $this->post(route('cart.coupon.apply'), ['code' => 'PRO50'])->assertSessionHasNoErrors();
+
+        $this->assertSame(30.0, Cart::subtotal());
+        $this->assertSame(10.0, Cart::discount());
+        $this->assertSame(20.0, Cart::total());
+    }
+
+    public function test_polar_webhook_marks_invoice_and_orders_paid(): void
+    {
+        $secret = 'whsec_'.base64_encode('test-secret');
+        config(['polar.access_token' => 'test-token', 'polar.webhook_secret' => $secret, 'polar.environment' => 'sandbox']);
+
+        $user = $this->makeUser();
+        $invoice = Invoice::create([
+            'user_id' => $user->id,
+            'number' => 'INV-WEB-1',
+            'amount' => 12.99,
+            'discount' => 0,
+            'status' => 'unpaid',
+            'due_date' => now()->toDateString(),
+        ]);
+        $order = Order::create([
+            'invoice_id' => $invoice->id,
+            'user_id' => $user->id,
+            'type' => 'domain',
+            'item_name' => 'example.net',
+            'domain' => 'example.net',
+            'amount' => 12.99,
+            'status' => 'pending',
+            'meta' => ['years' => 1],
+        ]);
+        Domain::create(['user_id' => $user->id, 'order_id' => $order->id, 'name' => 'example.net', 'tld' => 'net', 'status' => 'pending']);
+
+        $payload = json_encode([
+            'type' => 'order.paid',
+            'data' => [
+                'id' => 'ord_test_1',
+                'checkout_id' => 'chk_test_1',
+                'metadata' => ['invoice_id' => (string) $invoice->id],
+            ],
+        ]);
+
+        $webhookId = 'msg_test_1';
+        $timestamp = (string) time();
+        $key = base64_decode(substr($secret, 6));
+        $signature = 'v1,'.base64_encode(hash_hmac('sha256', $webhookId.'.'.$timestamp.'.'.$payload, $key, true));
+
+        $this->call('POST', '/webhooks/polar', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_WEBHOOK_ID' => $webhookId,
+            'HTTP_WEBHOOK_TIMESTAMP' => $timestamp,
+            'HTTP_WEBHOOK_SIGNATURE' => $signature,
+        ], $payload)->assertStatus(202);
+
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertSame('polar', $invoice->fresh()->payment_method);
+        $this->assertSame('ord_test_1', $invoice->fresh()->payment_reference);
+        $this->assertSame('active', $order->fresh()->status);
+        $this->assertSame('active', Domain::where('name', 'example.net')->first()->status);
+    }
+
+    public function test_staff_login_needs_an_email_code_and_roles_are_limited(): void
+    {
+        $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);
+        $support = $this->makeUser(['role' => 'support']);
+
+        $this->post('/login', ['email' => $admin->email, 'password' => 'password'])->assertRedirect(route('login.code'));
+        $this->assertGuest();
+
+        // Put a known code in place, as if the customer read the email.
+        $admin->forceFill(['two_factor_code' => Hash::make('123456'), 'two_factor_expires_at' => now()->addMinutes(10)])->save();
+
+        $this->post('/login/code', ['code' => '000000'])->assertSessionHasErrors('code');
+        $this->assertGuest();
+
+        $this->post('/login/code', ['code' => '123456'])->assertRedirect('/admin');
+        $this->assertAuthenticatedAs($admin);
+
+        $this->post('/logout');
+
+        // Support staff can open tickets but not settings or invoices.
+        $this->actingAs($support)->get(route('admin.tickets.index'))->assertOk();
+        $this->actingAs($support)->get(route('admin.settings.index'))->assertForbidden();
+        $this->actingAs($support)->get(route('admin.invoices.index'))->assertForbidden();
+    }
+
+    public function test_renewal_email_link_creates_a_renewal_invoice_with_tax(): void
+    {
+        Settings::set('tax_rate', '10');
+        Settings::set('tax_label', 'VAT');
+
+        $owner = $this->makeUser();
+        $other = $this->makeUser();
+
+        $domain = Domain::create([
+            'user_id' => $owner->id,
+            'name' => 'renew-me.com',
+            'tld' => 'com',
+            'status' => 'active',
+            'registered_at' => now()->subYear(),
+            'expires_at' => now()->addDays(5),
+        ]);
+
+        $url = URL::temporarySignedRoute('renewals.quick', now()->addDays(7), ['type' => 'domain', 'id' => $domain->id]);
+
+        // Another customer cannot use the link.
+        $this->actingAs($other)->get($url)->assertForbidden();
+
+        $response = $this->actingAs($owner)->get($url);
+        $invoice = Invoice::latest('id')->first();
+
+        $this->assertNotNull($invoice);
+        $this->assertSame('unpaid', $invoice->status);
+        $this->assertSame(round(12.99 + 1.30, 2), round((float) $invoice->amount, 2));
+        $this->assertSame('1.30', (string) $invoice->tax_amount);
+        $response->assertRedirect(route('invoices.show', $invoice));
+    }
+
+    public function test_reconcile_marks_invoice_paid_when_polar_checkout_succeeded(): void
+    {
+        config(['polar.access_token' => 'test-token', 'polar.environment' => 'sandbox']);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/v1/checkouts/chk_9')) {
+                return Http::response(['id' => 'chk_9', 'status' => 'succeeded']);
+            }
+
+            if (str_contains($request->url(), '/v1/orders')) {
+                return Http::response(['items' => [['id' => 'ord_9', 'status' => 'paid']]]);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $user = $this->makeUser();
+        $invoice = Invoice::create([
+            'user_id' => $user->id,
+            'number' => 'INV-REC-1',
+            'amount' => 10.00,
+            'discount' => 0,
+            'status' => 'unpaid',
+            'due_date' => now()->toDateString(),
+            'polar_checkout_id' => 'chk_9',
+        ]);
+
+        $paidNow = app(PolarReconcile::class)->reconcileInvoice($invoice);
+        $invoice->refresh();
+
+        $this->assertTrue($paidNow);
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame('polar', $invoice->payment_method);
+        $this->assertSame('ord_9', $invoice->payment_reference);
+    }
+
+    public function test_guest_can_check_out_and_gets_an_account(): void
+    {
+        $plan = $this->makePlan(['price' => 10.00]);
+        Settings::set('tax_rate', '10');
+
+        $this->post(route('cart.plans.add', $plan), ['domain' => 'guest.com'])->assertRedirect();
+
+        $response = $this->post(route('cart.place'), [
+            'name' => 'Guest Person',
+            'email' => 'guest@example.test',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ]);
+
+        $user = User::where('email', 'guest@example.test')->first();
+        $invoice = Invoice::latest('id')->first();
+
+        $this->assertNotNull($user);
+        $this->assertNotNull($invoice);
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame($user->id, $invoice->user_id);
+        $this->assertSame('11.00', (string) $invoice->amount);
+        $this->assertSame('1.00', (string) $invoice->tax_amount);
+        $response->assertRedirect(route('invoices.show', $invoice));
+    }
+
+    public function test_referral_reward_creates_a_one_time_coupon_for_the_referrer(): void
+    {
+        $referrer = $this->makeUser(['referral_code' => 'FRIEND01']);
+        $friend = $this->makeUser(['referred_by' => $referrer->id]);
+
+        $invoice = Invoice::create([
+            'user_id' => $friend->id,
+            'number' => 'INV-REF-1',
+            'amount' => 10.00,
+            'discount' => 0,
+            'status' => 'unpaid',
+            'due_date' => now()->toDateString(),
+        ]);
+
+        app(InvoicePayment::class)->markPaid($invoice, 'other', 'test');
+
+        $this->assertNotNull($friend->fresh()->referral_rewarded_at);
+
+        $coupon = Coupon::where('code', 'like', 'REF-%')->first();
+        $this->assertNotNull($coupon);
+        $this->assertSame('5.00', (string) $coupon->value);
+        $this->assertSame(1, $coupon->max_uses);
+        $this->assertTrue($coupon->is_active);
+    }
+
+    public function test_dunning_sends_one_notice_per_stage(): void
+    {
+        $user = $this->makeUser();
+        $invoice = Invoice::create([
+            'user_id' => $user->id,
+            'number' => 'INV-DUN-1',
+            'amount' => 10.00,
+            'discount' => 0,
+            'status' => 'unpaid',
+            'due_date' => now()->subDays(4)->toDateString(),
+        ]);
+
+        // Day 4 overdue: the day 3 stage is sent once.
+        $this->assertSame(1, Dunning::run()['reminded']);
+        $this->assertSame(3, (int) $invoice->fresh()->dunning_stage);
+
+        // Nothing new on the same day.
+        $this->assertSame(0, Dunning::run()['reminded']);
+    }
+
+    public function test_saved_cart_restores_from_signed_link_and_sends_one_email(): void
+    {
+        $plan = $this->makePlan(['price' => 10.00]);
+
+        $this->post(route('cart.plans.add', $plan), ['domain' => 'saved.com'])->assertRedirect();
+        $this->post(route('cart.save'), ['email' => 'saver@example.test'])->assertSessionHasNoErrors();
+
+        $row = AbandonedCart::first();
+        $this->assertNotNull($row);
+
+        // Pretend the cart was saved two hours ago.
+        $row->forceFill(['updated_at' => now()->subHours(2)])->save();
+
+        $this->artisan('carts:remind')->assertSuccessful();
+        $this->assertNotNull($row->fresh()->reminded_at);
+
+        // A fresh browser has no cart until the signed link opens.
+        $this->flushSession();
+        $this->assertCount(0, Cart::all()['plans']);
+
+        $url = URL::temporarySignedRoute('cart.restore', now()->addDay(), ['token' => $row->token]);
+        $this->get($url)->assertRedirect(route('cart.index'));
+        $this->assertCount(1, Cart::all()['plans']);
+    }
+}

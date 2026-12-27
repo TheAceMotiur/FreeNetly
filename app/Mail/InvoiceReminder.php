@@ -13,11 +13,19 @@ class InvoiceReminder extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public Invoice $invoice) {}
+    public function __construct(
+        public Invoice $invoice,
+        public int $daysOverdue = 0,
+        public bool $suspended = false,
+    ) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Payment reminder for invoice '.$this->invoice->number);
+        $subject = $this->daysOverdue > 0
+            ? 'Overdue invoice '.$this->invoice->number.' — action needed'
+            : 'Payment reminder for invoice '.$this->invoice->number;
+
+        return new Envelope(subject: $subject);
     }
 
     public function content(): Content

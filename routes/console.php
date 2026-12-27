@@ -10,3 +10,18 @@ Artisan::command('inspire', function () {
 
 // Send renewal reminder emails once a day.
 Schedule::command('renewals:remind')->dailyAt('09:00');
+
+// Overdue invoice notices, day 1, 3 and 7 (with optional suspension).
+Schedule::command('invoices:dunning')->dailyAt('10:00');
+
+// Check Polar for payments that missed the webhook, and alert on stuck orders.
+Schedule::command('payments:reconcile')->everyFifteenMinutes()->withoutOverlapping();
+
+// Retry activation of paid orders that are still pending.
+Schedule::command('payments:retry-pending')->hourlyAt(25)->withoutOverlapping();
+
+// Follow up on saved carts that did not turn into orders.
+Schedule::command('carts:remind')->hourlyAt(15)->withoutOverlapping();
+
+// Daily backup of the database and private files.
+Schedule::command('backup:run')->dailyAt('02:00');

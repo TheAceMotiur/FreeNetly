@@ -39,7 +39,18 @@
                         </td>
                         <td class="num">${{ number_format((float) $plan->price, 2) }}/mo</td>
                         <td class="mono muted" style="font-size: 13px;">{{ $plan->whm_package ?: '—' }}</td>
-                        <td class="mono muted" style="font-size: 13px; max-width: 220px; word-break: break-all;">{{ $plan->polar_product_id ?: '—' }}</td>
+                        <td class="mono muted" style="font-size: 13px; max-width: 220px; word-break: break-all;">
+                            {{ $plan->polar_product_id ?: '—' }}
+                            @if ($plan->polar_product_id && isset($polarSync[$plan->id]))
+                                <div style="margin-top: 6px;">
+                                    @if ($polarSync[$plan->id]['in_sync'])
+                                        <span class="badge badge-active">In sync</span>
+                                    @else
+                                        <span class="badge badge-cancelled">Out of sync</span>
+                                    @endif
+                                </div>
+                            @endif
+                        </td>
                         <td class="num muted">{{ count($plan->features ?? []) }}</td>
                         <td class="num muted">{{ $plan->orders_count }}</td>
                         <td>

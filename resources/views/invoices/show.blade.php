@@ -50,11 +50,23 @@
     <div class="wrap">
         @php($subtotal = $invoice->orders->sum(fn ($order) => (float) $order->amount))
 
+        @php($business = \App\Support\Tax::business())
         <div class="card invoice-card">
             <div style="display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; align-items: flex-start;">
                 <div>
-                    <div class="brand"><span class="brand-mark">/</span> OneNetly</div>
-                    <p class="muted" style="font-size: 14px; margin-top: 10px;">Web hosting and domain names.<br>{{ config('mail.from.address') }}</p>
+                    <div class="brand"><span class="brand-mark">/</span> {{ $business['name'] }}</div>
+                    <p class="muted" style="font-size: 14px; margin-top: 10px;">
+                        Web hosting and domain names.
+                        @if ($business['address'] !== '')
+                            <br>{!! nl2br(e($business['address'])) !!}
+                        @endif
+                        @if ($business['email'] !== '')
+                            <br>{{ $business['email'] }}
+                        @endif
+                        @if ($business['tax_number'] !== '')
+                            <br>Tax number: {{ $business['tax_number'] }}
+                        @endif
+                    </p>
                 </div>
                 <div style="text-align: right;">
                     <span class="eyebrow">Invoice</span>
@@ -150,6 +162,13 @@
                     </div>
                 @endif
 
+                @if ((float) $invoice->tax_amount > 0)
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <span class="muted">{{ $invoice->tax_label ?: 'Tax' }}@if ((float) $invoice->tax_rate > 0) ({{ rtrim(rtrim(number_format((float) $invoice->tax_rate, 2, '.', ''), '0'), '.') }}%)@endif</span>
+                        <span class="mono">${{ number_format((float) $invoice->tax_amount, 2) }}</span>
+                    </div>
+                @endif
+
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                     <span class="muted" style="font-size: 14px;">Total due</span>
                     <span class="mono" style="font-size: 22px;">${{ number_format((float) $invoice->amount, 2) }}</span>
@@ -158,6 +177,10 @@
 
             @if ($invoice->notes)
                 <p class="hint" style="margin-top: 22px;">{{ $invoice->notes }}</p>
+            @endif
+
+            @if ($invoice->credit_note_number)
+                <p class="hint" style="margin-top: 16px;"><b>Credit note {{ $invoice->credit_note_number }}</b>{{ $invoice->credited_at ? ' issued on '.$invoice->credited_at->format('M j, Y') : '' }} for ${{ number_format((float) $invoice->amount, 2) }}. This invoice is cancelled and credited in full.</p>
             @endif
 
             <p class="hint" style="margin-top: 22px;">Questions about this invoice? Open a support ticket from your dashboard.</p>
@@ -184,6 +207,18 @@
                         <form method="POST" action="{{ route('admin.invoices.email', $invoice) }}">
                             @csrf
                             <button type="submit" class="btn btn-outline btn-sm">{{ $invoice->status === 'paid' ? 'Resend paid email' : 'Email invoice to customer' }}</button>
+                        </form>
+                    @endif
+                    @if ($invoice->status === 'unpaid' && $invoice->polar_checkout_id)
+                        <form method="POST" action="{{ route('admin.invoices.check-payment', $invoice) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-outline btn-sm">Check payment at Polar</button>
+                        </form>
+                    @endif
+                    @if ($invoice->status === 'paid' && $invoice->orders->where('status', 'pending')->isNotEmpty())
+                        <form method="POST" action="{{ route('admin.invoices.retry', $invoice) }}">
+                            @csrf
+                            <button type="submit" class="btn btn-light btn-sm">Retry pending orders</button>
                         </form>
                     @endif
                     <button type="button" class="btn btn-outline btn-sm" data-copy-summary="{{ $summaryText }}">Copy summary</button>

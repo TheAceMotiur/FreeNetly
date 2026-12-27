@@ -9,7 +9,17 @@
         <h1>Invoices.</h1>
         <p>Mark an invoice paid when the customer pays. Send a payment reminder when it is late.</p>
     </div>
-    <a href="{{ route('admin.invoices.export', array_filter(['status' => $overdue ? 'overdue' : $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    <div class="actions" style="flex-wrap: wrap;">
+        <form method="POST" action="{{ route('admin.invoices.reconcile') }}">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Check Polar payments</button>
+        </form>
+        <form method="POST" action="{{ route('admin.invoices.retry-pending') }}">
+            @csrf
+            <button type="submit" class="btn btn-outline btn-sm">Retry pending orders</button>
+        </form>
+        <a href="{{ route('admin.invoices.export', array_filter(['status' => $overdue ? 'overdue' : $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    </div>
 </div>
 
 <div class="admin-stats">
@@ -123,6 +133,12 @@
                                     @csrf
                                     <button type="submit" class="btn btn-light btn-sm">Mark paid</button>
                                 </form>
+                                @if ($invoice->polar_checkout_id)
+                                    <form method="POST" action="{{ route('admin.invoices.check-payment', $invoice) }}" style="margin-top: 8px;">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline btn-sm">Check at Polar</button>
+                                    </form>
+                                @endif
                             @endif
                         </td>
                     </tr>

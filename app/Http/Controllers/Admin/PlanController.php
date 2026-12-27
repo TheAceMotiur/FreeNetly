@@ -14,10 +14,28 @@ use Illuminate\View\View;
 
 class PlanController extends Controller
 {
-    public function index(): View
+    public function index(PolarClient $polar): View
     {
+        $plans = HostingPlan::ordered()->withCount('orders')->get();
+        $sync = [];
+
+        if ($polar->configured()) {
+            try {
+                $products = $this->productMap($polar->listProducts());
+
+                foreach ($plans as $plan) {
+                    if (filled($plan->polar_product_id)) {
+                        $sync[$plan->id] = $this->mismatchFor($plan, $products);
+                    }
+                }
+            } catch (IntegrationException) {
+                // Keep the list usable when Polar cannot be reached.
+            }
+        }
+
         return view('admin.plans.index', [
-            'plans' => HostingPlan::ordered()->withCount('orders')->get(),
+            'plans' => $plans,
+            'polarSync' => $sync,
         ]);
     }
 
@@ -45,6 +63,15 @@ class PlanController extends Controller
     public function edit(HostingPlan $plan, PolarClient $polar): View
     {
         [$products, $error] = $this->polarProducts($polar);
+        $mismatch = null;
+
+        if ($polar->configured() && filled($plan->polar_product_id)) {
+            try {
+                $mismatch = $this->mismatchFor($plan, $this->productMap($polar->listProducts()));
+            } catch (IntegrationException) {
+                $mismatch = null;
+            }
+        }
 
         return view('admin.plans.edit', [
             'plan' => $plan,
@@ -52,6 +79,7 @@ class PlanController extends Controller
             'polarConfigured' => $polar->configured(),
             'polarProducts' => $products,
             'polarError' => $error,
+            'polarMismatch' => $mismatch,
         ]);
     }
 
@@ -101,6 +129,86 @@ class PlanController extends Controller
         Activity::log('plan.polar', 'Created Polar product for plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
 
         return back()->with('status', 'Polar product created and linked to plan '.$plan->name.'.');
+    }
+
+    /**
+     * Push the plan name and price to its linked Polar product.
+     */
+    public function syncPolarProduct(HostingPlan $plan, PolarClient $polar): RedirectResponse
+    {
+        if (! $polar->configured()) {
+            return back()->with('error', 'Connect Polar first in Admin → Integrations.');
+        }
+
+        $productId = trim((string) $plan->polar_product_id);
+
+        if ($productId === '') {
+            return back()->with('error', 'This plan has no Polar product yet. Create one first.');
+        }
+
+        try {
+            $polar->updateProduct($productId, [
+                'name' => $plan->name,
+                'prices' => [[
+                    'amount_type' => 'fixed',
+                    'price_amount' => (int) round(((float) $plan->price) * 100),
+                    'price_currency' => 'usd',
+                ]],
+            ]);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Polar could not update the product. '.$exception->getMessage());
+        }
+
+        Activity::log('plan.polar_synced', 'Polar product updated to match plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
+
+        return back()->with('status', 'Polar product updated to match the plan name and price ($'.number_format((float) $plan->price, 2).'/mo).');
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return array<string, array{name: string, price: ?float}>
+     */
+    private function productMap(array $items): array
+    {
+        $map = [];
+
+        foreach ($items as $item) {
+            if (! is_array($item) || ! isset($item['id'])) {
+                continue;
+            }
+
+            $price = null;
+            $prices = $item['prices'] ?? null;
+
+            if (is_array($prices) && isset($prices[0]) && is_array($prices[0]) && isset($prices[0]['price_amount'])) {
+                $price = round(((float) $prices[0]['price_amount']) / 100, 2);
+            }
+
+            $map[(string) $item['id']] = [
+                'name' => (string) ($item['name'] ?? ''),
+                'price' => $price,
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, array{name: string, price: ?float}>  $products
+     * @return array{linked: bool, in_sync: bool, name: ?string, price: ?float}
+     */
+    private function mismatchFor(HostingPlan $plan, array $products): array
+    {
+        $item = $products[trim((string) $plan->polar_product_id)] ?? null;
+
+        if ($item === null) {
+            return ['linked' => false, 'in_sync' => false, 'name' => null, 'price' => null];
+        }
+
+        $sameName = trim($item['name']) === trim($plan->name);
+        $samePrice = $item['price'] !== null && abs($item['price'] - (float) $plan->price) < 0.005;
+
+        return ['linked' => true, 'in_sync' => $sameName && $samePrice, 'name' => $item['name'], 'price' => $item['price']];
     }
 
     /**

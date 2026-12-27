@@ -11,7 +11,10 @@
         <h3>Domains</h3>
         <ul>
             @foreach ($domains as $domain)
-                <li>{{ $domain->name }} — expires {{ $domain->expires_at?->format('M j, Y') }}</li>
+                <li>
+                    {{ $domain->name }} — expires {{ $domain->expires_at?->format('M j, Y') }} ·
+                    <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('renewals.quick', now()->addDays(21), ['type' => 'domain', 'id' => $domain->id]) }}">Renew and pay</a>
+                </li>
             @endforeach
         </ul>
     @endif
@@ -20,12 +23,15 @@
         <h3>Hosting</h3>
         <ul>
             @foreach ($orders as $order)
-                <li>{{ $order->item_name }}{{ $order->domain ? ' ('.$order->domain.')' : '' }} — renews {{ $order->renews_at?->format('M j, Y') }}</li>
+                <li>
+                    {{ $order->item_name }}{{ $order->domain ? ' ('.$order->domain.')' : '' }} — renews {{ $order->renews_at?->format('M j, Y') }} ·
+                    <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('renewals.quick', now()->addDays(21), ['type' => 'hosting', 'id' => $order->id]) }}">Renew and pay</a>
+                </li>
             @endforeach
         </ul>
     @endif
 
-    <p>Open your dashboard to renew a service before it expires.</p>
+    <p>Each link creates a renewal invoice in one click. You need to log in first.</p>
 
     <p><a href="{{ route('dashboard') }}">Go to your dashboard</a></p>
 

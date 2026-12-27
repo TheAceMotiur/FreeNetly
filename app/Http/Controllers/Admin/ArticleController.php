@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Article;
+use App\Models\ArticleFeedback;
+use App\Models\KbSearch;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,8 +17,27 @@ class ArticleController extends Controller
 {
     public function index(): View
     {
+        $topSearches = KbSearch::selectRaw('query, count(*) as total, min(results) as min_results')
+            ->groupBy('query')
+            ->orderByDesc('total')
+            ->take(10)
+            ->get();
+
+        $noResultSearches = KbSearch::where('results', 0)
+            ->latest('id')
+            ->take(10)
+            ->get(['query', 'created_at']);
+
+        $feedback = ArticleFeedback::selectRaw('article_id, sum(case when helpful = 1 then 1 else 0 end) as yes_count, sum(case when helpful = 0 then 1 else 0 end) as no_count')
+            ->groupBy('article_id')
+            ->get()
+            ->keyBy('article_id');
+
         return view('admin.articles.index', [
             'articles' => Article::orderBy('category')->orderBy('sort_order')->orderBy('title')->get(),
+            'topSearches' => $topSearches,
+            'noResultSearches' => $noResultSearches,
+            'feedback' => $feedback,
         ]);
     }
 

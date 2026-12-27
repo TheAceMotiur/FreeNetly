@@ -35,6 +35,12 @@ class Invoice extends Model
         'polar_checkout_id',
         'payment_note',
         'notes',
+        'tax_rate',
+        'tax_amount',
+        'tax_label',
+        'credit_note_number',
+        'credited_at',
+        'dunning_stage',
     ];
 
     /**
@@ -49,6 +55,10 @@ class Invoice extends Model
             'paid_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'reminded_at' => 'datetime',
+            'tax_rate' => 'decimal:2',
+            'tax_amount' => 'decimal:2',
+            'credited_at' => 'datetime',
+            'dunning_stage' => 'integer',
         ];
     }
 
@@ -141,12 +151,65 @@ class Invoice extends Model
                     if ($order->hosting_plan_id === null) {
                         $order->hosting_plan_id = $original->hosting_plan_id;
                     }
+
+                    // A downgrade waits for this renewal. Switch the plan now.
+                    $originalMeta = $original->meta ?? [];
+                    $pendingPlanId = $originalMeta['pending_plan_id'] ?? null;
+                    $pendingPlan = is_numeric($pendingPlanId) ? HostingPlan::find((int) $pendingPlanId) : null;
+
+                    if ($pendingPlan) {
+                        unset($originalMeta['pending_plan_id'], $originalMeta['pending_plan_name'], $originalMeta['pending_plan_at']);
+                        $original->update([
+                            'hosting_plan_id' => $pendingPlan->id,
+                            'item_name' => $pendingPlan->name.' hosting',
+                            'amount' => (float) $pendingPlan->price,
+                            'meta' => $originalMeta,
+                        ]);
+                    }
                 }
             }
 
             $order->status = 'active';
             $order->save();
             $count++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Apply paid plan-change orders: switch the original hosting order to the
+     * new plan. Returns the number of plan changes applied.
+     */
+    public function applyPlanChanges(): int
+    {
+        $count = 0;
+
+        foreach ($this->orders()->where('status', 'pending')->get() as $order) {
+            $meta = $order->meta ?? [];
+
+            if (empty($meta['plan_change'])) {
+                continue;
+            }
+
+            $original = Order::find($meta['target_id'] ?? null);
+            $plan = HostingPlan::find($meta['plan_id'] ?? null);
+
+            if ($original && $original->user_id === $order->user_id && $original->type === 'hosting' && $plan) {
+                $originalMeta = $original->meta ?? [];
+                unset($originalMeta['pending_plan_id'], $originalMeta['pending_plan_name'], $originalMeta['pending_plan_at']);
+
+                $original->update([
+                    'hosting_plan_id' => $plan->id,
+                    'item_name' => $plan->name.' hosting',
+                    'amount' => (float) $plan->price,
+                    'meta' => $originalMeta,
+                ]);
+
+                $count++;
+            }
+
+            $order->update(['status' => 'active']);
         }
 
         return $count;

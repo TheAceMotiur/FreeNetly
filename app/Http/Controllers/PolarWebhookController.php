@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Invoice;
 use App\Services\InvoicePayment;
 use App\Services\PolarClient;
+use App\Support\SubscriptionBilling;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -13,6 +14,9 @@ use Throwable;
 /**
  * Receives Polar webhook events. The endpoint is public; every request is
  * checked with the webhook secret saved in Admin -> Integrations -> Polar.
+ *
+ * Order payments mark invoices paid (or record a subscription month), and
+ * subscription events keep the auto-renew state on hosting orders in step.
  */
 class PolarWebhookController extends Controller
 {
@@ -41,32 +45,61 @@ class PolarWebhookController extends Controller
             return response('Invalid payload.', 400);
         }
 
-        if (($event['type'] ?? '') !== 'order.paid') {
-            return response('', 202);
-        }
-
+        $type = (string) ($event['type'] ?? '');
         $data = is_array($event['data'] ?? null) ? $event['data'] : [];
-        $invoice = $this->findInvoice($data);
 
-        if (! $invoice) {
-            Log::warning('Polar webhook order.paid has no matching invoice.', [
-                'order_id' => $data['id'] ?? null,
-                'metadata' => $data['metadata'] ?? null,
-            ]);
+        if (in_array($type, ['order.paid', 'order.updated'], true)) {
+            if ($type === 'order.updated' && ($data['status'] ?? '') !== 'paid') {
+                return response('', 202);
+            }
+
+            // Auto-renew checkout: paid order becomes a renewal month.
+            try {
+                if (SubscriptionBilling::handlePaid($data)) {
+                    return response('', 202);
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return response('Could not process the subscription payment.', 500);
+            }
+
+            $invoice = $this->findInvoice($data);
+
+            if (! $invoice) {
+                Log::warning('Polar webhook '.$type.' has no matching invoice.', [
+                    'order_id' => $data['id'] ?? null,
+                    'metadata' => $data['metadata'] ?? null,
+                ]);
+
+                return response('', 202);
+            }
+
+            try {
+                $payment->markPaid(
+                    $invoice,
+                    'polar',
+                    (string) ($data['id'] ?? ''),
+                );
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return response('Could not process the payment.', 500);
+            }
 
             return response('', 202);
         }
 
-        try {
-            $payment->markPaid(
-                $invoice,
-                'polar',
-                (string) ($data['id'] ?? ''),
-            );
-        } catch (Throwable $exception) {
-            report($exception);
+        if (str_starts_with($type, 'subscription.')) {
+            try {
+                SubscriptionBilling::handleSubscription($data);
+            } catch (Throwable $exception) {
+                report($exception);
 
-            return response('Could not process the payment.', 500);
+                return response('Could not process the subscription.', 500);
+            }
+
+            return response('', 202);
         }
 
         return response('', 202);

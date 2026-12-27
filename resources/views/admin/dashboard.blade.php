@@ -17,6 +17,20 @@
     </div>
 </div>
 
+@if (($stats['paid_pending'] ?? 0) > 0)
+    <div class="card" style="margin-bottom: 18px; border-color: rgba(248, 113, 113, 0.35);">
+        <div class="cell-title">{{ $stats['paid_pending'] }} paid invoice(s) still have pending orders.</div>
+        <p class="hint" style="margin-top: 6px;">Money is in, but a service still waits for activation. Retry it now.</p>
+        <div class="form-actions" style="margin-top: 12px;">
+            <form method="POST" action="{{ route('admin.invoices.retry-pending') }}">
+                @csrf
+                <button type="submit" class="btn btn-light btn-sm">Retry pending orders</button>
+            </form>
+            <a href="{{ route('admin.health.index') }}" class="btn btn-outline btn-sm">Open health page</a>
+        </div>
+    </div>
+@endif
+
 <div class="admin-stats">
     <div class="mini-stat">
         <b>${{ number_format((float) $stats['revenue'], 2) }}</b>

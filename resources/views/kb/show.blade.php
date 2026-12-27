@@ -21,6 +21,29 @@
             <p class="hint" style="margin-top: 22px;">Last updated {{ $article->updated_at->format('M j, Y') }}</p>
         </div>
 
+        <div class="card" style="max-width: 820px; margin-top: 16px;">
+            <div class="cell-title">Was this article helpful?</div>
+            @if ($totalVotes > 0)
+                <p class="hint" style="margin-top: 6px;">{{ $helpful }} of {{ $totalVotes }} reader{{ $totalVotes === 1 ? '' : 's' }} found this helpful.</p>
+            @endif
+            @if ($hasVoted)
+                <p class="hint" style="margin-top: 8px;">Thank you for your feedback.</p>
+            @else
+                <div class="actions" style="margin-top: 12px;">
+                    <form method="POST" action="{{ route('kb.feedback', $article) }}">
+                        @csrf
+                        <input type="hidden" name="helpful" value="1">
+                        <button type="submit" class="btn btn-light btn-sm">Yes</button>
+                    </form>
+                    <form method="POST" action="{{ route('kb.feedback', $article) }}">
+                        @csrf
+                        <input type="hidden" name="helpful" value="0">
+                        <button type="submit" class="btn btn-outline btn-sm">No</button>
+                    </form>
+                </div>
+            @endif
+        </div>
+
         @if ($related->isNotEmpty())
             <div style="max-width: 820px; margin-top: 28px;">
                 <h2 style="font-size: 20px; margin: 0 0 12px;">More in {{ $article->category }}</h2>

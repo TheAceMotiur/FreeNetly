@@ -20,6 +20,8 @@ class Order extends Model
         'status',
         'renews_at',
         'renewal_reminded_at',
+        'polar_subscription_id',
+        'auto_renew',
         'meta',
     ];
 
@@ -33,6 +35,7 @@ class Order extends Model
             'meta' => 'array',
             'renews_at' => 'datetime',
             'renewal_reminded_at' => 'datetime',
+            'auto_renew' => 'boolean',
         ];
     }
 

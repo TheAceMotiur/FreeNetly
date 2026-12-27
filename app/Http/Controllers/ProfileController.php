@@ -26,7 +26,17 @@ class ProfileController extends Controller
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
         ]);
 
+        $emailChanged = strtolower($data['email']) !== strtolower((string) $user->email);
+
         $user->update($data);
+
+        if ($emailChanged) {
+            // A new address must be proven before order notices go there.
+            $user->forceFill(['email_verified_at' => null])->save();
+            $user->sendEmailVerificationNotification();
+
+            return back()->with('status', 'Profile saved. We sent a verification link to your new email address. Verify it before your next order.');
+        }
 
         return back()->with('status', 'Profile saved.');
     }
