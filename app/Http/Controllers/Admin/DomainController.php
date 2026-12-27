@@ -6,21 +6,48 @@ use App\Http\Controllers\Controller;
 use App\Models\Domain;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DomainController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        $domains = Domain::with('user')
+            ->when($q !== '', function ($query) use ($like) {
+                $query->where(function ($inner) use ($like) {
+                    $inner->where('name', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+                });
+            })
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+
         return view('admin.domains.index', [
-            'domains' => Domain::with('user')->latest()->paginate(15),
+            'domains' => $domains,
+            'q' => $q,
         ]);
     }
 
-    public function export(): StreamedResponse
+    public function export(Request $request): StreamedResponse
     {
-        $domains = Domain::with('user')->latest()->get();
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.addcslashes($q, '%_\\').'%';
+
+        $domains = Domain::with('user')
+            ->when($q !== '', function ($query) use ($like) {
+                $query->where(function ($inner) use ($like) {
+                    $inner->where('name', 'like', $like)
+                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+                });
+            })
+            ->latest()
+            ->get();
 
         return response()->streamDownload(function () use ($domains) {
             $out = fopen('php://output', 'w');

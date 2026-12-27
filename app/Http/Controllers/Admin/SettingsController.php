@@ -40,6 +40,7 @@ class SettingsController extends Controller
             ],
             'referralReward' => Settings::get('referral_reward', '5'),
             'autoSuspend' => Settings::get('auto_suspend_overdue') === '1',
+            'staffDigest' => Settings::get('staff_digest', '1') === '1',
         ]);
     }
 
@@ -97,14 +98,15 @@ class SettingsController extends Controller
             'tax_rate' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'referral_reward' => ['nullable', 'numeric', 'min:0', 'max:500'],
             'auto_suspend_overdue' => ['nullable', 'boolean'],
+            'staff_digest' => ['nullable', 'boolean'],
         ]);
 
-        $fields = ['business_name', 'business_address', 'business_email', 'business_tax_number', 'tax_label', 'tax_rate', 'referral_reward', 'auto_suspend_overdue'];
+        $fields = ['business_name', 'business_address', 'business_email', 'business_tax_number', 'tax_label', 'tax_rate', 'referral_reward', 'auto_suspend_overdue', 'staff_digest'];
         $old = [];
 
         foreach ($fields as $field) {
-            $old[$field] = $field === 'auto_suspend_overdue'
-                ? (Settings::get($field) === '1' ? 'yes' : 'no')
+            $old[$field] = in_array($field, ['auto_suspend_overdue', 'staff_digest'], true)
+                ? ((Settings::get($field, $field === 'staff_digest' ? '1' : null) === '1') ? 'yes' : 'no')
                 : (string) Settings::get($field);
         }
 
@@ -117,6 +119,7 @@ class SettingsController extends Controller
             'tax_rate' => isset($data['tax_rate']) ? (string) round((float) $data['tax_rate'], 2) : '',
             'referral_reward' => isset($data['referral_reward']) ? (string) round((float) $data['referral_reward'], 2) : '',
             'auto_suspend_overdue' => $request->boolean('auto_suspend_overdue') ? '1' : null,
+            'staff_digest' => $request->boolean('staff_digest') ? '1' : null,
         ];
 
         foreach ($values as $key => $value) {
@@ -125,6 +128,7 @@ class SettingsController extends Controller
 
         $new = $values;
         $new['auto_suspend_overdue'] = $values['auto_suspend_overdue'] === '1' ? 'yes' : 'no';
+        $new['staff_digest'] = $values['staff_digest'] === '1' ? 'yes' : 'no';
 
         Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));
 

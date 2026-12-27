@@ -271,6 +271,7 @@ class GrowthToolsTest extends TestCase
             'tax_label' => 'VAT',
             'tax_rate' => 10,
             'referral_reward' => 5,
+            'staff_digest' => 1,
         ])->assertSessionHasNoErrors();
 
         $this->post(route('admin.settings.business'), [
@@ -278,6 +279,7 @@ class GrowthToolsTest extends TestCase
             'tax_label' => 'VAT',
             'tax_rate' => 12,
             'referral_reward' => 5,
+            'staff_digest' => 1,
         ])->assertSessionHasNoErrors();
 
         $log = ActivityLog::where('action', 'settings.updated')->latest('id')->first();

@@ -9,8 +9,19 @@
         <h1>Domains.</h1>
         <p>Registered and reserved domain names. Release a domain to make the name available again.</p>
     </div>
-    <a href="{{ route('admin.domains.export') }}" class="btn btn-outline btn-sm">Export CSV</a>
+    <div class="actions">
+        <a href="{{ route('admin.transfers.index') }}" class="btn btn-outline btn-sm">Domain transfers</a>
+        <a href="{{ route('admin.domains.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    </div>
 </div>
+
+<form method="GET" action="{{ route('admin.domains.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
+    <input type="search" name="q" value="{{ $q }}" class="input" placeholder="Domain, owner name or email" aria-label="Search domains" style="flex: 1; min-width: 0;">
+    <button type="submit" class="btn btn-outline btn-sm">Search</button>
+    @if ($q !== '')
+        <a href="{{ route('admin.domains.index') }}" class="btn btn-outline btn-sm">Clear</a>
+    @endif
+</form>
 
 @if ($domains->isEmpty())
     <div class="card empty">No domains have been ordered yet.</div>
@@ -38,8 +49,15 @@
                         <td>
                             @if ($domain->status === 'active')
                                 <span class="badge badge-active">Active</span>
+                            @elseif ($domain->status === 'transferring')
+                                <span class="badge badge-pending">Transferring</span>
+                            @elseif ($domain->status === 'transferred')
+                                <span class="badge badge-cancelled">Transferred out</span>
                             @else
                                 <span class="badge badge-pending">Pending</span>
+                            @endif
+                            @if ($domain->transfer_status)
+                                <div class="cell-sub" style="margin-top: 4px;">Transfer: {{ str_replace('_', ' ', $domain->transfer_status) }}</div>
                             @endif
                         </td>
                         <td class="num muted">{{ $domain->registered_at?->format('M j, Y') ?? '—' }}</td>

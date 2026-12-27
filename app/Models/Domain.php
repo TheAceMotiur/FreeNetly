@@ -18,6 +18,8 @@ class Domain extends Model
         'registered_at',
         'expires_at',
         'renewal_reminded_at',
+        'transfer_status',
+        'transfer_requested_at',
     ];
 
     /**
@@ -29,6 +31,7 @@ class Domain extends Model
             'registered_at' => 'datetime',
             'expires_at' => 'datetime',
             'renewal_reminded_at' => 'datetime',
+            'transfer_requested_at' => 'datetime',
         ];
     }
 

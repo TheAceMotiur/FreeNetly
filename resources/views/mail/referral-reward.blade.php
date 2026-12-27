@@ -7,15 +7,11 @@
 
     <p>{{ $friendName }} placed a first order with your referral link, so you earned a reward.</p>
 
-    <p>Your coupon code: <strong>{{ $coupon->code }}</strong></p>
+    <p>We added <strong>${{ number_format($amount, 2) }}</strong> in account credit to your account.</p>
 
-    <p>Value: <strong>{{ $coupon->label() }} off</strong> your next order.</p>
+    <p>Your credit balance is now <strong>${{ number_format($balance, 2) }}</strong>.</p>
 
-    @if ($coupon->expires_at)
-        <p>Use it before {{ $coupon->expires_at->format('M j, Y') }}.</p>
-    @endif
-
-    <p>Enter the code in the cart before you check out. It works one time.</p>
+    <p>We apply your credit to your next order at checkout. It comes off the invoice total.</p>
 
     <p><a href="{{ route('hosting.index') }}">Pick a plan</a></p>
 

@@ -3,22 +3,28 @@
 namespace App\Support;
 
 use App\Mail\AbandonedCart;
+use App\Mail\AutoRenewNotice;
 use App\Mail\ContactMessage;
 use App\Mail\InvoicePaid;
 use App\Mail\InvoiceReminder;
 use App\Mail\LoginAlert;
 use App\Mail\OrderPlaced;
 use App\Mail\ReferralReward as ReferralRewardMail;
+use App\Mail\RefundUpdate;
 use App\Mail\RenewalReminder;
+use App\Mail\StaffDigest;
 use App\Mail\TicketActivity;
 use App\Mail\UsageAlert;
-use App\Models\Coupon;
+use App\Models\EmailLog;
 use App\Models\HostingAccount;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\RefundRequest;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -39,6 +45,22 @@ class Notifier
 
         return User::where('is_admin', true)->orderBy('id')->value('email')
             ?? (string) config('mail.from.address');
+    }
+
+    /**
+     * Send one email and write it to the email log. A failed send is logged
+     * too, then the error goes to the caller.
+     */
+    private static function deliver(string $to, Mailable $mailable, ?User $user = null, ?Model $related = null): void
+    {
+        try {
+            Mail::to($to)->send($mailable);
+            EmailLog::sent($to, $mailable, $user, $related);
+        } catch (Throwable $exception) {
+            EmailLog::failed($to, $mailable, $exception, $user, $related);
+
+            throw $exception;
+        }
     }
 
     /**
@@ -68,15 +90,18 @@ class Notifier
 
     public static function orderPlaced(Order $order, ?Invoice $invoice = null): void
     {
+        $order->loadMissing('user');
+        $email = $order->user?->email;
+
         try {
-            if ($order->user?->email) {
-                Mail::to($order->user->email)->send(new OrderPlaced($order, $invoice, false));
+            if ($email) {
+                self::deliver($email, new OrderPlaced($order, $invoice, false), $order->user, $order);
             }
 
             $admin = self::adminEmail();
 
             if ($admin !== '') {
-                Mail::to($admin)->send(new OrderPlaced($order, $invoice, true));
+                self::deliver($admin, new OrderPlaced($order, $invoice, true), null, $order);
             }
         } catch (Throwable $exception) {
             report($exception);
@@ -86,12 +111,15 @@ class Notifier
 
     public static function invoicePaid(Invoice $invoice): void
     {
-        try {
-            $email = $invoice->user?->email;
+        $invoice->loadMissing('user');
+        $email = $invoice->user?->email;
 
-            if ($email) {
-                Mail::to($email)->send(new InvoicePaid($invoice));
-            }
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new InvoicePaid($invoice), $invoice->user, $invoice);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A paid invoice email could not be sent: '.$exception->getMessage());
@@ -100,12 +128,15 @@ class Notifier
 
     public static function invoiceReminder(Invoice $invoice): void
     {
-        try {
-            $email = $invoice->user?->email;
+        $invoice->loadMissing('user');
+        $email = $invoice->user?->email;
 
-            if ($email) {
-                Mail::to($email)->send(new InvoiceReminder($invoice));
-            }
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new InvoiceReminder($invoice), $invoice->user, $invoice);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'An invoice reminder could not be sent: '.$exception->getMessage());
@@ -117,13 +148,15 @@ class Notifier
      */
     public static function overdueInvoice(Invoice $invoice, int $stage, bool $suspended = false): void
     {
-        try {
-            $invoice->loadMissing(['user', 'orders']);
-            $email = $invoice->user?->email;
+        $invoice->loadMissing(['user', 'orders']);
+        $email = $invoice->user?->email;
 
-            if ($email) {
-                Mail::to($email)->send(new InvoiceReminder($invoice, $stage, $suspended));
-            }
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new InvoiceReminder($invoice, $stage, $suspended), $invoice->user, $invoice);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'An overdue invoice email could not be sent: '.$exception->getMessage());
@@ -133,7 +166,7 @@ class Notifier
     public static function renewalReminder(string $recipientName, string $email, $domains, $orders, int $days = 14): void
     {
         try {
-            Mail::to($email)->send(new RenewalReminder($recipientName, $domains, $orders, $days));
+            self::deliver($email, new RenewalReminder($recipientName, $domains, $orders, $days));
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A renewal reminder could not be sent: '.$exception->getMessage());
@@ -143,31 +176,89 @@ class Notifier
     public static function abandonedCart(string $email, string $restoreUrl, string $promoUrl, bool $hadPromo): void
     {
         try {
-            Mail::to($email)->send(new AbandonedCart($restoreUrl, $promoUrl, $hadPromo));
+            self::deliver($email, new AbandonedCart($restoreUrl, $promoUrl, $hadPromo));
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'An abandoned cart email could not be sent: '.$exception->getMessage());
         }
     }
 
-    public static function referralReward(User $referrer, Coupon $coupon, User $friend): void
+    public static function referralReward(User $referrer, float $amount, string $friendName, float $balance): void
     {
+        if (! $referrer->email) {
+            return;
+        }
+
         try {
-            if ($referrer->email) {
-                Mail::to($referrer->email)->send(new ReferralRewardMail($referrer, $coupon, $friend->name));
-            }
+            self::deliver($referrer->email, new ReferralRewardMail($referrer, $amount, $friendName, $balance), $referrer);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A referral reward email could not be sent: '.$exception->getMessage());
         }
     }
 
+    public static function refundUpdate(RefundRequest $refundRequest): void
+    {
+        $refundRequest->loadMissing(['user', 'invoice', 'order']);
+        $email = $refundRequest->user?->email;
+
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new RefundUpdate($refundRequest), $refundRequest->user, $refundRequest->invoice ?? $refundRequest->order);
+        } catch (Throwable $exception) {
+            report($exception);
+            self::adminAlert('mail', 'A refund update email could not be sent: '.$exception->getMessage());
+        }
+    }
+
+    public static function autoRenewNotice(Order $order, float $amount): void
+    {
+        $order->loadMissing('user');
+        $email = $order->user?->email;
+
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new AutoRenewNotice($order, $amount), $order->user, $order);
+        } catch (Throwable $exception) {
+            report($exception);
+            self::adminAlert('mail', 'An auto-renew notice could not be sent: '.$exception->getMessage());
+        }
+    }
+
+    /**
+     * @param  list<string>  $recipients
+     * @param  array<string, mixed>  $data
+     */
+    public static function staffDigest(array $recipients, array $data): int
+    {
+        $sent = 0;
+
+        foreach ($recipients as $email) {
+            try {
+                self::deliver($email, new StaffDigest($data));
+                $sent++;
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return $sent;
+    }
+
     public static function loginAlert(User $user, string $ip, string $device): void
     {
+        if (! $user->email) {
+            return;
+        }
+
         try {
-            if ($user->email) {
-                Mail::to($user->email)->send(new LoginAlert($user->name, $ip, $device, now()->format('M j, Y H:i T')));
-            }
+            self::deliver($user->email, new LoginAlert($user->name, $ip, $device, now()->format('M j, Y H:i T')), $user);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A login alert email could not be sent: '.$exception->getMessage());
@@ -176,13 +267,15 @@ class Notifier
 
     public static function usageAlert(HostingAccount $account, int $level, float $percent): void
     {
-        try {
-            $account->loadMissing('user');
-            $email = $account->user?->email;
+        $account->loadMissing('user');
+        $email = $account->user?->email;
 
-            if ($email) {
-                Mail::to($email)->send(new UsageAlert($account, $level, $percent));
-            }
+        if (! $email) {
+            return;
+        }
+
+        try {
+            self::deliver($email, new UsageAlert($account, $level, $percent), $account->user);
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A disk usage alert email could not be sent: '.$exception->getMessage());
@@ -191,12 +284,14 @@ class Notifier
 
     public static function contactMessage(string $name, string $email, string $topic, string $body): void
     {
-        try {
-            $admin = self::adminEmail();
+        $admin = self::adminEmail();
 
-            if ($admin !== '') {
-                Mail::to($admin)->send(new ContactMessage($name, $email, $topic, $body));
-            }
+        if ($admin === '') {
+            return;
+        }
+
+        try {
+            self::deliver($admin, new ContactMessage($name, $email, $topic, $body));
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A contact message could not be sent: '.$exception->getMessage());
@@ -205,23 +300,25 @@ class Notifier
 
     public static function ticketActivity(Ticket $ticket, TicketMessage $message): void
     {
-        try {
-            $admin = self::adminEmail();
+        $ticket->loadMissing('user');
 
+        try {
             if ($message->is_staff) {
                 // Staff replied: notify the customer.
                 $email = $ticket->user?->email;
 
                 if ($email) {
-                    Mail::to($email)->send(new TicketActivity($ticket, $message, true));
+                    self::deliver($email, new TicketActivity($ticket, $message, true), $ticket->user, $ticket);
                 }
 
                 return;
             }
 
             // Customer wrote: notify the admin.
+            $admin = self::adminEmail();
+
             if ($admin !== '') {
-                Mail::to($admin)->send(new TicketActivity($ticket, $message, false));
+                self::deliver($admin, new TicketActivity($ticket, $message, false), null, $ticket);
             }
         } catch (Throwable $exception) {
             report($exception);

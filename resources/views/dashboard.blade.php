@@ -120,12 +120,71 @@
         @if ($referralLink)
             <div class="card" style="margin-top: 20px; max-width: 720px;">
                 <span class="eyebrow">Invite friends</span>
-                <p class="muted" style="font-size: 14px; margin-top: 8px;">Share your link. When a friend places a first paid order, you get a coupon for your next order.</p>
+                <p class="muted" style="font-size: 14px; margin-top: 8px;">Share your link. When a friend places a first paid order, you get account credit for your next order.</p>
                 <div class="actions" style="margin-top: 12px;">
                     <input id="referral_link" class="input" type="text" readonly value="{{ $referralLink }}" onclick="this.select()" aria-label="Your referral link" style="flex: 1; min-width: 0;">
                     <button type="button" class="btn btn-outline btn-sm" onclick="var i=document.getElementById('referral_link'); i.select(); if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(i.value); } else { document.execCommand('copy'); } this.textContent='Copied'; setTimeout(function(){ this.textContent='Copy link'; }.bind(this), 1500);">Copy link</button>
                 </div>
                 <p class="hint" style="margin-top: 8px;">Friends who joined with your link: {{ $referrals }}.</p>
+            </div>
+        @endif
+
+        <div class="card" style="margin-top: 20px; max-width: 720px;">
+            <span class="eyebrow">Account credit</span>
+            <p style="margin-top: 8px; font-size: 20px;"><b>${{ number_format($creditBalance ?? 0, 2) }}</b> <span class="muted" style="font-size: 14px;">comes off your next invoice at checkout.</span></p>
+            @if (($creditHistory ?? collect())->isNotEmpty())
+                <div style="margin-top: 10px;">
+                    @foreach ($creditHistory as $credit)
+                        <div style="display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13.5px; border-top: 1px solid var(--border-soft);">
+                            <span class="muted">{{ $credit->description }} · {{ $credit->created_at->format('M j, Y') }}</span>
+                            <span class="mono" style="white-space: nowrap;">{{ (float) $credit->amount >= 0 ? '+' : '−' }}${{ number_format(abs((float) $credit->amount), 2) }}</span>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+
+        @if (($transfers ?? collect())->isNotEmpty())
+            <div class="card" style="margin-top: 20px; max-width: 720px;">
+                <span class="eyebrow">Domain transfers</span>
+                @foreach ($transfers as $transfer)
+                    <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border-soft);">
+                        <div>
+                            <div class="cell-title mono">{{ $transfer->domain_name }} <span class="badge">{{ $transfer->type === 'out' ? 'Transfer out' : 'Transfer in' }}</span></div>
+                            <div class="cell-sub">Status: {{ $transfer->statusLabel() }}@if ($transfer->message) · {{ $transfer->message }}@endif</div>
+                            @if ($transfer->auth_code)
+                                <div class="cell-sub" style="margin-top: 4px;">Transfer code: <span class="mono" style="user-select: all;">{{ $transfer->auth_code }}</span></div>
+                            @endif
+                        </div>
+                        @if ($transfer->type === 'out' && in_array($transfer->status, ['pending', 'code_ready'], true))
+                            <form method="POST" action="{{ route('transfers.cancel', $transfer) }}">
+                                @csrf
+                                <button type="submit" class="btn btn-outline btn-sm">Cancel</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+                <p class="hint" style="margin-top: 10px;">For a transfer out, unlock the domain and approve the transfer at your new registrar. The transfer code is the password for the move.</p>
+            </div>
+        @endif
+
+        @if (($refundRequests ?? collect())->isNotEmpty())
+            <div class="card" style="margin-top: 20px; max-width: 720px;">
+                <span class="eyebrow">Refund and cancel requests</span>
+                @foreach ($refundRequests as $refund)
+                    <div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border-soft);">
+                        <div>
+                            <div class="cell-title">{{ $refund->typeLabel() }}@if ($refund->invoice) · invoice {{ $refund->invoice->number }}@elseif ($refund->order) · {{ $refund->order->item_name }}@endif</div>
+                            <div class="cell-sub">{{ $refund->created_at->format('M j, Y') }} · {{ $refund->statusLabel() }}@if ($refund->admin_note) · {{ $refund->admin_note }}@endif</div>
+                        </div>
+                        @if ($refund->isPending())
+                            <form method="POST" action="{{ route('refunds.withdraw', $refund) }}">
+                                @csrf
+                                <button type="submit" class="btn btn-outline btn-sm">Withdraw</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
             </div>
         @endif
     </div>
@@ -207,6 +266,23 @@
                                         @if (! empty($order->meta['pending_plan_name']))
                                             <div class="cell-sub" style="margin-top: 6px;">Switches to {{ $order->meta['pending_plan_name'] }} at the next renewal.</div>
                                         @endif
+                                        <details style="margin-top: 8px;">
+                                            <summary class="hint" style="cursor: pointer;">Cancel this service</summary>
+                                            <form method="POST" action="{{ route('orders.cancel-request', $order) }}" style="margin-top: 8px; max-width: 320px;">
+                                                @csrf
+                                                <textarea name="reason" class="input" rows="2" maxlength="1000" required placeholder="Why do you want to cancel?"></textarea>
+                                                <button type="submit" class="btn btn-outline btn-sm" style="margin-top: 6px;">Send cancel request</button>
+                                            </form>
+                                        </details>
+                                    @elseif ($order->type === 'domain' && $order->status === 'active' && empty($order->meta['renewal']) && empty($order->meta['transfer']))
+                                        <details>
+                                            <summary class="hint" style="cursor: pointer;">Cancel this domain</summary>
+                                            <form method="POST" action="{{ route('orders.cancel-request', $order) }}" style="margin-top: 8px; max-width: 320px;">
+                                                @csrf
+                                                <textarea name="reason" class="input" rows="2" maxlength="1000" required placeholder="Why do you want to cancel?"></textarea>
+                                                <button type="submit" class="btn btn-outline btn-sm" style="margin-top: 6px;">Send cancel request</button>
+                                            </form>
+                                        </details>
                                     @else
                                         <span class="muted">—</span>
                                     @endif
@@ -296,6 +372,7 @@
     <div class="wrap">
         <div class="section-head" style="margin-bottom: 22px;">
             <h2 style="font-size: 26px; margin-top: 0;">Domains</h2>
+            <a href="{{ route('domains.transfer.create') }}" class="btn btn-outline btn-sm">Transfer a domain in</a>
         </div>
 
         @if ($domains->isEmpty())
@@ -324,10 +401,22 @@
                                 <td class="num muted">{{ $domain->expires_at?->format('M j, Y') ?? '—' }}</td>
                                 <td>
                                     @if ($domain->status === 'active')
-                                        <form method="POST" action="{{ route('renewals.domain', $domain) }}">
-                                            @csrf
-                                            <button type="submit" class="btn btn-outline btn-sm">Renew</button>
-                                        </form>
+                                        <div class="actions" style="flex-wrap: wrap;">
+                                            <form method="POST" action="{{ route('renewals.domain', $domain) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">Renew</button>
+                                            </form>
+                                            <details>
+                                                <summary class="hint" style="cursor: pointer;">Transfer out</summary>
+                                                <form method="POST" action="{{ route('domains.transfer-out', $domain) }}" style="margin-top: 8px; min-width: 220px;" onsubmit="return confirm('Ask to move {{ $domain->name }} to another registrar?');">
+                                                    @csrf
+                                                    <textarea name="reason" class="input" rows="2" maxlength="500" placeholder="New registrar (optional)"></textarea>
+                                                    <button type="submit" class="btn btn-outline btn-sm" style="margin-top: 6px;">Send transfer out request</button>
+                                                </form>
+                                            </details>
+                                        </div>
+                                    @elseif ($domain->status === 'transferring')
+                                        <span class="badge badge-pending">Transfer in progress</span>
                                     @else
                                         <span class="muted">—</span>
                                     @endif

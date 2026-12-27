@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
 use App\Models\Announcement;
+use App\Models\DomainTransfer;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\FreeNetlyClient;
+use App\Support\Credit;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -97,6 +99,10 @@ class DashboardController extends Controller
             'referrals' => User::where('referred_by', $user->id)->count(),
             'referralLink' => $user->referral_code ? route('register', ['ref' => $user->referral_code]) : null,
             'autoRenewResult' => $request->query('auto_renew'),
+            'creditBalance' => Credit::balance($user),
+            'creditHistory' => $user->creditTransactions()->latest('id')->limit(5)->get(),
+            'refundRequests' => $user->refundRequests()->with(['invoice', 'order'])->latest('id')->limit(10)->get(),
+            'transfers' => DomainTransfer::where('user_id', $user->id)->latest('id')->limit(10)->get(),
         ]);
     }
 }

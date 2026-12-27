@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\ArticleController;
 use App\Http\Controllers\Admin\CannedReplyController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DiscountController as AdminDiscountController;
+use App\Http\Controllers\Admin\EmailLogController as AdminEmailLogController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
 use App\Http\Controllers\Admin\HealthController;
@@ -16,9 +17,12 @@ use App\Http\Controllers\Admin\InvoiceController as AdminInvoiceController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\RenewalReminderController as AdminRenewalReminderController;
+use App\Http\Controllers\Admin\SearchController as AdminSearchController;
 use App\Http\Controllers\Admin\SettingsController as AdminSettingsController;
 use App\Http\Controllers\Admin\TicketController as AdminTicketController;
+use App\Http\Controllers\Admin\TransferController as AdminTransferController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\NewPasswordController;
@@ -33,12 +37,14 @@ use App\Http\Controllers\PlanChangeController;
 use App\Http\Controllers\RenewalController;
 use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
+use App\Http\Controllers\DomainTransferController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingController;
 use App\Http\Controllers\HostingLoginController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\RefundController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
 
@@ -105,6 +111,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
     Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
 
+    Route::get('/domains/transfer', [DomainTransferController::class, 'create'])->name('domains.transfer.create');
+    Route::post('/domains/transfer', [DomainTransferController::class, 'store'])->middleware('throttle:10,1')->name('domains.transfer.store');
+    Route::post('/domains/{domain}/transfer-out', [DomainTransferController::class, 'requestOut'])->name('domains.transfer-out');
+    Route::post('/transfers/{transfer}/cancel', [DomainTransferController::class, 'cancel'])->name('transfers.cancel');
+
     Route::post('/domains/{domain}/renew', [RenewalController::class, 'domain'])->name('renewals.domain');
     Route::post('/orders/{order}/renew', [RenewalController::class, 'order'])->name('renewals.order');
     Route::get('/renew/{type}/{id}', [RenewalController::class, 'quick'])->whereIn('type', ['domain', 'hosting'])->middleware('signed')->name('renewals.quick');
@@ -116,11 +127,21 @@ Route::middleware('auth')->group(function () {
     Route::get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
     Route::post('/invoices/{invoice}/pay', [InvoiceController::class, 'pay'])->middleware('throttle:30,1')->name('invoices.pay');
     Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
+    Route::post('/invoices/{invoice}/refund', [RefundController::class, 'store'])->middleware('throttle:10,1')->name('refunds.store');
+    Route::post('/orders/{order}/cancel-request', [RefundController::class, 'cancelService'])->middleware('throttle:10,1')->name('orders.cancel-request');
+    Route::post('/refunds/{refundRequest}/withdraw', [RefundController::class, 'withdraw'])->name('refunds.withdraw');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::put('/profile/two-factor', [ProfileController::class, 'updateTwoFactor'])->name('profile.two-factor');
+    Route::post('/profile/totp/start', [ProfileController::class, 'startTotp'])->name('profile.totp.start');
+    Route::post('/profile/totp/confirm', [ProfileController::class, 'confirmTotp'])->name('profile.totp.confirm');
+    Route::post('/profile/totp/disable', [ProfileController::class, 'disableTotp'])->name('profile.totp.disable');
+    Route::post('/profile/totp/backup-codes', [ProfileController::class, 'newBackupCodes'])->name('profile.totp.backup-codes');
+    Route::get('/profile/export', [ProfileController::class, 'export'])->name('profile.export');
+    Route::post('/profile/delete-request', [ProfileController::class, 'requestDeletion'])->name('profile.delete-request');
+    Route::post('/profile/delete-request/cancel', [ProfileController::class, 'cancelDeletion'])->name('profile.delete-cancel');
 
     Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
     Route::get('/tickets/create', [TicketController::class, 'create'])->name('tickets.create');
@@ -135,6 +156,7 @@ Route::middleware('auth')->group(function () {
 // Admin panel (staff only; see EnsureAdmin for the role areas)
 Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/search', [AdminSearchController::class, 'index'])->name('search');
 
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/plans/create', [PlanController::class, 'create'])->name('plans.create');
@@ -168,7 +190,19 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
     Route::get('/customers/export', [CustomerController::class, 'export'])->name('customers.export');
+    Route::get('/customers/privacy', [CustomerController::class, 'privacy'])->name('customers.privacy');
+    Route::post('/customers/{user}/anonymize', [CustomerController::class, 'anonymize'])->name('customers.anonymize');
     Route::patch('/customers/{user}/role', [CustomerController::class, 'updateRole'])->name('customers.role');
+
+    Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds.index');
+    Route::post('/refunds/{refundRequest}/approve', [AdminRefundController::class, 'approve'])->name('refunds.approve');
+    Route::post('/refunds/{refundRequest}/decline', [AdminRefundController::class, 'decline'])->name('refunds.decline');
+
+    Route::get('/transfers', [AdminTransferController::class, 'index'])->name('transfers.index');
+    Route::post('/transfers/{transfer}/auth-code', [AdminTransferController::class, 'authCode'])->name('transfers.auth-code');
+    Route::post('/transfers/{transfer}/status', [AdminTransferController::class, 'updateStatus'])->name('transfers.status');
+
+    Route::get('/emails', [AdminEmailLogController::class, 'index'])->name('emails.index');
 
     Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/export', [AdminInvoiceController::class, 'export'])->name('invoices.export');

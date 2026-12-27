@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\IntegrationException;
 use App\Models\Invoice;
+use App\Models\RefundRequest;
 use App\Services\PolarClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,9 +19,23 @@ class InvoiceController extends Controller
 
         $invoice->load(['user', 'orders']);
 
+        $isOwner = $invoice->user_id === $request->user()->id;
+        $openRefund = RefundRequest::where('invoice_id', $invoice->id)
+            ->where('type', 'refund')
+            ->whereIn('status', ['pending', 'approved'])
+            ->latest('id')
+            ->first();
+
         return view('invoices.show', [
             'invoice' => $invoice,
             'polarReady' => $polar->configured() && $polar->productIdFor($invoice) !== null,
+            'openRefund' => $openRefund,
+            'canRefund' => $isOwner
+                && $invoice->status === 'paid'
+                && $invoice->paid_at !== null
+                && $invoice->paid_at->gte(now()->subDays(30))
+                && blank($invoice->credit_note_number)
+                && $openRefund === null,
         ]);
     }
 

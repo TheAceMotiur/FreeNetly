@@ -33,9 +33,10 @@ class AuthenticatedSessionController extends Controller
 
         $user = $request->user();
 
-        // Staff accounts always use a second step: a 6-digit code sent by email.
-        // Customers can turn the same step on in Profile.
-        if ($user->isStaff() || $user->two_factor_login) {
+        // Staff accounts always use a second step. An authenticator app is used
+        // when it is set up; otherwise a 6-digit code goes by email. Customers
+        // can turn either step on in Profile.
+        if ($user->isStaff() || $user->two_factor_login || $user->hasTotp()) {
             $intended = $request->session()->pull('url.intended');
             $remember = $request->boolean('remember');
 
@@ -48,6 +49,14 @@ class AuthenticatedSessionController extends Controller
                 'login.pending_intended' => $intended,
             ]);
 
+            if ($user->hasTotp()) {
+                $request->session()->put('login.pending_method', 'totp');
+
+                return redirect()->route('login.code')
+                    ->with('status', 'Enter the 6-digit code from your authenticator app, or one of your backup codes.');
+            }
+
+            $request->session()->put('login.pending_method', 'email');
             $user->sendLoginCode();
 
             return redirect()->route('login.code')
@@ -65,15 +74,21 @@ class AuthenticatedSessionController extends Controller
             return redirect()->route('login');
         }
 
-        return view('auth.login-code');
+        return view('auth.login-code', [
+            'method' => (string) $request->session()->get('login.pending_method', 'email'),
+        ]);
     }
 
     public function verifyCode(Request $request): RedirectResponse
     {
+        $method = (string) $request->session()->get('login.pending_method', 'email');
+        $totp = $method === 'totp';
+
         $data = $request->validate([
-            'code' => ['required', 'string', 'size:6'],
+            'code' => $totp ? ['required', 'string', 'max:32'] : ['required', 'string', 'size:6'],
         ], [
             'code.size' => 'Enter the 6-digit code from the email.',
+            'code.max' => 'Enter the 6-digit code from your app, or one backup code.',
         ]);
 
         $userId = $request->session()->get('login.pending_user');
@@ -83,15 +98,24 @@ class AuthenticatedSessionController extends Controller
             return redirect()->route('login')->with('error', 'Your login expired. Enter your email and password again.');
         }
 
-        if (! $user->verifyLoginCode($data['code'])) {
-            return back()->withErrors(['code' => 'This code is wrong or expired. Check the email, or log in again to get a new code.']);
+        $ok = $totp
+            ? $user->verifySecondFactor($data['code'])
+            : $user->verifyLoginCode($data['code']);
+
+        if (! $ok) {
+            return back()->withErrors(['code' => $totp
+                ? 'This code is wrong or was used before. Check your authenticator app, or use a backup code.'
+                : 'This code is wrong or expired. Check the email, or log in again to get a new code.']);
         }
 
         $intended = $request->session()->pull('login.pending_intended');
         $remember = (bool) $request->session()->pull('login.pending_remember');
 
-        $request->session()->forget('login.pending_user');
-        $user->clearLoginCode();
+        $request->session()->forget(['login.pending_user', 'login.pending_method']);
+
+        if (! $totp) {
+            $user->clearLoginCode();
+        }
 
         $this->completeLogin($request, $user, $remember);
 

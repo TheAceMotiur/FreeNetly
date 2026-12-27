@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\InvoicePayment;
 use App\Services\ResellerClubClient;
 use App\Support\Cart;
+use App\Support\Credit;
 use App\Support\Notifier;
 use App\Support\Promo;
 use App\Support\Tax;
@@ -53,6 +54,9 @@ class CartController extends Controller
             session()->now('error', $notice);
         }
 
+        $credit = $request->user() ? Credit::balance($request->user()) : 0.0;
+        $total = Cart::total();
+
         return view('cart.index', [
             'cart' => Cart::all(),
             'subtotal' => Cart::subtotal(),
@@ -61,7 +65,10 @@ class CartController extends Controller
             'taxLabel' => Tax::label(),
             'taxRate' => Tax::rate(),
             'coupon' => Cart::coupon(),
-            'total' => Cart::total(),
+            'total' => $total,
+            'credit' => $credit,
+            'creditUse' => round(min($credit, $total), 2),
+            'payable' => round(max(0.0, $total - min($credit, $total)), 2),
         ]);
     }
 
@@ -228,6 +235,9 @@ class CartController extends Controller
             session()->now('error', $notice);
         }
 
+        $credit = $request->user() ? Credit::balance($request->user()) : 0.0;
+        $total = Cart::total();
+
         return view('cart.checkout', [
             'cart' => $cart,
             'subtotal' => Cart::subtotal(),
@@ -236,7 +246,10 @@ class CartController extends Controller
             'taxLabel' => Tax::label(),
             'taxRate' => Tax::rate(),
             'coupon' => Cart::coupon(),
-            'total' => Cart::total(),
+            'total' => $total,
+            'credit' => $credit,
+            'creditUse' => round(min($credit, $total), 2),
+            'payable' => round(max(0.0, $total - min($credit, $total)), 2),
             'needsContact' => ! empty($cart['domains']),
             'years' => (int) config('domains.registration_years', 1),
             'guest' => $request->user() === null,
@@ -463,11 +476,18 @@ class CartController extends Controller
                 $tax = Tax::on(round($total - $discount, 2));
                 $amount = round($total - $discount + $tax, 2);
 
+                // Account credit comes off the invoice total. Lock the user row so
+                // two checkouts cannot spend the same credit twice.
+                $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+                $creditUsed = $lockedUser ? round(min(Credit::balance($lockedUser), $amount), 2) : 0.0;
+                $amount = round($amount - $creditUsed, 2);
+
                 $invoice = Invoice::create([
                     'user_id' => $user->id,
                     'number' => 'TMP-'.Str::uuid(),
                     'amount' => $amount,
                     'discount' => $discount,
+                    'credit_used' => $creditUsed,
                     'coupon_code' => $couponCode,
                     'tax_rate' => Tax::rate(),
                     'tax_amount' => $tax,
@@ -479,6 +499,10 @@ class CartController extends Controller
                 $invoice->update([
                     'number' => 'INV-'.now()->format('Ym').'-'.str_pad((string) $invoice->id, 4, '0', STR_PAD_LEFT),
                 ]);
+
+                if ($creditUsed > 0 && $lockedUser) {
+                    Credit::useLocked($lockedUser, $creditUsed, $invoice);
+                }
 
                 $orders = [];
 
@@ -579,10 +603,11 @@ class CartController extends Controller
         $accountNote = $guestAccount ? ' Your account is created and logged in. We sent a verification link to '.$guestAccount->email.'.' : '';
 
         if ((float) $invoice->amount <= 0) {
-            $payments->markPaid($invoice, 'other', 'Promo code '.($invoice->coupon_code ?? ''));
+            $cover = (float) $invoice->credit_used > 0 ? 'Your account credit' : 'The promo code';
+            $payments->markPaid($invoice, (float) $invoice->credit_used > 0 ? 'credit' : 'other', 'Promo code '.($invoice->coupon_code ?? ''));
 
             return redirect()->route('invoices.show', $invoice->refresh())
-                ->with('status', 'Your order is placed. The promo code covered the full amount, so invoice '.$invoice->number.' is paid.'.$accountNote);
+                ->with('status', 'Your order is placed. '.$cover.' covered the full amount, so invoice '.$invoice->number.' is paid.'.$accountNote);
         }
 
         foreach ($orders as $order) {

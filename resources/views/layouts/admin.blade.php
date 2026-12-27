@@ -26,6 +26,10 @@
                 <span class="brand-mark">/</span> OneNetly <span class="admin-tag">Admin</span>
             </a>
 
+            <form method="GET" action="{{ route('admin.search') }}" style="margin: 0 0 12px;">
+                <input type="search" name="q" value="{{ request()->routeIs('admin.search') ? request('q') : '' }}" class="input" placeholder="Search everything" aria-label="Search everything" style="width: 100%; font-size: 13px; padding: 8px 10px;">
+            </form>
+
             <nav class="admin-nav" aria-label="Admin">
                 <span class="group-label">Overview</span>
                 <a href="{{ route('admin.dashboard') }}" class="admin-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">Dashboard</a>
@@ -39,6 +43,8 @@
                 <a href="{{ route('admin.hosting-accounts.index') }}" class="admin-link {{ request()->routeIs('admin.hosting-accounts.*') ? 'active' : '' }}">Hosting accounts</a>
                 <a href="{{ route('admin.customers.index') }}" class="admin-link {{ request()->routeIs('admin.customers.*') ? 'active' : '' }}">Customers</a>
                 <a href="{{ route('admin.invoices.index') }}" class="admin-link {{ request()->routeIs('admin.invoices.*') ? 'active' : '' }}">Invoices</a>
+                <a href="{{ route('admin.refunds.index') }}" class="admin-link {{ request()->routeIs('admin.refunds.*') ? 'active' : '' }}">Refund requests</a>
+                <a href="{{ route('admin.transfers.index') }}" class="admin-link {{ request()->routeIs('admin.transfers.*') ? 'active' : '' }}">Domain transfers</a>
                 <a href="{{ route('admin.tickets.index') }}" class="admin-link {{ request()->routeIs('admin.tickets.*') ? 'active' : '' }}">Tickets</a>
                 <a href="{{ route('admin.discounts.index') }}" class="admin-link {{ request()->routeIs('admin.discounts.*') ? 'active' : '' }}">Promo codes</a>
                 <a href="{{ route('admin.articles.index') }}" class="admin-link {{ request()->routeIs('admin.articles.*') ? 'active' : '' }}">Help articles</a>
@@ -47,6 +53,7 @@
                 <span class="group-label">System</span>
                 <a href="{{ route('admin.health.index') }}" class="admin-link {{ request()->routeIs('admin.health.*') ? 'active' : '' }}">Health &amp; backups</a>
                 <a href="{{ route('admin.activity.index') }}" class="admin-link {{ request()->routeIs('admin.activity.*') ? 'active' : '' }}">Activity log</a>
+                <a href="{{ route('admin.emails.index') }}" class="admin-link {{ request()->routeIs('admin.emails.*') ? 'active' : '' }}">Email log</a>
                 <a href="{{ route('admin.integrations.index') }}" class="admin-link {{ request()->routeIs('admin.integrations.*') ? 'active' : '' }}">Integrations</a>
                 <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">Settings</a>
             </nav>

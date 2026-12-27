@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Mail\AdminLoginCode;
+use App\Support\TwoFactor;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -39,6 +40,12 @@ class User extends Authenticatable implements MustVerifyEmail
         'two_factor_code',
         'two_factor_expires_at',
         'two_factor_login',
+        'two_factor_secret',
+        'two_factor_confirmed_at',
+        'two_factor_backup_codes',
+        'credit_balance',
+        'deletion_requested_at',
+        'anonymized_at',
         'last_login_at',
         'last_login_ip',
         'referral_code',
@@ -53,6 +60,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'password',
         'remember_token',
         'two_factor_code',
+        'two_factor_secret',
+        'two_factor_backup_codes',
     ];
 
     /**
@@ -66,6 +75,12 @@ class User extends Authenticatable implements MustVerifyEmail
             'is_admin' => 'boolean',
             'two_factor_expires_at' => 'datetime',
             'two_factor_login' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_confirmed_at' => 'datetime',
+            'two_factor_backup_codes' => 'array',
+            'credit_balance' => 'decimal:2',
+            'deletion_requested_at' => 'datetime',
+            'anonymized_at' => 'datetime',
             'last_login_at' => 'datetime',
             'referral_rewarded_at' => 'datetime',
         ];
@@ -152,6 +167,71 @@ class User extends Authenticatable implements MustVerifyEmail
     public function clearLoginCode(): void
     {
         $this->forceFill(['two_factor_code' => null, 'two_factor_expires_at' => null])->save();
+    }
+
+    /**
+     * True when the user set up an authenticator app (TOTP).
+     */
+    public function hasTotp(): bool
+    {
+        return filled($this->two_factor_secret) && $this->two_factor_confirmed_at !== null;
+    }
+
+    /**
+     * Check a code from an authenticator app, or a backup code. A used backup
+     * code is removed so it works only one time.
+     */
+    public function verifySecondFactor(string $code): bool
+    {
+        $code = trim($code);
+
+        if ($this->hasTotp() && TwoFactor::verify((string) $this->two_factor_secret, $code)) {
+            return true;
+        }
+
+        return $this->consumeBackupCode($code);
+    }
+
+    /**
+     * Check a backup code and remove it when it matches.
+     */
+    public function consumeBackupCode(string $code): bool
+    {
+        $key = TwoFactor::normalizeBackupCode($code);
+
+        if ($key === '') {
+            return false;
+        }
+
+        $codes = $this->two_factor_backup_codes ?? [];
+        $remaining = [];
+        $matched = false;
+
+        foreach ((array) $codes as $stored) {
+            if (! $matched && is_string($stored) && hash_equals($stored, TwoFactor::hashBackupCode($key))) {
+                $matched = true;
+
+                continue;
+            }
+
+            $remaining[] = $stored;
+        }
+
+        if ($matched) {
+            $this->forceFill(['two_factor_backup_codes' => $remaining])->save();
+        }
+
+        return $matched;
+    }
+
+    public function creditTransactions(): HasMany
+    {
+        return $this->hasMany(CreditTransaction::class);
+    }
+
+    public function refundRequests(): HasMany
+    {
+        return $this->hasMany(RefundRequest::class);
     }
 
     public function orders(): HasMany

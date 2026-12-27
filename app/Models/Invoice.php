@@ -15,6 +15,7 @@ class Invoice extends Model
         'card' => 'Card',
         'paypal' => 'PayPal',
         'polar' => 'Polar',
+        'credit' => 'Account credit',
         'cash' => 'Cash',
         'other' => 'Other',
     ];
@@ -25,6 +26,7 @@ class Invoice extends Model
         'amount',
         'discount',
         'coupon_code',
+        'credit_used',
         'status',
         'due_date',
         'paid_at',
@@ -51,6 +53,7 @@ class Invoice extends Model
         return [
             'amount' => 'decimal:2',
             'discount' => 'decimal:2',
+            'credit_used' => 'decimal:2',
             'due_date' => 'date',
             'paid_at' => 'datetime',
             'cancelled_at' => 'datetime',
@@ -146,7 +149,8 @@ class Invoice extends Model
                         ? $original->renews_at->copy()
                         : now();
 
-                    $original->update(['renews_at' => $base->addMonth()]);
+                    // A new paid month resets the auto-renew notice for the next charge.
+                    $original->update(['renews_at' => $base->addMonth(), 'auto_renew_noticed_at' => null]);
 
                     if ($order->hosting_plan_id === null) {
                         $order->hosting_plan_id = $original->hosting_plan_id;

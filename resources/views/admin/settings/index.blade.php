@@ -115,9 +115,9 @@
                 <p class="hint">0 turns tax off. Prices stay as shown; tax is added on top at checkout and on renewal invoices.</p>
             </div>
             <div class="field">
-                <label for="referral_reward">Referral coupon value (USD)</label>
+                <label for="referral_reward">Referral credit value (USD)</label>
                 <input class="input" id="referral_reward" name="referral_reward" type="number" step="0.01" min="0" max="500" value="{{ old('referral_reward', $referralReward) }}">
-                <p class="hint">The one-time coupon a customer gets when a friend places a first paid order. 0 turns rewards off.</p>
+                <p class="hint">Account credit a customer gets when a friend places a first paid order. The credit comes off their next invoice. 0 turns rewards off.</p>
             </div>
             <div class="field full">
                 <label class="check">
@@ -125,6 +125,13 @@
                     Suspend hosting automatically on day 7 of an unpaid renewal invoice
                 </label>
                 <p class="hint">When it is off, overdue customers still get notices on day 1, 3 and 7, but no service is suspended. A paid invoice turns the service back on.</p>
+            </div>
+            <div class="field full">
+                <label class="check">
+                    <input type="checkbox" name="staff_digest" value="1" @checked(old('staff_digest', $staffDigest ?? true))>
+                    Send the daily staff digest email
+                </label>
+                <p class="hint">One email each morning to admins, support and billing staff: new tickets, paid orders, stuck payments, refund requests and open domain transfers.</p>
             </div>
         </div>
         <div class="form-actions">

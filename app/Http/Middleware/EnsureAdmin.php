@@ -23,6 +23,8 @@ class EnsureAdmin
             'admin.customers.export',
             'admin.health.',
             'admin.canned-replies.',
+            'admin.search',
+            'admin.emails.',
         ],
         'billing' => [
             'admin.dashboard',
@@ -40,6 +42,10 @@ class EnsureAdmin
             'admin.customers.export',
             'admin.health.',
             'admin.canned-replies.',
+            'admin.search',
+            'admin.emails.',
+            'admin.refunds.',
+            'admin.transfers.',
         ],
     ];
 

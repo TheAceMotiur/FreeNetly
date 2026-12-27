@@ -9,7 +9,10 @@
         <h1>Customers.</h1>
         <p>All accounts. Set the role: Customer, Support (tickets and help articles), Billing (orders, invoices, plans, promo codes) or Administrator (everything).</p>
     </div>
-    <a href="{{ route('admin.customers.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    <div class="actions">
+        <a href="{{ route('admin.customers.privacy') }}" class="btn btn-outline btn-sm">Delete requests</a>
+        <a href="{{ route('admin.customers.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    </div>
 </div>
 
 <form method="GET" action="{{ route('admin.customers.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">

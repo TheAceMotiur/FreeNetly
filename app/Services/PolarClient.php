@@ -250,6 +250,35 @@ class PolarClient
     }
 
     /**
+     * Refund (part of) a paid Polar order. The amount is in cents and excludes
+     * tax, as Polar expects. Returns the refund record.
+     *
+     * @return array<string, mixed>
+     */
+    public function refundOrder(string $orderId, int $amountCents, string $reason = 'customer_request', ?string $comment = null): array
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('Polar is not set up. Add the Polar access token in Admin → Integrations.');
+        }
+
+        if ($orderId === '' || $amountCents < 1) {
+            throw new IntegrationException('The refund needs a Polar order id and an amount above zero.');
+        }
+
+        $payload = [
+            'order_id' => $orderId,
+            'reason' => $reason,
+            'amount' => $amountCents,
+        ];
+
+        if ($comment !== null && trim($comment) !== '') {
+            $payload['comment'] = trim($comment);
+        }
+
+        return $this->send('POST', '/v1/refunds/', $payload);
+    }
+
+    /**
      * Cancel a Polar subscription immediately.
      */
     public function cancelSubscription(string $id): void

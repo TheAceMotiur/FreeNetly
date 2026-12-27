@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\IntegrationException;
 use App\Models\Domain;
+use App\Models\DomainTransfer;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Activity;
@@ -194,11 +195,15 @@ class InvoicePayment
     {
         $domain = Domain::where('order_id', $order->id)->first();
         $note = null;
+        $isTransfer = ! empty($meta['transfer']);
+        $years = max(1, (int) ($meta['years'] ?? config('domains.registration_years', 1)));
 
         if ($this->resellerclub->configured()
             && ! (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id']))) {
             if (! $domain) {
-                throw new IntegrationException('The reserved domain record is missing. Release the order and buy the domain again.');
+                throw new IntegrationException($isTransfer
+                    ? 'The domain record for this transfer is missing. Ask the customer to start the transfer again.'
+                    : 'The reserved domain record is missing. Release the order and buy the domain again.');
             }
 
             $contact = $meta['contact'] ?? null;
@@ -207,33 +212,69 @@ class InvoicePayment
                 throw new IntegrationException('The order has no registrant contact details.');
             }
 
-            $years = max(1, (int) ($meta['years'] ?? config('domains.registration_years', 1)));
-
-            $result = $this->resellerclub->register($order->user, $contact, $domain->name, $years, $order);
-
-            $meta['registrar'] = 'resellerclub';
-            $meta['registrar_result'] = $result;
-            $note = 'The domain '.$domain->name.' is registered at ResellerClub.';
+            if ($isTransfer) {
+                $result = $this->resellerclub->transfer($order->user, $contact, $domain->name, $years, $meta['auth_code'] ?? null, $order);
+                $meta['registrar'] = 'resellerclub';
+                $meta['registrar_result'] = $result;
+                $note = 'The transfer of '.$domain->name.' is sent to ResellerClub. It can take up to 5 days.';
+            } else {
+                $result = $this->resellerclub->register($order->user, $contact, $domain->name, $years, $order);
+                $meta['registrar'] = 'resellerclub';
+                $meta['registrar_result'] = $result;
+                $note = 'The domain '.$domain->name.' is registered at ResellerClub.';
+            }
         }
 
         if ($domain) {
-            $years = (int) ($meta['years'] ?? config('domains.registration_years', 1));
-            $update = [
-                'status' => 'active',
-                'registered_at' => $domain->registered_at ?? now(),
-                'expires_at' => now()->addYears($years),
-            ];
+            if ($isTransfer) {
+                $update = [
+                    'status' => 'transferring',
+                    'transfer_status' => 'in_progress',
+                    'transfer_requested_at' => $domain->transfer_requested_at ?? now(),
+                    'expires_at' => $domain->expires_at ?? now()->addYears($years),
+                ];
 
-            if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
-                $update['registrar'] = 'resellerclub';
-                $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
+                if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
+                    $update['registrar'] = 'resellerclub';
+                    $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
+                }
+
+                $domain->update($update);
+
+                $transfer = DomainTransfer::where('order_id', $order->id)->first();
+
+                if ($transfer) {
+                    $transfer->update(array_filter([
+                        'status' => ($meta['registrar'] ?? null) === 'resellerclub' ? 'submitted' : 'in_progress',
+                        'registrar' => $meta['registrar'] ?? 'manual',
+                        'registrar_order_id' => $meta['registrar_result']['order_id'] ?? null,
+                        'message' => $note,
+                    ], fn ($value) => $value !== null));
+                }
+            } else {
+                $update = [
+                    'status' => 'active',
+                    'registered_at' => $domain->registered_at ?? now(),
+                    'expires_at' => now()->addYears($years),
+                ];
+
+                if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
+                    $update['registrar'] = 'resellerclub';
+                    $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
+                }
+
+                $domain->update($update);
             }
-
-            $domain->update($update);
         }
 
         $order->update(['status' => 'active', 'meta' => $meta]);
 
-        return $note ?? 'The domain order for '.($order->domain ?? 'your domain').' is active.';
+        if ($note !== null) {
+            return $note;
+        }
+
+        return $isTransfer
+            ? 'The transfer of '.($order->domain ?? 'your domain').' is in progress. We update you when it completes.'
+            : 'The domain order for '.($order->domain ?? 'your domain').' is active.';
     }
 }

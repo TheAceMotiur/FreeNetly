@@ -164,10 +164,19 @@
                         <span class="mono">${{ number_format($tax, 2) }}</span>
                     </div>
                 @endif
+                @if (($creditUse ?? 0) > 0)
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <span class="muted">Account credit</span>
+                        <span class="mono">-${{ number_format($creditUse, 2) }}</span>
+                    </div>
+                @endif
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                     <span class="muted" style="font-size: 14px;">Total</span>
-                    <span class="mono" style="font-size: 22px;">${{ number_format($total, 2) }}</span>
+                    <span class="mono" style="font-size: 22px;">${{ number_format($payable ?? $total, 2) }}</span>
                 </div>
+                @if (($credit ?? 0) > 0)
+                    <p class="hint" style="margin-top: 8px;">Your ${{ number_format($credit, 2) }} account credit comes off this invoice when you place the order.</p>
+                @endif
 
                 <div style="margin-top: 16px;">
                     @if ($coupon)

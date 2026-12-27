@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AccountDeletion;
 use App\Support\Activity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -82,6 +83,48 @@ class CustomerController extends Controller
         ]);
 
         return back()->with('status', $user->name.' is now '.$user->roleLabel().'.');
+    }
+
+    /**
+     * Accounts that asked to be deleted, plus accounts already deleted.
+     */
+    public function privacy(): View
+    {
+        return view('admin.customers.privacy', [
+            'pending' => User::whereNotNull('deletion_requested_at')->orderBy('deletion_requested_at')->get(),
+            'deleted' => User::whereNotNull('anonymized_at')->latest('anonymized_at')->limit(20)->get(),
+        ]);
+    }
+
+    /**
+     * Delete the personal details of a customer after they asked for it.
+     */
+    public function anonymize(Request $request, User $user): RedirectResponse
+    {
+        if (! $request->user()->isAdmin()) {
+            return back()->with('error', 'Only an administrator can delete a customer account.');
+        }
+
+        if ($user->isStaff() || $user->id === $request->user()->id) {
+            return back()->with('error', 'Staff accounts cannot be deleted here.');
+        }
+
+        if ($user->anonymized_at) {
+            return back()->with('status', $user->name.' is already deleted.');
+        }
+
+        if (! $user->deletion_requested_at) {
+            return back()->with('error', 'This customer did not ask to delete the account.');
+        }
+
+        $name = $user->name;
+        $result = AccountDeletion::anonymize($user);
+
+        Activity::log('customer.anonymized', 'Deleted the account of '.$name.' on customer request.', ['user_id' => $user->id], [
+            'status' => ['old' => 'active', 'new' => 'deleted'],
+        ]);
+
+        return back()->with('status', $name.' is deleted. Personal details are removed, '.$result['orders'].' service(s) and '.$result['tickets'].' ticket(s) are closed, and '.$result['accounts'].' hosting account(s) are marked suspended.');
     }
 
     /**

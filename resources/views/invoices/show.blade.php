@@ -48,9 +48,10 @@
 
 <section class="section-tight">
     <div class="wrap">
-        @php($subtotal = $invoice->orders->sum(fn ($order) => (float) $order->amount))
-
-        @php($business = \App\Support\Tax::business())
+        @php
+            $subtotal = $invoice->orders->sum(fn ($order) => (float) $order->amount);
+            $business = \App\Support\Tax::business();
+        @endphp
         <div class="card invoice-card">
             <div style="display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; align-items: flex-start;">
                 <div>
@@ -171,6 +172,13 @@
                     </div>
                 @endif
 
+                @if ((float) $invoice->credit_used > 0)
+                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <span class="muted">Account credit</span>
+                        <span class="mono">-${{ number_format((float) $invoice->credit_used, 2) }}</span>
+                    </div>
+                @endif
+
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
                     <span class="muted" style="font-size: 14px;">Total due</span>
                     <span class="mono" style="font-size: 22px;">${{ number_format((float) $invoice->amount, 2) }}</span>
@@ -187,6 +195,38 @@
 
             <p class="hint" style="margin-top: 22px;">Questions about this invoice? Open a support ticket from your dashboard.</p>
         </div>
+
+        @if (($openRefund ?? null) && $invoice->user_id === auth()->id())
+            <div class="card no-print" style="max-width: 820px; margin-top: 22px;">
+                <span class="eyebrow">Refund request</span>
+                <p class="hint" style="margin-top: 8px;">You asked for a refund on {{ $openRefund->created_at->format('M j, Y') }}. Status: <b>{{ $openRefund->statusLabel() }}</b>. We reply by email.</p>
+                @if ($openRefund->admin_note)
+                    <p class="hint" style="margin-top: 8px;">Message from our team: {{ $openRefund->admin_note }}</p>
+                @endif
+                @if ($openRefund->isPending())
+                    <form method="POST" action="{{ route('refunds.withdraw', $openRefund) }}" style="margin-top: 12px;">
+                        @csrf
+                        <button type="submit" class="btn btn-outline btn-sm">Withdraw request</button>
+                    </form>
+                @endif
+            </div>
+        @elseif ($canRefund ?? false)
+            <div class="card no-print" style="max-width: 820px; margin-top: 22px;">
+                <span class="eyebrow">Money-back promise</span>
+                <p class="hint" style="margin-top: 8px;">Not happy? Ask for a full refund of ${{ number_format((float) $invoice->amount, 2) }} within 30 days of payment. Our team checks the request and sends the money back to your payment method.</p>
+                <form method="POST" action="{{ route('refunds.store', $invoice) }}" style="margin-top: 12px;">
+                    @csrf
+                    <div class="field">
+                        <label for="refund_reason">Why do you ask for a refund?</label>
+                        <textarea id="refund_reason" name="reason" class="input" rows="2" maxlength="1000" required>{{ old('reason') }}</textarea>
+                        @error('reason') <p class="error-text">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="form-actions" style="margin-top: 10px;">
+                        <button type="submit" class="btn btn-outline btn-sm">Request a refund</button>
+                    </div>
+                </form>
+            </div>
+        @endif
 
         @if (auth()->user()->is_admin)
             @php

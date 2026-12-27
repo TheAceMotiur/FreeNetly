@@ -294,7 +294,7 @@ class MoneyPathsTest extends TestCase
         $response->assertRedirect(route('invoices.show', $invoice));
     }
 
-    public function test_referral_reward_creates_a_one_time_coupon_for_the_referrer(): void
+    public function test_referral_reward_adds_account_credit_for_the_referrer(): void
     {
         $referrer = $this->makeUser(['referral_code' => 'FRIEND01']);
         $friend = $this->makeUser(['referred_by' => $referrer->id]);
@@ -311,12 +311,15 @@ class MoneyPathsTest extends TestCase
         app(InvoicePayment::class)->markPaid($invoice, 'other', 'test');
 
         $this->assertNotNull($friend->fresh()->referral_rewarded_at);
-
-        $coupon = Coupon::where('code', 'like', 'REF-%')->first();
-        $this->assertNotNull($coupon);
-        $this->assertSame('5.00', (string) $coupon->value);
-        $this->assertSame(1, $coupon->max_uses);
-        $this->assertTrue($coupon->is_active);
+        $this->assertSame('5.00', (string) $referrer->fresh()->credit_balance);
+        $this->assertDatabaseHas('credit_transactions', [
+            'user_id' => $referrer->id,
+            'amount' => 5.00,
+            'type' => 'referral',
+            'referred_user_id' => $friend->id,
+        ]);
+        $this->assertSame(0, Coupon::where('code', 'like', 'REF-%')->count());
+        Mail::assertSent(\App\Mail\ReferralReward::class, fn ($mail) => $mail->hasTo($referrer->email) && $mail->amount === 5.0);
     }
 
     public function test_dunning_sends_one_notice_per_stage(): void

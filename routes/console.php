@@ -28,3 +28,9 @@ Schedule::command('backup:run')->dailyAt('02:00');
 
 // Check hosting disk usage and warn customers at 80% and 90%.
 Schedule::command('usage:check')->dailyAt('08:00');
+
+// Email customers before an auto-renew charge is taken.
+Schedule::command('orders:auto-renew-notice')->dailyAt('08:30')->withoutOverlapping();
+
+// One daily email to staff with tickets, paid orders and open requests.
+Schedule::command('staff:digest')->dailyAt('07:00')->withoutOverlapping();

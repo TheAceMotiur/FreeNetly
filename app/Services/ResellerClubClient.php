@@ -152,6 +152,79 @@ class ResellerClubClient
     }
 
     /**
+     * Transfer a domain name in from another registrar. The domain must be
+     * unlocked at the current registrar. ResellerClub sends a transfer
+     * approval email to the admin contact; the transfer can take up to 5 days.
+     *
+     * @param  array<string, string>  $contact
+     * @return array{customer_id: string, contact_id: string, order_id: string}
+     */
+    public function transfer(User $user, array $contact, string $fullDomain, int $years, ?string $authCode = null, ?Order $order = null): array
+    {
+        [$name, $tld] = array_pad(explode('.', strtolower(trim($fullDomain)), 2), 2, '');
+
+        if ($name === '' || $tld === '') {
+            throw new IntegrationException('The domain name '.$fullDomain.' is not valid for a transfer.');
+        }
+
+        $customerId = (string) ($user->resellerclub_customer_id ?? '');
+
+        if ($customerId === '') {
+            $customerId = $this->createCustomer($contact);
+            $user->forceFill(['resellerclub_customer_id' => $customerId])->save();
+        }
+
+        $contactId = $this->createContact($contact);
+
+        $params = [
+            'domain-name' => $name,
+            'tlds' => $tld,
+            'ns' => $this->nameservers(),
+            'customer-id' => $customerId,
+            'reg-contact-id' => $contactId,
+            'admin-contact-id' => $contactId,
+            'tech-contact-id' => $contactId,
+            'billing-contact-id' => $contactId,
+            'invoice-option' => (string) config('resellerclub.invoice_option', 'NoInvoice'),
+            'protect-privacy' => 'false',
+        ];
+
+        if ($authCode !== null && trim($authCode) !== '') {
+            $params['auth-code'] = trim($authCode);
+        }
+
+        if ($order !== null) {
+            $params['order-id'] = 'onenetly-transfer-'.$order->id;
+        }
+
+        $response = $this->request('POST', 'domains/transfer.json', $params);
+
+        $orderId = $response['entityid'] ?? $response['orderid'] ?? null;
+
+        if ($orderId === null || $orderId === '') {
+            throw new IntegrationException('ResellerClub did not return an order id for the transfer of '.$fullDomain.'.');
+        }
+
+        return [
+            'customer_id' => $customerId,
+            'contact_id' => $contactId,
+            'order_id' => (string) $orderId,
+        ];
+    }
+
+    /**
+     * Submit the transfer auth code for an inbound transfer that is waiting
+     * for it. ResellerClub accepts the code and the transfer continues.
+     */
+    public function submitTransferAuthCode(string $registrarOrderId, string $authCode): void
+    {
+        $this->request('POST', 'domains/transfer/submit-auth-code.json', [
+            'order-id' => $registrarOrderId,
+            'auth-code' => $authCode,
+        ]);
+    }
+
+    /**
      * @param  array<string, string>  $contact
      */
     private function createCustomer(array $contact): string

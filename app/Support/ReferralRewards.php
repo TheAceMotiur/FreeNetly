@@ -2,15 +2,13 @@
 
 namespace App\Support;
 
-use App\Models\Coupon;
 use App\Models\Invoice;
 use App\Models\User;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Gives the referring customer a one-time cart coupon when a friend they
- * invited pays their first invoice.
+ * Gives the referring customer account credit when a friend they invited
+ * pays their first invoice. The credit is applied to the next order.
  */
 class ReferralRewards
 {
@@ -40,31 +38,16 @@ class ReferralRewards
                 return;
             }
 
-            $coupon = Coupon::create([
-                'code' => self::uniqueCode(),
-                'type' => 'fixed',
-                'value' => $amount,
-                'min_total' => null,
-                'expires_at' => now()->addDays(90)->toDateString(),
-                'max_uses' => 1,
-                'used_count' => 0,
-                'is_active' => true,
+            Credit::add($referrer, $amount, 'referral', 'Referral reward: '.$user->name.' placed a first order', [
+                'referred_user_id' => $user->id,
             ]);
 
             $user->forceFill(['referral_rewarded_at' => now()])->save();
 
-            Notifier::referralReward($referrer, $coupon, $user);
+            $referrer->refresh();
+            Notifier::referralReward($referrer, $amount, $user->name, Credit::balance($referrer));
         } catch (Throwable $exception) {
             report($exception);
         }
-    }
-
-    private static function uniqueCode(): string
-    {
-        do {
-            $code = 'REF-'.strtoupper(Str::random(6));
-        } while (Coupon::where('code', $code)->exists());
-
-        return $code;
     }
 }
