@@ -276,6 +276,71 @@ p {
     color: var(--muted);
 }
 
+/* Mobile menu: hidden on desktop. */
+.mobile-menu-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    flex-shrink: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.mobile-menu-btn:hover {
+    border-color: var(--border-focus);
+    background: var(--surface);
+}
+
+.mobile-panel {
+    display: none;
+    border-top: 1px solid var(--border-soft);
+    background: var(--bg);
+}
+
+.mobile-panel-inner {
+    display: grid;
+    gap: 2px;
+    padding: 12px clamp(16px, 2.6vw, 44px) 18px;
+    max-height: calc(100vh - 60px);
+    max-height: calc(100dvh - 60px);
+    overflow-y: auto;
+}
+
+.mobile-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.mobile-link:hover,
+.mobile-link.active {
+    background: var(--surface-2);
+}
+
+.mobile-actions {
+    display: flex;
+    gap: 10px;
+    margin: 8px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-soft);
+}
+
+.mobile-actions .btn {
+    flex: 1;
+}
+
 /* ---------- Buttons ---------- */
 
 .btn {
@@ -1564,28 +1629,15 @@ p {
 }
 
 @media (max-width: 720px) {
-    /* Header fits the phone: brand and buttons on row 1, links scroll on row 2. */
-    .nav {
-        height: auto;
-        min-height: 60px;
-        flex-wrap: wrap;
-        gap: 8px 10px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-    }
-    .nav-links {
-        display: flex;
-        order: 3;
-        width: 100%;
-        gap: 2px;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-    }
-    .nav-links::-webkit-scrollbar { display: none; }
-    .nav-link { white-space: nowrap; padding: 7px 10px; }
-    .nav-right { gap: 6px; }
+    /* Phone header: brand on the left, theme button and menu button on the right. */
+    .nav { height: 60px; gap: 10px; }
+    .nav-links { display: none; }
     .nav-user { display: none; }
+    .nav-right { gap: 8px; }
+    .nav-right > a,
+    .nav-right > form { display: none; }
+    .mobile-menu-btn { display: inline-flex; }
+    .mobile-panel:not([hidden]) { display: block; }
     .brand { font-size: 16px; }
     .hero { padding: 56px 0 48px; }
     .hero .lead { font-size: 16px; }
@@ -1609,12 +1661,12 @@ p {
     .tld-grid { grid-template-columns: 1fr; }
     .admin-stats { grid-template-columns: 1fr 1fr; }
     .wrap { padding: 0 14px; }
+    .mobile-panel-inner { padding-left: 14px; padding-right: 14px; }
     .admin-main { padding: 18px 14px 48px; }
     .footer-grid { grid-template-columns: 1fr; gap: 24px; }
     .stat { padding: 18px 10px; }
     .table th, .table td { padding: 10px 12px; }
     .card { padding: 16px; }
-    .nav-right .btn { padding: 7px 10px; }
     .filter-tabs, .admin-head { gap: 10px; }
 }
 
