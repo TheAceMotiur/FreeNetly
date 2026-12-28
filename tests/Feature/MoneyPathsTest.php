@@ -463,9 +463,7 @@ class MoneyPathsTest extends TestCase
             'freenetly.insecure' => false,
         ]);
 
-        $accountsCalls = 0;
-
-        Http::fake(function ($request) use (&$accountsCalls) {
+        Http::fake(function ($request) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
             if (str_contains($path, '/json-api/')) {
@@ -473,17 +471,15 @@ class MoneyPathsTest extends TestCase
             }
 
             if ($path === '/api/v1/accounts') {
-                $accountsCalls++;
-                $package = $accountsCalls === 1 ? ['id' => 1, 'name' => 'free'] : ['id' => 2, 'name' => 'starter'];
-
+                // The old panel has no package API: the account list confirms the web change.
                 return Http::response(['data' => [[
                     'id' => 55,
                     'domain' => 'upgrade.test',
                     'username' => 'upgrade1',
                     'name' => 'upgrade1',
                     'email' => 'x@example.test',
-                    'package_id' => $package['id'],
-                    'package' => $package,
+                    'package_id' => 2,
+                    'package' => ['id' => 2, 'name' => 'starter'],
                     'suspended_at' => null,
                 ]]]);
             }
@@ -655,23 +651,10 @@ class MoneyPathsTest extends TestCase
                 return Http::response(['metadata' => ['result' => 0, 'reason' => 'not found']], 404);
             }
 
-            if ($path === '/api/v1/accounts') {
-                return Http::response(['data' => [[
-                    'id' => 56,
-                    'domain' => 'api-upgrade.test',
-                    'username' => 'apiupgrade1',
-                    'name' => 'apiupgrade1',
-                    'email' => 'x@example.test',
-                    'package_id' => 1,
-                    'package' => ['id' => 1, 'name' => 'free'],
-                    'suspended_at' => null,
-                ]]]);
-            }
-
             if ($path === '/api/v1/accounts/56/package' && $request->method() === 'POST') {
                 return Http::response([
-                    'message' => 'The package of api-upgrade.test is changed to starter.',
-                    'data' => ['id' => 56, 'domain' => 'api-upgrade.test', 'package_id' => 2, 'package' => ['id' => 2, 'name' => 'starter']],
+                    'message' => 'The package of api-upgrade.test is changed to Starter.',
+                    'data' => ['id' => 56, 'domain' => 'api-upgrade.test', 'package_id' => 2, 'package' => ['id' => 2, 'name' => 'Starter']],
                 ]);
             }
 
@@ -685,7 +668,8 @@ class MoneyPathsTest extends TestCase
         app(InvoicePayment::class)->markPaid($invoice, 'polar', 'test-ref');
 
         $this->assertSame($starter->id, $order->fresh()->hosting_plan_id);
-        $this->assertSame('starter', HostingAccount::where('remote_id', '56')->first()->package);
+        // The local record takes the package name from the panel reply.
+        $this->assertSame('Starter', HostingAccount::where('remote_id', '56')->first()->package);
         $this->assertDatabaseHas('activity_logs', ['action' => 'order.plan_package']);
 
         Http::assertSent(fn ($request) => $request->method() === 'POST'
@@ -696,5 +680,6 @@ class MoneyPathsTest extends TestCase
         Http::assertNotSent(fn ($request) => str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/login'));
         Http::assertNotSent(fn ($request) => $request->method() === 'POST'
             && parse_url($request->url(), PHP_URL_PATH) === '/accounts/56/package');
+        Http::assertNotSent(fn ($request) => str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/api/v1/accounts'));
     }
 }

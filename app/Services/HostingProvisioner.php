@@ -151,21 +151,30 @@ class HostingProvisioner
             ];
         }
 
-        $account = $this->freenetly->findAccountByDomain($domain);
+        // The local record has the panel account id. Skip the account list
+        // read when it is there; fall back to the panel list when it is not.
+        $record = HostingAccount::whereRaw('lower(domain) = ?', [$domain])->first();
 
-        if (! $account) {
-            return $info + [
-                'status' => 'account_missing',
-                'domain' => $domain,
-                'message' => 'No panel account matches '.$domain.'. The plan changed, but the panel package did not change.',
-            ];
+        if ($record && trim((string) $record->remote_id) !== '') {
+            $id = trim((string) $record->remote_id);
+            $current = trim((string) $record->package);
+        } else {
+            $account = $this->freenetly->findAccountByDomain($domain);
+
+            if (! $account) {
+                return $info + [
+                    'status' => 'account_missing',
+                    'domain' => $domain,
+                    'message' => 'No panel account matches '.$domain.'. The plan changed, but the panel package did not change.',
+                ];
+            }
+
+            $id = (string) ($account['id'] ?? '');
+            $currentRaw = $account['package'] ?? '';
+            $current = is_array($currentRaw) ? (string) ($currentRaw['name'] ?? '') : (string) $currentRaw;
         }
 
-        $id = (string) ($account['id'] ?? '');
-        $currentRaw = $account['package'] ?? '';
-        $current = is_array($currentRaw) ? (string) ($currentRaw['name'] ?? '') : (string) $currentRaw;
-
-        if (strcasecmp(trim($current), $package) === 0) {
+        if (strcasecmp($current, $package) === 0) {
             $this->updateRecordPackage($id, $order->user_id, $package);
 
             return $info + [
@@ -178,7 +187,7 @@ class HostingProvisioner
         }
 
         try {
-            $this->freenetly->changePackage($id, $package);
+            $reply = $this->freenetly->changePackage($id, $package);
         } catch (IntegrationException $exception) {
             return $info + [
                 'status' => 'failed',
@@ -189,14 +198,35 @@ class HostingProvisioner
             ];
         }
 
-        $this->updateRecordPackage($id, $order->user_id, $package);
+        // Take the package and account id from the panel reply, so the local
+        // record matches the panel without another account list read.
+        $changedPackage = $package;
+        $remoteId = $id;
+        $replyAccount = $reply['account'] ?? null;
+
+        if (is_array($replyAccount)) {
+            $replyId = trim((string) ($replyAccount['id'] ?? ''));
+
+            if ($replyId !== '') {
+                $remoteId = $replyId;
+            }
+
+            $replyRaw = $replyAccount['package'] ?? '';
+            $replyName = is_array($replyRaw) ? trim((string) ($replyRaw['name'] ?? '')) : trim((string) $replyRaw);
+
+            if ($replyName !== '') {
+                $changedPackage = $replyName;
+            }
+        }
+
+        $this->updateRecordPackage($remoteId, $order->user_id, $changedPackage);
 
         return $info + [
             'status' => 'changed',
             'domain' => $domain,
-            'account_id' => $id,
-            'package' => $package,
-            'message' => 'Hosting account '.$domain.' uses the '.$package.' package on the panel now.',
+            'account_id' => $remoteId,
+            'package' => $changedPackage,
+            'message' => 'Hosting account '.$domain.' uses the '.$changedPackage.' package on the panel now.',
         ];
     }
 

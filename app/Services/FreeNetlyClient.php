@@ -640,8 +640,11 @@ class FreeNetlyClient
      * posts the Change package form, then checks the result with the API. The
      * panel refuses the change when the account uses more resources than the
      * new package allows.
+     *
+     * @return array{message: string, account: array<string, mixed>|null} The
+     *                                                                      reply data of the panel API, when it has it.
      */
-    public function changePackage(int|string $accountId, string $package): string
+    public function changePackage(int|string $accountId, string $package): array
     {
         $package = trim($package);
 
@@ -656,7 +659,7 @@ class FreeNetlyClient
                     'pkgname' => $package,
                 ]);
 
-                return 'The panel package is changed to '.$package.'.';
+                return ['message' => 'The panel package is changed to '.$package.'.', 'account' => null];
             } catch (IntegrationException $exception) {
                 if (! $this->canFallbackToLegacy($exception)) {
                     throw $exception;
@@ -677,13 +680,19 @@ class FreeNetlyClient
         }
 
         // FreeNetly panel API: change the package with the synced package id.
-        // An older panel answers 404: fall back to the admin page below.
+        // The reply carries the account data for the local record. An older
+        // panel answers 404: fall back to the admin page below.
         try {
-            $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/package', [
+            $reply = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/package', [
                 'package_id' => (int) $packageRow->remote_id,
             ]);
 
-            return 'The panel package is changed to '.$package.'.';
+            $account = is_array($reply['data'] ?? null) ? $reply['data'] : null;
+
+            return [
+                'message' => (string) ($reply['message'] ?? 'The panel package is changed to '.$package.'.'),
+                'account' => $account,
+            ];
         } catch (IntegrationException $exception) {
             if (! str_contains($exception->getMessage(), 'HTTP 404')) {
                 throw $exception;
@@ -760,13 +769,13 @@ class FreeNetlyClient
                 $current = is_array($currentRaw) ? (string) ($currentRaw['name'] ?? '') : (string) $currentRaw;
 
                 if (strcasecmp(trim($current), $package) === 0) {
-                    return 'The panel package is changed to '.$package.'.';
+                    return ['message' => 'The panel package is changed to '.$package.'.', 'account' => $row];
                 }
 
                 throw new IntegrationException('The panel did not change the package to '.$package.'. The account may use more resources than this package allows. Check the account on the panel.');
             }
         } elseif (stripos($response->body(), 'is changed') !== false) {
-            return 'The panel package is changed to '.$package.'.';
+            return ['message' => 'The panel package is changed to '.$package.'.', 'account' => null];
         }
 
         throw new IntegrationException('Could not confirm the package change on the panel. Check the account on the panel.');
