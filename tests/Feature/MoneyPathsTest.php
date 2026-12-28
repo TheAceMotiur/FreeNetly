@@ -378,4 +378,49 @@ class MoneyPathsTest extends TestCase
         $this->get($url)->assertRedirect(route('cart.index'));
         $this->assertCount(1, Cart::all()['plans']);
     }
+
+    public function test_free_plan_checkout_is_paid_at_once_and_needs_no_renewal(): void
+    {
+        $user = $this->makeUser();
+        $free = $this->makePlan([
+            'name' => 'Free',
+            'price' => 0,
+            'features' => ['1 GB NVMe storage', 'No email accounts'],
+            'whm_package' => 'free',
+        ]);
+
+        $this->actingAs($user);
+        $this->post(route('cart.plans.add', $free), ['domain' => 'free-site.com'])->assertRedirect();
+        $response = $this->post(route('cart.place'));
+
+        $invoice = Invoice::latest('id')->first();
+        $order = Order::latest('id')->first();
+
+        $this->assertSame('0.00', (string) $invoice->amount);
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame('free-site.com', $order->domain);
+        $this->assertNull($order->renews_at);
+        $response->assertRedirect(route('invoices.show', $invoice));
+
+        // Free hosting orders get no renewal reminder, even with a near date.
+        $order->update(['status' => 'active', 'renews_at' => now()->addDays(3)]);
+        $this->assertCount(0, \App\Support\RenewalReminders::due()['orders']);
+
+        // The dashboard shows the free plan without a Renew button or Webmail.
+        \App\Models\HostingAccount::create([
+            'user_id' => $user->id,
+            'remote_id' => '101',
+            'username' => 'freesite1',
+            'domain' => 'free-site.com',
+            'package' => 'free',
+            'status' => 'active',
+        ]);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Free plan')
+            ->assertSee('Upgrade plan')
+            ->assertDontSee("action=\"'.route('renewals.order', $order).'\"", false)
+            ->assertDontSee('>Webmail</button>', false);
+    }
 }

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\IntegrationException;
 use App\Models\Domain;
 use App\Models\DomainTransfer;
+use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Activity;
@@ -155,9 +156,13 @@ class InvoicePayment
                         continue;
                     }
 
+                    $plan = $order->hosting_plan_id ? HostingPlan::find($order->hosting_plan_id) : null;
+                    $isFree = $plan !== null && (float) $plan->price <= 0;
+
                     $order->update([
                         'status' => 'active',
-                        'renews_at' => $order->renews_at ?? now()->addMonth(),
+                        // Free plans never renew, so they need no renewal date.
+                        'renews_at' => $isFree ? null : ($order->renews_at ?? now()->addMonth()),
                         'meta' => $meta,
                     ]);
 

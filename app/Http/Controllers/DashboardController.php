@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\IntegrationException;
 use App\Models\Announcement;
 use App\Models\DomainTransfer;
+use App\Models\HostingPlan;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\FreeNetlyClient;
@@ -72,10 +73,17 @@ class DashboardController extends Controller
         $orders = $user->orders()->latest()->get();
         $domains = $user->domains()->latest()->get();
 
+        // Free plans do not renew and do not include email boxes.
+        $freePlans = HostingPlan::where('price', '<=', 0)->get(['id', 'whm_package']);
+        $freePlanIds = $freePlans->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $freePackages = $freePlans->pluck('whm_package')->filter()
+            ->map(fn ($name) => strtolower(trim((string) $name)))->values()->all();
+
         $expiringOrders = $orders
             ->filter(fn (Order $order) => $order->type === 'hosting'
                 && $order->status === 'active'
                 && empty($order->meta['renewal'])
+                && ! in_array((int) $order->hosting_plan_id, $freePlanIds, true)
                 && $order->renews_at !== null
                 && $order->renews_at->between(today(), $soon))
             ->values();
@@ -96,6 +104,8 @@ class DashboardController extends Controller
             'announcements' => Announcement::active()->take(3)->get(),
             'expiringOrders' => $expiringOrders,
             'expiringDomains' => $expiringDomains,
+            'freePlanIds' => $freePlanIds,
+            'freePackages' => $freePackages,
             'referrals' => User::where('referred_by', $user->id)->count(),
             'referralLink' => $user->referral_code ? route('register', ['ref' => $user->referral_code]) : null,
             'autoRenewResult' => $request->query('auto_renew'),

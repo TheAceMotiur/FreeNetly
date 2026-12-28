@@ -98,7 +98,7 @@ class RenewalController extends Controller
         $price = $plan ? (float) $plan->price : (float) $order->amount;
 
         if ($price <= 0) {
-            return back()->with('error', 'This hosting order has no renewal price. Contact support.');
+            return back()->with('error', 'This is a free hosting plan. It does not need a renewal. Use Upgrade plan to move to a paid plan.');
         }
 
         [$invoice, $renewal] = $this->createRenewalInvoice($request, $price, [

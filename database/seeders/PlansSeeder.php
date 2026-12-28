@@ -14,6 +14,20 @@ class PlansSeeder extends Seeder
     {
         $plans = [
             [
+                'name' => 'Free',
+                'tagline' => 'For learning and small projects.',
+                'price' => 0,
+                'features' => [
+                    '1 website',
+                    '1 GB NVMe storage',
+                    'Free SSL certificate',
+                    'No email accounts',
+                ],
+                'whm_package' => 'free',
+                'is_active' => true,
+                'sort_order' => 0,
+            ],
+            [
                 'name' => 'Starter',
                 'tagline' => 'For a first site or a side project.',
                 'price' => 4.99,

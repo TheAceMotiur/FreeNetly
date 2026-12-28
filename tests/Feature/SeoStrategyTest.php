@@ -133,10 +133,17 @@ class SeoStrategyTest extends TestCase
         $hostingNodes = $this->jsonLdNodes($hostingHtml);
         $products = array_values(array_filter($hostingNodes, fn ($node) => ($node['@type'] ?? null) === 'Product'));
 
-        $this->assertCount(1, $products);
-        $this->assertSame('Starter hosting', $products[0]['name']);
-        $this->assertSame('9.50', $products[0]['offers']['price']);
-        $this->assertSame('USD', $products[0]['offers']['priceCurrency']);
+        $byName = [];
+        foreach ($products as $product) {
+            $byName[$product['name']] = $product;
+        }
+
+        // The seeded Free plan is active too.
+        $this->assertCount(2, $products);
+        $this->assertSame('0.00', $byName['Free hosting']['offers']['price']);
+        $this->assertSame('Starter hosting', $byName['Starter hosting']['name']);
+        $this->assertSame('9.50', $byName['Starter hosting']['offers']['price']);
+        $this->assertSame('USD', $byName['Starter hosting']['offers']['priceCurrency']);
         $this->assertStringNotContainsString('Hidden plan hosting', $hostingHtml);
 
         // Help article: Article data and breadcrumbs.

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Mail\RenewalReminder;
 use App\Models\Domain;
+use App\Models\HostingPlan;
 use App\Models\Order;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Mail;
@@ -33,9 +34,13 @@ class RenewalReminders
             ->orderBy('expires_at')
             ->get();
 
+        // Free plans do not renew, so they get no renewal email.
+        $freePlanIds = HostingPlan::where('price', '<=', 0)->pluck('id')->all();
+
         $orders = Order::with('user')
             ->where('type', 'hosting')
             ->where('status', 'active')
+            ->when($freePlanIds !== [], fn ($query) => $query->whereNotIn('hosting_plan_id', $freePlanIds))
             ->whereNotNull('renews_at')
             ->whereBetween('renews_at', [$start, $end])
             ->where(fn ($query) => $query->whereNull('renewal_reminded_at')->orWhere('renewal_reminded_at', '<', $remindedBefore))

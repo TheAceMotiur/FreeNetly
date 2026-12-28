@@ -238,8 +238,11 @@
                                     <div class="cell-title">{{ $order->item_name }}</div>
                                     @if ($order->type === 'hosting')
                                         @php
+                                            $orderIsFree = in_array((int) $order->hosting_plan_id, $freePlanIds ?? [], true);
                                             $hostingNote = $order->domain ? $order->domain.' · Monthly billing' : 'Monthly billing';
-                                            if ($order->status === 'active') {
+                                            if ($orderIsFree) {
+                                                $hostingNote = ($order->domain ? $order->domain.' · ' : '').'Free plan · no renewal';
+                                            } elseif ($order->status === 'active') {
                                                 $hostingNote .= empty($order->meta['renewal'])
                                                     ? ' · Renews '.($order->renews_at ?? $order->created_at->copy()->addMonth())->format('M j, Y')
                                                     : ' · Renewal invoice';
@@ -259,22 +262,26 @@
                                 <td>
                                     @if ($order->type === 'hosting' && $order->status === 'active' && empty($order->meta['renewal']))
                                         <div class="actions" style="flex-wrap: wrap;">
-                                            <form method="POST" action="{{ route('renewals.order', $order) }}">
-                                                @csrf
-                                                <button type="submit" class="btn btn-outline btn-sm">Renew</button>
-                                            </form>
-                                            <a href="{{ route('hosting.change', $order) }}" class="btn btn-outline btn-sm">Change plan</a>
-                                            @if ($order->auto_renew)
-                                                <form method="POST" action="{{ route('orders.auto-renew.cancel', $order) }}" onsubmit="return confirm('Turn off auto-renew for {{ $order->item_name }}?');">
+                                            @unless ($orderIsFree)
+                                                <form method="POST" action="{{ route('renewals.order', $order) }}">
                                                     @csrf
-                                                    <button type="submit" class="btn btn-outline btn-sm">Auto-renew: on</button>
+                                                    <button type="submit" class="btn btn-outline btn-sm">Renew</button>
                                                 </form>
-                                            @else
-                                                <form method="POST" action="{{ route('orders.auto-renew', $order) }}">
-                                                    @csrf
-                                                    <button type="submit" class="btn btn-outline btn-sm" title="Open Polar to save your card for monthly billing">Set up auto-renew</button>
-                                                </form>
-                                            @endif
+                                            @endunless
+                                            <a href="{{ route('hosting.change', $order) }}" class="btn btn-outline btn-sm">{{ $orderIsFree ? 'Upgrade plan' : 'Change plan' }}</a>
+                                            @unless ($orderIsFree)
+                                                @if ($order->auto_renew)
+                                                    <form method="POST" action="{{ route('orders.auto-renew.cancel', $order) }}" onsubmit="return confirm('Turn off auto-renew for {{ $order->item_name }}?');">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-outline btn-sm">Auto-renew: on</button>
+                                                    </form>
+                                                @else
+                                                    <form method="POST" action="{{ route('orders.auto-renew', $order) }}">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-outline btn-sm" title="Open Polar to save your card for monthly billing">Set up auto-renew</button>
+                                                    </form>
+                                                @endif
+                                            @endunless
                                         </div>
                                         @if (! empty($order->meta['pending_plan_name']))
                                             <div class="cell-sub" style="margin-top: 6px;">Switches to {{ $order->meta['pending_plan_name'] }} at the next renewal.</div>
@@ -362,10 +369,12 @@
                                                 @csrf
                                                 <button type="submit" class="btn btn-light btn-sm">Control Panel</button>
                                             </form>
-                                            <form method="POST" action="{{ route('hosting.login', [$account, 'webmail']) }}" target="_blank" style="display: inline;">
-                                                @csrf
-                                                <button type="submit" class="btn btn-outline btn-sm">Webmail</button>
-                                            </form>
+                                            @unless (in_array(strtolower(trim((string) $account->package)), $freePackages ?? [], true))
+                                                <form method="POST" action="{{ route('hosting.login', [$account, 'webmail']) }}" target="_blank" style="display: inline;">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-outline btn-sm">Webmail</button>
+                                                </form>
+                                            @endunless
                                         @endif
                                         <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">Support</a>
                                     </div>
