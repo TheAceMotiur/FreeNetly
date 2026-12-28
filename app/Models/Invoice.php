@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\HostingProvisioner;
+use App\Support\Activity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -169,6 +171,8 @@ class Invoice extends Model
                             'amount' => (float) $pendingPlan->price,
                             'meta' => $originalMeta,
                         ]);
+
+                        $this->syncPanelPackage($original);
                     }
                 }
             }
@@ -185,6 +189,32 @@ class Invoice extends Model
      * Apply paid plan-change orders: switch the original hosting order to the
      * new plan. Returns the number of plan changes applied.
      */
+    /**
+     * Change the panel package of the order to the package of its new plan.
+     * A panel problem never stops the plan change; it goes to the activity log.
+     */
+    private function syncPanelPackage(Order $order): void
+    {
+        if ($order->type !== 'hosting' || $order->status !== 'active') {
+            return;
+        }
+
+        try {
+            $result = app(HostingProvisioner::class)->changePackage($order);
+        } catch (\Throwable $exception) {
+            $result = ['status' => 'failed', 'message' => $exception->getMessage()];
+        }
+
+        $status = (string) ($result['status'] ?? '');
+        $message = (string) ($result['message'] ?? 'The panel package was not changed.');
+
+        if ($status === 'changed') {
+            Activity::log('order.plan_package', 'Order #'.$order->id.': '.$message, ['order_id' => $order->id]);
+        } elseif (! in_array($status, ['unchanged', 'not_configured'], true)) {
+            Activity::log('order.plan_package_failed', 'Order #'.$order->id.': '.$message, ['order_id' => $order->id]);
+        }
+    }
+
     public function applyPlanChanges(): int
     {
         $count = 0;
@@ -209,6 +239,8 @@ class Invoice extends Model
                     'amount' => (float) $plan->price,
                     'meta' => $originalMeta,
                 ]);
+
+                $this->syncPanelPackage($original);
 
                 $count++;
             }

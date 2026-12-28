@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\AbandonedCart;
 use App\Models\Coupon;
 use App\Models\Domain;
+use App\Models\HostingAccount;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\User;
+use App\Models\WhmPackage;
 use App\Services\InvoicePayment;
 use App\Services\PolarReconcile;
 use App\Support\Cart;
@@ -422,5 +424,190 @@ class MoneyPathsTest extends TestCase
             ->assertSee('Upgrade plan')
             ->assertDontSee("action=\"'.route('renewals.order', $order).'\"", false)
             ->assertDontSee('>Webmail</button>', false);
+    }
+
+    public function test_paid_upgrade_changes_the_panel_package_when_the_panel_api_has_no_route(): void
+    {
+        $user = $this->makeUser();
+        $free = $this->makePlan(['name' => 'Free', 'price' => 0, 'whm_package' => 'free']);
+        $starter = $this->makePlan(['name' => 'Starter', 'price' => 4.99, 'whm_package' => 'starter', 'polar_product_id' => 'prod_starter', 'sort_order' => 1]);
+
+        WhmPackage::create(['name' => 'free', 'remote_id' => '1']);
+        WhmPackage::create(['name' => 'starter', 'remote_id' => '2']);
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'hosting_plan_id' => $free->id,
+            'type' => 'hosting',
+            'item_name' => 'Free hosting',
+            'domain' => 'upgrade.test',
+            'amount' => 0,
+            'status' => 'active',
+            'renews_at' => now()->addDays(15),
+        ]);
+
+        HostingAccount::create([
+            'user_id' => $user->id,
+            'remote_id' => '55',
+            'username' => 'upgrade1',
+            'domain' => 'upgrade.test',
+            'package' => 'free',
+            'status' => 'active',
+        ]);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        $accountsCalls = 0;
+
+        Http::fake(function ($request) use (&$accountsCalls) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response(['metadata' => ['result' => 0, 'reason' => 'not found']], 404);
+            }
+
+            if ($path === '/api/v1/accounts') {
+                $accountsCalls++;
+                $package = $accountsCalls === 1 ? ['id' => 1, 'name' => 'free'] : ['id' => 2, 'name' => 'starter'];
+
+                return Http::response(['data' => [[
+                    'id' => 55,
+                    'domain' => 'upgrade.test',
+                    'username' => 'upgrade1',
+                    'name' => 'upgrade1',
+                    'email' => 'x@example.test',
+                    'package_id' => $package['id'],
+                    'package' => $package,
+                    'suspended_at' => null,
+                ]]]);
+            }
+
+            if ($path === '/login') {
+                return Http::response('<html><head><meta name="csrf-token" content="login-csrf"></head><body>Sign in</body></html>');
+            }
+
+            if ($path === '/accounts') {
+                return Http::response('<html><head><meta name="csrf-token" content="accounts-csrf"></head><body>Accounts</body></html>');
+            }
+
+            if ($path === '/accounts/55/package' && $request->method() === 'POST') {
+                return Http::response('<html><body>The package is changed.</body></html>');
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('hosting.change.apply', $order), ['plan_id' => $starter->id])->assertRedirect();
+
+        $invoice = Invoice::latest('id')->first();
+        $this->assertNotNull($invoice);
+        $this->assertSame('unpaid', $invoice->status);
+        $this->assertSame($free->id, $order->fresh()->hosting_plan_id);
+
+        app(InvoicePayment::class)->markPaid($invoice, 'polar', 'test-ref');
+
+        $this->assertSame($starter->id, $order->fresh()->hosting_plan_id);
+        $this->assertSame('starter', HostingAccount::where('remote_id', '55')->first()->package);
+
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/accounts/55/package')
+            && (int) $request['package_id'] === 2
+            && $request['_token'] === 'accounts-csrf');
+
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/login')
+            && $request['email'] === 'root');
+    }
+
+    public function test_failed_panel_package_change_keeps_the_new_plan_and_logs_the_problem(): void
+    {
+        $user = $this->makeUser();
+        $starter = $this->makePlan(['name' => 'Starter', 'price' => 4.99, 'whm_package' => 'starter', 'polar_product_id' => 'prod_starter']);
+        $pro = $this->makePlan(['name' => 'Pro', 'price' => 12.99, 'whm_package' => 'pro', 'sort_order' => 1]);
+
+        WhmPackage::create(['name' => 'starter', 'remote_id' => '2']);
+        WhmPackage::create(['name' => 'pro', 'remote_id' => '3']);
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'hosting_plan_id' => $starter->id,
+            'type' => 'hosting',
+            'item_name' => 'Starter hosting',
+            'domain' => 'blocked.test',
+            'amount' => 4.99,
+            'status' => 'active',
+            'renews_at' => now()->addDays(20),
+        ]);
+
+        HostingAccount::create([
+            'user_id' => $user->id,
+            'remote_id' => '77',
+            'username' => 'blocked1',
+            'domain' => 'blocked.test',
+            'package' => 'starter',
+            'status' => 'active',
+        ]);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response(['metadata' => ['result' => 0, 'reason' => 'not found']], 404);
+            }
+
+            if ($path === '/api/v1/accounts') {
+                // The panel keeps the old package: it refused the change.
+                return Http::response(['data' => [[
+                    'id' => 77,
+                    'domain' => 'blocked.test',
+                    'username' => 'blocked1',
+                    'name' => 'blocked1',
+                    'email' => 'x@example.test',
+                    'package_id' => 2,
+                    'package' => ['id' => 2, 'name' => 'starter'],
+                    'suspended_at' => null,
+                ]]]);
+            }
+
+            if ($path === '/login') {
+                return Http::response('<html><head><meta name="csrf-token" content="login-csrf"></head><body>Sign in</body></html>');
+            }
+
+            if ($path === '/accounts') {
+                return Http::response('<html><head><meta name="csrf-token" content="accounts-csrf"></head><body>Accounts</body></html>');
+            }
+
+            if ($path === '/accounts/77/package' && $request->method() === 'POST') {
+                return Http::response('<html><body>The account uses more resources than the pro package allows.</body></html>');
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('hosting.change.apply', $order), ['plan_id' => $pro->id])->assertRedirect();
+
+        $invoice = Invoice::latest('id')->first();
+        app(InvoicePayment::class)->markPaid($invoice, 'polar', 'test-ref');
+
+        // The paid plan change stays; the panel package stays on the old plan.
+        $this->assertSame($pro->id, $order->fresh()->hosting_plan_id);
+        $this->assertSame('starter', HostingAccount::where('remote_id', '77')->first()->package);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'order.plan_package_failed']);
     }
 }

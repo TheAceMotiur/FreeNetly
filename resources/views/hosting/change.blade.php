@@ -18,7 +18,7 @@
 <section class="section-tight">
     <div class="wrap">
         <p class="hint" style="max-width: 760px; margin-bottom: 18px;">
-            Upgrades start at once: pay the price difference for the rest of this month ({{ $days }} day{{ $days === 1 ? '' : 's' }} left until {{ $order->renews_at?->format('M j, Y') ?? 'the next renewal' }}). Downgrades switch at the next renewal, with no charge now. A plan change does not move your files; open a ticket if the panel package must change too.
+            Upgrades start at once: pay the price difference for the rest of this month ({{ $days }} day{{ $days === 1 ? '' : 's' }} left until {{ $order->renews_at?->format('M j, Y') ?? 'the next renewal' }}). Downgrades switch at the next renewal, with no charge now. The plan and the panel package change together. Your files stay in place. If the panel refuses the new package because the account uses more than it allows, the plan still changes and our team gets a note to fix the package.
         </p>
 
         @if ($options->isEmpty())

@@ -121,6 +121,103 @@ class HostingProvisioner
     }
 
     /**
+     * Move the order's panel account to the package of its current plan.
+     * Used after a paid upgrade or after a scheduled downgrade takes effect.
+     *
+     * @return array<string, mixed>
+     */
+    public function changePackage(Order $order): array
+    {
+        $info = ['synced_at' => now()->toIso8601String()];
+
+        if (! $this->freenetly->configured()) {
+            return $info + ['status' => 'not_configured', 'message' => 'The panel is not configured in Integrations.'];
+        }
+
+        $domain = strtolower(trim((string) $order->domain));
+
+        if ($domain === '') {
+            return $info + ['status' => 'no_domain', 'message' => 'The order has no domain to match in the panel.'];
+        }
+
+        $plan = $order->hosting_plan_id ? HostingPlan::find($order->hosting_plan_id) : null;
+        $package = trim((string) ($plan?->whm_package ?? ''));
+
+        if ($package === '') {
+            return $info + [
+                'status' => 'no_package',
+                'domain' => $domain,
+                'message' => 'No panel package is picked on the '.($plan?->name ?? 'new').' plan. Pick one in Admin → Hosting plans, then change the package for '.$domain.' on the panel.',
+            ];
+        }
+
+        $account = $this->freenetly->findAccountByDomain($domain);
+
+        if (! $account) {
+            return $info + [
+                'status' => 'account_missing',
+                'domain' => $domain,
+                'message' => 'No panel account matches '.$domain.'. The plan changed, but the panel package did not change.',
+            ];
+        }
+
+        $id = (string) ($account['id'] ?? '');
+        $currentRaw = $account['package'] ?? '';
+        $current = is_array($currentRaw) ? (string) ($currentRaw['name'] ?? '') : (string) $currentRaw;
+
+        if (strcasecmp(trim($current), $package) === 0) {
+            $this->updateRecordPackage($id, $order->user_id, $package);
+
+            return $info + [
+                'status' => 'unchanged',
+                'domain' => $domain,
+                'account_id' => $id,
+                'package' => $package,
+                'message' => 'Hosting account '.$domain.' already uses the '.$package.' package on the panel.',
+            ];
+        }
+
+        try {
+            $this->freenetly->changePackage($id, $package);
+        } catch (IntegrationException $exception) {
+            return $info + [
+                'status' => 'failed',
+                'domain' => $domain,
+                'account_id' => $id,
+                'package' => $package,
+                'message' => "The plan changed, but the panel package for {$domain} did not change to {$package}. ".$exception->getMessage(),
+            ];
+        }
+
+        $this->updateRecordPackage($id, $order->user_id, $package);
+
+        return $info + [
+            'status' => 'changed',
+            'domain' => $domain,
+            'account_id' => $id,
+            'package' => $package,
+            'message' => 'Hosting account '.$domain.' uses the '.$package.' package on the panel now.',
+        ];
+    }
+
+    private function updateRecordPackage(string $remoteId, int $userId, string $package): void
+    {
+        $record = HostingAccount::where('remote_id', $remoteId)->first();
+
+        if (! $record) {
+            return;
+        }
+
+        $record->fill([
+            'user_id' => $record->user_id ?: $userId,
+            'package' => $package,
+            'last_synced_at' => now(),
+        ]);
+
+        $record->save();
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     private function syncRecord(Order $order, array $data): HostingAccount

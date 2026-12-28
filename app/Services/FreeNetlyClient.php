@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\IntegrationException;
+use GuzzleHttp\Cookie\CookieJar;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Client\PendingRequest;
@@ -628,6 +629,165 @@ class FreeNetlyClient
         $data = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/resume');
 
         return (string) ($data['message'] ?? 'The account is resumed.');
+    }
+
+    /**
+     * Move an existing hosting account to another package on the panel.
+     *
+     * WHM: changepackage. FreeNetly API: there is no package-change route yet
+     * (v1.51.0-beta.13), so this signs in to the panel admin page with the
+     * saved WHM admin login and posts the Change package form, then checks the
+     * result with the API. The panel refuses the change when the account uses
+     * more resources than the new package allows.
+     */
+    public function changePackage(int|string $accountId, string $package): string
+    {
+        $package = trim($package);
+
+        if ($package === '') {
+            throw new IntegrationException('No panel package is picked on this hosting plan. Pick one in Admin → Hosting plans.');
+        }
+
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $this->whm('changepackage', [
+                    'user' => (string) $accountId,
+                    'pkgname' => $package,
+                ]);
+
+                return 'The panel package is changed to '.$package.'.';
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        $username = $this->username();
+        $password = $this->password();
+
+        if ($username === '' || $password === '') {
+            throw new IntegrationException('Add the WHM admin username and the WHM password in Integrations. OneNetly needs them to change the package on the panel.');
+        }
+
+        $packageRow = \App\Models\WhmPackage::where('name', $package)->first();
+
+        if (! $packageRow || ! ctype_digit((string) $packageRow->remote_id)) {
+            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
+        }
+
+        if ($this->baseUrl() === '') {
+            throw new IntegrationException('Add the panel URL in Integrations first.');
+        }
+
+        $jar = new CookieJar();
+
+        try {
+            $loginPage = $this->browser($jar)->get($this->baseUrl().'/login');
+        } catch (ConnectionException $exception) {
+            throw new IntegrationException($this->connectionMessage($exception));
+        }
+
+        $csrf = $this->csrfToken($loginPage->body());
+
+        if ($csrf === '') {
+            throw new IntegrationException('The panel login page did not return a security token.');
+        }
+
+        try {
+            $this->browser($jar)->asForm()->post($this->baseUrl().'/login', [
+                'email' => $username,
+                'password' => $password,
+                '_token' => $csrf,
+            ]);
+
+            $accounts = $this->browser($jar)->get($this->baseUrl().'/accounts');
+        } catch (ConnectionException $exception) {
+            throw new IntegrationException($this->connectionMessage($exception));
+        }
+
+        $path = rtrim((string) parse_url((string) $accounts->effectiveUri(), PHP_URL_PATH), '/');
+
+        if ($path !== '/accounts') {
+            throw new IntegrationException('The panel did not accept the saved WHM admin login. Check the WHM username and WHM password in Integrations. If two-factor login is on for that admin, turn it off.');
+        }
+
+        $csrf = $this->csrfToken($accounts->body()) ?: $csrf;
+
+        try {
+            $response = $this->browser($jar)->asForm()->post(
+                $this->baseUrl().'/accounts/'.rawurlencode((string) $accountId).'/package',
+                [
+                    'package_id' => (int) $packageRow->remote_id,
+                    '_token' => $csrf,
+                ]
+            );
+        } catch (ConnectionException $exception) {
+            throw new IntegrationException($this->connectionMessage($exception));
+        }
+
+        if ($response->status() >= 400) {
+            throw new IntegrationException('The panel refused the package change (HTTP '.$response->status().'). Check the WHM admin login in Integrations.');
+        }
+
+        if ($this->token() !== '') {
+            $data = $this->send('GET', '/api/v1/accounts');
+            $rows = is_array($data['data'] ?? null) ? $data['data'] : [];
+
+            foreach ($rows as $row) {
+                if (! is_array($row) || (string) ($row['id'] ?? '') !== (string) $accountId) {
+                    continue;
+                }
+
+                $currentRaw = $row['package'] ?? '';
+                $current = is_array($currentRaw) ? (string) ($currentRaw['name'] ?? '') : (string) $currentRaw;
+
+                if (strcasecmp(trim($current), $package) === 0) {
+                    return 'The panel package is changed to '.$package.'.';
+                }
+
+                throw new IntegrationException('The panel did not change the package to '.$package.'. The account may use more resources than this package allows. Check the account on the panel.');
+            }
+        } elseif (stripos($response->body(), 'is changed') !== false) {
+            return 'The panel package is changed to '.$package.'.';
+        }
+
+        throw new IntegrationException('Could not confirm the package change on the panel. Check the account on the panel.');
+    }
+
+    /**
+     * HTML request with its own cookie jar, for the panel admin pages.
+     */
+    private function browser(CookieJar $jar): PendingRequest
+    {
+        $request = Http::timeout((int) config('freenetly.timeout', 20))
+            ->withOptions(['cookies' => $jar])
+            ->withHeaders(['Accept' => 'text/html,application/xhtml+xml']);
+
+        if ($this->insecure()) {
+            $request = $request->withoutVerifying();
+        }
+
+        return $request;
+    }
+
+    private function csrfToken(string $html): string
+    {
+        if (preg_match('/<meta\s+name="csrf-token"\s+content="([^"]+)"/i', $html, $matches) === 1) {
+            return html_entity_decode($matches[1], ENT_QUOTES);
+        }
+
+        if (preg_match('/name="_token"\s+value="([^"]+)"/i', $html, $matches) === 1) {
+            return html_entity_decode($matches[1], ENT_QUOTES);
+        }
+
+        if (preg_match('/value="([^"]+)"\s+name="_token"/i', $html, $matches) === 1) {
+            return html_entity_decode($matches[1], ENT_QUOTES);
+        }
+
+        return '';
     }
 
     /**
