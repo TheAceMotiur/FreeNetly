@@ -1,7 +1,7 @@
 @php
     $featured = $loop->count >= 3 ? $loop->index === 1 : ($loop->first && $loop->count > 1);
 @endphp
-<article class="plan {{ $featured ? 'featured' : '' }}">
+<article id="plan-{{ $plan->id }}" class="plan {{ $featured ? 'featured' : '' }}">
     @if ($featured)
         <span class="plan-flag">Most popular</span>
     @endif
