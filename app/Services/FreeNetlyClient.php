@@ -634,11 +634,12 @@ class FreeNetlyClient
     /**
      * Move an existing hosting account to another package on the panel.
      *
-     * WHM: changepackage. FreeNetly API: there is no package-change route yet
-     * (v1.51.0-beta.13), so this signs in to the panel admin page with the
-     * saved WHM admin login and posts the Change package form, then checks the
-     * result with the API. The panel refuses the change when the account uses
-     * more resources than the new package allows.
+     * WHM: changepackage. FreeNetly API: POST /api/v1/accounts/{account}/package.
+     * Panels older than that route (before v1.51.0-beta.14) answer 404; then
+     * this signs in to the panel admin page with the saved WHM admin login and
+     * posts the Change package form, then checks the result with the API. The
+     * panel refuses the change when the account uses more resources than the
+     * new package allows.
      */
     public function changePackage(int|string $accountId, string $package): string
     {
@@ -665,13 +666,6 @@ class FreeNetlyClient
             }
         }
 
-        $username = $this->username();
-        $password = $this->password();
-
-        if ($username === '' || $password === '') {
-            throw new IntegrationException('Add the WHM admin username and the WHM password in Integrations. OneNetly needs them to change the package on the panel.');
-        }
-
         $packageRow = \App\Models\WhmPackage::where('name', $package)->first();
 
         if (! $packageRow || ! ctype_digit((string) $packageRow->remote_id)) {
@@ -680,6 +674,27 @@ class FreeNetlyClient
 
         if ($this->baseUrl() === '') {
             throw new IntegrationException('Add the panel URL in Integrations first.');
+        }
+
+        // FreeNetly panel API: change the package with the synced package id.
+        // An older panel answers 404: fall back to the admin page below.
+        try {
+            $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/package', [
+                'package_id' => (int) $packageRow->remote_id,
+            ]);
+
+            return 'The panel package is changed to '.$package.'.';
+        } catch (IntegrationException $exception) {
+            if (! str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw $exception;
+            }
+        }
+
+        $username = $this->username();
+        $password = $this->password();
+
+        if ($username === '' || $password === '') {
+            throw new IntegrationException('Add the WHM admin username and the WHM password in Integrations, or update the FreeNetly panel so it has the package change API.');
         }
 
         $jar = new CookieJar();

@@ -517,7 +517,7 @@ class MoneyPathsTest extends TestCase
         $this->assertSame('starter', HostingAccount::where('remote_id', '55')->first()->package);
 
         Http::assertSent(fn ($request) => $request->method() === 'POST'
-            && str_ends_with($request->url(), '/accounts/55/package')
+            && parse_url($request->url(), PHP_URL_PATH) === '/accounts/55/package'
             && (int) $request['package_id'] === 2
             && $request['_token'] === 'accounts-csrf');
 
@@ -609,5 +609,92 @@ class MoneyPathsTest extends TestCase
         $this->assertSame($pro->id, $order->fresh()->hosting_plan_id);
         $this->assertSame('starter', HostingAccount::where('remote_id', '77')->first()->package);
         $this->assertDatabaseHas('activity_logs', ['action' => 'order.plan_package_failed']);
+    }
+
+    public function test_paid_upgrade_changes_the_panel_package_through_the_panel_api(): void
+    {
+        $user = $this->makeUser();
+        $free = $this->makePlan(['name' => 'Free', 'price' => 0, 'whm_package' => 'free']);
+        $starter = $this->makePlan(['name' => 'Starter', 'price' => 4.99, 'whm_package' => 'starter', 'polar_product_id' => 'prod_starter', 'sort_order' => 1]);
+
+        WhmPackage::create(['name' => 'free', 'remote_id' => '1']);
+        WhmPackage::create(['name' => 'starter', 'remote_id' => '2']);
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'hosting_plan_id' => $free->id,
+            'type' => 'hosting',
+            'item_name' => 'Free hosting',
+            'domain' => 'api-upgrade.test',
+            'amount' => 0,
+            'status' => 'active',
+            'renews_at' => now()->addDays(15),
+        ]);
+
+        HostingAccount::create([
+            'user_id' => $user->id,
+            'remote_id' => '56',
+            'username' => 'apiupgrade1',
+            'domain' => 'api-upgrade.test',
+            'package' => 'free',
+            'status' => 'active',
+        ]);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response(['metadata' => ['result' => 0, 'reason' => 'not found']], 404);
+            }
+
+            if ($path === '/api/v1/accounts') {
+                return Http::response(['data' => [[
+                    'id' => 56,
+                    'domain' => 'api-upgrade.test',
+                    'username' => 'apiupgrade1',
+                    'name' => 'apiupgrade1',
+                    'email' => 'x@example.test',
+                    'package_id' => 1,
+                    'package' => ['id' => 1, 'name' => 'free'],
+                    'suspended_at' => null,
+                ]]]);
+            }
+
+            if ($path === '/api/v1/accounts/56/package' && $request->method() === 'POST') {
+                return Http::response([
+                    'message' => 'The package of api-upgrade.test is changed to starter.',
+                    'data' => ['id' => 56, 'domain' => 'api-upgrade.test', 'package_id' => 2, 'package' => ['id' => 2, 'name' => 'starter']],
+                ]);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('hosting.change.apply', $order), ['plan_id' => $starter->id])->assertRedirect();
+
+        $invoice = Invoice::latest('id')->first();
+        app(InvoicePayment::class)->markPaid($invoice, 'polar', 'test-ref');
+
+        $this->assertSame($starter->id, $order->fresh()->hosting_plan_id);
+        $this->assertSame('starter', HostingAccount::where('remote_id', '56')->first()->package);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'order.plan_package']);
+
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/api/v1/accounts/56/package')
+            && (int) $request['package_id'] === 2
+            && $request->hasHeader('Authorization', 'Bearer fn_test_token'));
+
+        Http::assertNotSent(fn ($request) => str_ends_with((string) parse_url($request->url(), PHP_URL_PATH), '/login'));
+        Http::assertNotSent(fn ($request) => $request->method() === 'POST'
+            && parse_url($request->url(), PHP_URL_PATH) === '/accounts/56/package');
     }
 }
