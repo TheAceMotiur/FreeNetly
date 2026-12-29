@@ -64,6 +64,9 @@
                             @if (! empty($order->meta['freenetly']['status']) && ! empty($order->meta['freenetly']['message']))
                                 <div class="cell-sub" style="margin-top: 4px; max-width: 300px;">Panel: {{ $order->meta['freenetly']['message'] }}</div>
                             @endif
+                            @if ($order->status === 'pending' && ! empty($order->meta['last_error']['message']))
+                                <div class="cell-sub" style="margin-top: 4px; max-width: 300px; color: var(--red);">Activation failed: {{ $order->meta['last_error']['message'] }}</div>
+                            @endif
                             @if (! empty($order->meta['registrar']))
                                 <div class="cell-sub" style="margin-top: 4px;">Registrar: {{ $order->meta['registrar'] === 'resellerclub' ? 'ResellerClub' : 'manual' }}</div>
                             @endif

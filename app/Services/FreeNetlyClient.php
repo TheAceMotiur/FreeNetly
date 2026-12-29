@@ -445,14 +445,26 @@ class FreeNetlyClient
             throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
         }
 
-        $response = $this->send('POST', '/api/v1/accounts', [
-            'domain' => $domain,
-            'username' => $username,
-            'name' => $name !== '' ? $name : $username,
-            'email' => $email,
-            'password' => $password,
-            'package_id' => (int) $packageRow->remote_id,
-        ]);
+        try {
+            $response = $this->send('POST', '/api/v1/accounts', [
+                'domain' => $domain,
+                'username' => $username,
+                'name' => $name !== '' ? $name : $username,
+                'email' => $email,
+                'password' => $password,
+                'package_id' => (int) $packageRow->remote_id,
+            ]);
+        } catch (IntegrationException $exception) {
+            $message = $exception->getMessage();
+
+            if (str_contains($message, 'HTTP 403') && str_contains($message, 'permission')) {
+                throw new IntegrationException(
+                    'The panel API token cannot create accounts ('.$message.') On the panel, edit the API token and tick "Accounts: write", or make a new token with that permission. Then save the token in Integrations and set the order to active again.'
+                );
+            }
+
+            throw $exception;
+        }
 
         $account = is_array($response['data'] ?? null) ? $response['data'] : [];
         $accountPackage = $account['package'] ?? $package;

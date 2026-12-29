@@ -426,6 +426,113 @@ class MoneyPathsTest extends TestCase
             ->assertDontSee('>Webmail</button>', false);
     }
 
+    public function test_free_plan_order_is_active_right_after_checkout_when_the_panel_creates_it(): void
+    {
+        $user = $this->makeUser();
+        $free = $this->makePlan(['name' => 'Free', 'price' => 0, 'whm_package' => 'free']);
+
+        WhmPackage::create(['name' => 'free', 'remote_id' => '1']);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        Http::fake(function ($request) use ($user) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response('<html>Not found</html>', 404);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'GET') {
+                return Http::response(['data' => []]);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'POST') {
+                return Http::response(['data' => [
+                    'id' => 9,
+                    'domain' => 'free-site.com',
+                    'username' => 'freesite1234',
+                    'name' => 'freesite1234',
+                    'email' => $user->email,
+                    'package' => ['id' => 1, 'name' => 'free'],
+                ]], 201);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('cart.plans.add', $free), ['domain' => 'free-site.com'])->assertRedirect();
+        $this->post(route('cart.place'))->assertRedirect();
+
+        $invoice = Invoice::latest('id')->first();
+        $order = Order::latest('id')->first();
+
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame('active', $order->status);
+        $this->assertNull($order->renews_at);
+        $this->assertDatabaseHas('hosting_accounts', ['remote_id' => '9', 'domain' => 'free-site.com', 'package' => 'free']);
+    }
+
+    public function test_free_plan_order_shows_the_panel_reason_when_the_token_cannot_create_accounts(): void
+    {
+        $user = $this->makeUser();
+        $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);
+        $free = $this->makePlan(['name' => 'Free', 'price' => 0, 'whm_package' => 'free']);
+
+        WhmPackage::create(['name' => 'free', 'remote_id' => '1']);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response('<html>Not found</html>', 404);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'GET') {
+                return Http::response(['data' => []]);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'POST') {
+                return Http::response(['message' => 'This token does not have the permission: Accounts: write.'], 403);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('cart.plans.add', $free), ['domain' => 'free-site.com'])->assertRedirect();
+        $response = $this->post(route('cart.place'));
+
+        $invoice = Invoice::latest('id')->first();
+        $order = Order::latest('id')->first();
+
+        // The invoice is paid, but the panel refused the account. The order waits for a retry.
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame('pending', $order->status);
+        $response->assertSessionHas('status', fn ($text) => str_contains($text, 'still setting up your service'));
+        $this->assertStringContainsString('Accounts: write', (string) ($order->meta['last_error']['message'] ?? ''));
+
+        // The admin order list tells the admin why the order is still pending.
+        $this->actingAs($admin)->get(route('admin.orders.index'))
+            ->assertOk()
+            ->assertSee('Activation failed:')
+            ->assertSee('Accounts: write');
+    }
+
     public function test_paid_upgrade_changes_the_panel_package_when_the_panel_api_has_no_route(): void
     {
         $user = $this->makeUser();

@@ -605,9 +605,15 @@ class CartController extends Controller
         if ((float) $invoice->amount <= 0) {
             $cover = (float) $invoice->credit_used > 0 ? 'Your account credit' : 'The promo code';
             $payments->markPaid($invoice, (float) $invoice->credit_used > 0 ? 'credit' : 'other', 'Promo code '.($invoice->coupon_code ?? ''));
+            $waiting = $invoice->orders()->where('status', 'pending')->count() > 0;
+            $status = 'Your order is placed. '.$cover.' covered the full amount, so invoice '.$invoice->number.' is paid.'.$accountNote;
+
+            if ($waiting) {
+                $status .= ' We are still setting up your service. Our team will finish it and contact you if anything is needed.';
+            }
 
             return redirect()->route('invoices.show', $invoice->refresh())
-                ->with('status', 'Your order is placed. '.$cover.' covered the full amount, so invoice '.$invoice->number.' is paid.'.$accountNote);
+                ->with('status', $status);
         }
 
         foreach ($orders as $order) {
