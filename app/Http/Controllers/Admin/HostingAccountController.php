@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WhmPackage;
 use App\Services\FreeNetlyClient;
 use App\Support\Activity;
+use App\Support\HostingAccountSync;
 use App\Support\UsageAlerts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
@@ -19,8 +20,13 @@ use Illuminate\View\View;
 
 class HostingAccountController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, FreeNetlyClient $freenetly): View
     {
+        // Refresh the saved panel usernames from the panel before the list is built.
+        if ($freenetly->configured()) {
+            HostingAccountSync::usernames($freenetly);
+        }
+
         $raw = (string) $request->query('status', '');
         $status = in_array($raw, HostingAccount::STATUSES, true) ? $raw : null;
         $q = trim((string) $request->query('q', ''));

@@ -156,6 +156,41 @@ class HostingAccountControlsTest extends TestCase
         });
     }
 
+    public function test_saved_panel_usernames_sync_from_the_panel_without_renaming(): void
+    {
+        $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);
+        $customer = $this->makeUser();
+        $account = $this->makeAccount($customer, ['username' => 'Motiur Rahman']);
+
+        Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response('<html>Not found</html>', 404);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'GET') {
+                return Http::response(['data' => [[
+                    'id' => 9,
+                    'domain' => 'example.test',
+                    'username' => 'ainetly1234',
+                    'name' => 'Motiur Rahman',
+                ]]]);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($admin)
+            ->get(route('admin.hosting-accounts.index'))
+            ->assertOk()
+            ->assertSee('ainetly1234')
+            ->assertDontSee('Motiur Rahman</td>', false);
+
+        $this->assertSame('ainetly1234', $account->fresh()->username);
+        Http::assertNotSent(fn ($request) => in_array($request->method(), ['PUT', 'PATCH', 'DELETE'], true));
+    }
+
     public function test_admin_sees_details_and_runs_account_controls(): void
     {
         $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);

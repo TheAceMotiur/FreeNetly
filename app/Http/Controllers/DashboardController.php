@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\FreeNetlyClient;
 use App\Support\Credit;
+use App\Support\HostingAccountSync;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -18,6 +19,12 @@ class DashboardController extends Controller
     public function __invoke(Request $request, FreeNetlyClient $freenetly): View
     {
         $user = $request->user();
+
+        // Take the real panel username again before the accounts are shown.
+        if ($freenetly->configured() && $user->hostingAccounts()->exists()) {
+            HostingAccountSync::usernames($freenetly, $user->id);
+        }
+
         $hostingAccounts = $user->hostingAccounts()->latest()->get();
 
         // Refresh the disk column from the panel so the dashboard shows live usage.
