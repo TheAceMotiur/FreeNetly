@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\DomainTld;
 use App\Models\User;
 use App\Support\DomainPricing;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -122,6 +124,26 @@ class DomainPricingAdminTest extends TestCase
         $this->post(route('admin.domain-pricing.auto', $com))->assertSessionHas('status');
         $this->assertSame(13.70, $com->fresh()->price);
         $this->assertFalse($com->fresh()->is_custom_price);
+    }
+
+    public function test_domain_pages_show_imported_tlds_before_admin_columns_exist(): void
+    {
+        $this->makeTld('com', 9.99);
+
+        Schema::table('domain_tlds', function (Blueprint $table) {
+            $table->dropColumn(['is_custom_price', 'is_active']);
+        });
+
+        $this->assertArrayHasKey('com', DomainPricing::all());
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('.com');
+
+        $this->get('/domains')
+            ->assertOk()
+            ->assertSee('.com')
+            ->assertSee('$12.00');
     }
 
     public function test_reimport_keeps_admin_edits_for_existing_extensions(): void

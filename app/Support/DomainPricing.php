@@ -137,6 +137,7 @@ class DomainPricing
             }
 
             $rows = DomainTld::query()->orderBy('sort_order')->orderBy('tld')->get();
+            $hasActive = Schema::hasColumn('domain_tlds', 'is_active');
         } catch (Throwable) {
             return null;
         }
@@ -148,7 +149,8 @@ class DomainPricing
         $out = [];
 
         foreach ($rows as $row) {
-            if (! (bool) $row->is_active) {
+            // Older databases may not have the admin control columns yet.
+            if ($hasActive && ! (bool) $row->is_active) {
                 continue;
             }
 
