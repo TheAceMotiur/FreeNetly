@@ -124,8 +124,8 @@ class HostingAccountControlsTest extends TestCase
                 return Http::response(['data' => [
                     'id' => 9,
                     'domain' => 'free-site.com',
-                    'username' => 'freesite1234',
-                    'name' => 'freesite1234',
+                    'username' => 'freesi',
+                    'name' => 'Test Customer',
                     'email' => $user->email,
                     'package' => ['id' => 1, 'name' => 'free'],
                 ]], 201);
@@ -138,8 +138,19 @@ class HostingAccountControlsTest extends TestCase
         $this->post(route('cart.plans.add', $free), ['domain' => 'free-site.com'])->assertRedirect();
         $this->post(route('cart.place'))->assertRedirect();
 
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/api/v1/accounts')
+            && $request['username'] === 'freesi');
+
+        $this->assertDatabaseHas('hosting_accounts', [
+            'remote_id' => '9',
+            'domain' => 'free-site.com',
+            'username' => 'freesi',
+        ]);
+
         Mail::assertSent(HostingReady::class, function (HostingReady $mail) {
             return $mail->account->domain === 'free-site.com'
+                && $mail->account->username === 'freesi'
                 && $mail->password !== ''
                 && $mail->loginUrl === 'https://panel.test:2083';
         });

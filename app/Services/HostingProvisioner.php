@@ -39,7 +39,15 @@ class HostingProvisioner
             return $info + ['status' => 'no_domain', 'message' => 'The order has no domain to match in the panel.'];
         }
 
-        $account = $this->freenetly->findAccountByDomain($domain);
+        $accounts = $this->freenetly->accounts();
+        $account = null;
+
+        foreach ($accounts as $row) {
+            if (strtolower(trim((string) ($row['domain'] ?? ''))) === $domain) {
+                $account = $row;
+                break;
+            }
+        }
 
         if ($account) {
             $id = (string) ($account['id'] ?? '');
@@ -47,7 +55,7 @@ class HostingProvisioner
 
             $this->syncRecord($order, [
                 'remote_id' => $id,
-                'username' => (string) ($account['name'] ?? $account['username'] ?? $account['user'] ?? $id),
+                'username' => (string) ($account['username'] ?? $account['name'] ?? $account['user'] ?? $id),
                 'domain' => $domain,
                 'email' => (string) ($account['email'] ?? ''),
                 'package' => is_array($package) ? (string) ($package['name'] ?? '') : (string) $package,
@@ -87,7 +95,11 @@ class HostingProvisioner
 
         $order->loadMissing('user');
 
-        $username = $this->username($domain);
+        $taken = array_map(
+            fn (array $row): string => strtolower(trim((string) ($row['username'] ?? $row['name'] ?? ''))),
+            array_filter($accounts, 'is_array')
+        );
+        $username = $this->username($domain, $taken);
         $password = Str::password(20);
 
         $created = $this->freenetly->createAccount([
@@ -103,7 +115,7 @@ class HostingProvisioner
 
         $record = $this->syncRecord($order, [
             'remote_id' => $accountId,
-            'username' => (string) ($created['name'] ?? $created['username'] ?? $username),
+            'username' => (string) ($created['username'] ?? $username),
             'domain' => $domain,
             'email' => (string) ($created['email'] ?? $order->user->email ?? ''),
             'package' => (string) ($created['package'] ?? $package),
@@ -289,10 +301,13 @@ class HostingProvisioner
     }
 
     /**
-     * Make a short panel username from the domain: letters and numbers only,
-     * starts with a letter, at most 16 characters.
+     * Make a panel username from the first 6 characters of the domain name.
+     * Use letters and numbers only. Start with a letter. Add a number when
+     * the name is already used.
+     *
+     * @param  list<string>  $taken  panel usernames that are already used
      */
-    private function username(string $domain): string
+    private function username(string $domain, array $taken = []): string
     {
         $label = explode('.', $domain)[0];
         $base = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $label));
@@ -305,6 +320,26 @@ class HostingProvisioner
             $base = 'u'.$base;
         }
 
-        return substr($base, 0, 8).random_int(1000, 9999);
+        $base = substr($base, 0, 6);
+
+        while (strlen($base) < 3) {
+            $base .= '0';
+        }
+
+        $used = array_flip(array_map('strtolower', array_filter($taken)));
+
+        foreach (HostingAccount::pluck('username') as $name) {
+            $used[strtolower(trim((string) $name))] = true;
+        }
+
+        $candidate = $base;
+        $number = 1;
+
+        while (isset($used[strtolower($candidate)])) {
+            $number++;
+            $candidate = substr($base, 0, 32 - strlen((string) $number)).$number;
+        }
+
+        return $candidate;
     }
 }
