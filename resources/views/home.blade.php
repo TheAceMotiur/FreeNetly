@@ -28,7 +28,7 @@
 
             <div class="tld-chips">
                 @foreach ($tlds as $tld => $info)
-                    <a class="chip" href="{{ route('domains.index', ['q' => 'onenetly']) }}#pricing"><b>.{{ $tld }}</b> ${{ number_format($info['price'], 2) }}</a>
+                    <a class="chip" href="#"><b>.{{ $tld }}</b> ${{ number_format($info['price'], 2) }}</a>
                 @endforeach
             </div>
         </div>
