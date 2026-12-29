@@ -7,7 +7,7 @@ use App\Services\BackupService;
 use App\Services\FreeNetlyClient;
 use App\Services\PolarClient;
 use App\Services\PolarReconcile;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +21,7 @@ class HealthController extends Controller
     public function index(
         PolarClient $polar,
         FreeNetlyClient $freenetly,
-        ResellerClubClient $resellerclub,
+        NameSiloClient $namesilo,
         PolarReconcile $reconcile,
         BackupService $backups,
     ): View {
@@ -89,16 +89,16 @@ class HealthController extends Controller
             $checks[] = ['name' => 'Hosting panel', 'ok' => false, 'detail' => 'Not set up. Add the panel details in Integrations.'];
         }
 
-        if ($resellerclub->configured()) {
+        if ($namesilo->configured()) {
             try {
-                $sample = $resellerclub->testConnection();
+                $sample = $namesilo->testConnection();
                 $status = reset($sample) ?: 'no answer';
-                $checks[] = ['name' => 'Domain registrar', 'ok' => true, 'detail' => 'Connected ('.$resellerclub->environment().'). Test lookup answered: '.$status.'.'];
+                $checks[] = ['name' => 'Domain registrar', 'ok' => true, 'detail' => 'Connected ('.$namesilo->environment().'). Test lookup answered: '.$status.'.'];
             } catch (Throwable $exception) {
                 $checks[] = ['name' => 'Domain registrar', 'ok' => false, 'detail' => $exception->getMessage()];
             }
         } else {
-            $checks[] = ['name' => 'Domain registrar', 'ok' => false, 'detail' => 'Not set up. Add ResellerClub details in Integrations.'];
+            $checks[] = ['name' => 'Domain registrar', 'ok' => false, 'detail' => 'Not set up. Add the NameSilo API key in Integrations.'];
         }
 
         return view('admin.health.index', [

@@ -202,15 +202,12 @@ class EnhancementsTest extends TestCase
     public function test_domain_transfer_in_starts_when_paid_and_transfer_out_code_shows_on_dashboard(): void
     {
         config([
-            'resellerclub.reseller_id' => '12345',
-            'resellerclub.api_key' => 'test-key',
-            'resellerclub.environment' => 'sandbox',
+            'namesilo.api_key' => 'test-key',
+            'namesilo.environment' => 'sandbox',
         ]);
 
         Http::fake([
-            '*/customers/signup.json*' => Http::response(['customer-id' => '55']),
-            '*/contacts/add.json*' => Http::response(['contact-id' => '77']),
-            '*/domains/transfer.json*' => Http::response(['entityid' => '9001']),
+            '*/transferDomain*' => Http::response(['reply' => ['code' => '300', 'detail' => 'success', 'domain' => 'mytransfer.com', 'order_amount' => 12.99]]),
         ]);
 
         $user = $this->makeUser();
@@ -247,7 +244,7 @@ class EnhancementsTest extends TestCase
 
         $this->assertSame('active', $order->status);
         $this->assertSame('submitted', $transfer->status);
-        $this->assertSame('9001', $transfer->registrar_order_id);
+        $this->assertSame('mytransfer.com', $transfer->registrar_order_id);
         $this->assertSame('transferring', Domain::where('name', 'mytransfer.com')->first()->status);
 
         $this->get(route('dashboard'))->assertOk()->assertSee('mytransfer.com')->assertSee('Sent to registrar');

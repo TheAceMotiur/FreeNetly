@@ -68,7 +68,7 @@
                                 <div class="cell-sub" style="margin-top: 4px; max-width: 300px; color: var(--red);">Activation failed: {{ $order->meta['last_error']['message'] }}</div>
                             @endif
                             @if (! empty($order->meta['registrar']))
-                                <div class="cell-sub" style="margin-top: 4px;">Registrar: {{ $order->meta['registrar'] === 'resellerclub' ? 'ResellerClub' : 'manual' }}</div>
+                                <div class="cell-sub" style="margin-top: 4px;">Registrar: {{ match ($order->meta['registrar'] ?? 'manual') { 'namesilo' => 'NameSilo', 'resellerclub' => 'ResellerClub', default => 'manual' } }}</div>
                             @endif
                         </td>
                         <td class="num">${{ number_format((float) $order->amount, 2) }}</td>

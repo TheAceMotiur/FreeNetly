@@ -8,7 +8,7 @@ use App\Models\Domain;
 use App\Models\Order;
 use App\Services\FreeNetlyClient;
 use App\Services\HostingProvisioner;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use App\Support\Activity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -101,31 +101,31 @@ class OrderController extends Controller
         Order $order,
         FreeNetlyClient $freenetly,
         HostingProvisioner $provisioner,
-        ResellerClubClient $resellerclub,
+        NameSiloClient $namesilo,
     ): RedirectResponse {
         $data = $request->validate([
             'status' => ['required', Rule::in(Order::STATUSES)],
         ]);
 
-        return $this->setStatus($order, $data['status'], $freenetly, $provisioner, $resellerclub);
+        return $this->setStatus($order, $data['status'], $freenetly, $provisioner, $namesilo);
     }
 
     /**
      * One-click activation: run the full activation flow for a pending order.
      * Hosting orders create or resume the panel account. Domain orders register
-     * the domain at ResellerClub when it is configured.
+     * the domain at NameSilo when it is configured.
      */
     public function activate(
         Order $order,
         FreeNetlyClient $freenetly,
         HostingProvisioner $provisioner,
-        ResellerClubClient $resellerclub,
+        NameSiloClient $namesilo,
     ): RedirectResponse {
         if ($order->status === 'active') {
             return back()->with('status', 'Order #'.$order->id.' is already active.');
         }
 
-        return $this->setStatus($order, 'active', $freenetly, $provisioner, $resellerclub);
+        return $this->setStatus($order, 'active', $freenetly, $provisioner, $namesilo);
     }
 
     private function setStatus(
@@ -133,7 +133,7 @@ class OrderController extends Controller
         string $new,
         FreeNetlyClient $freenetly,
         HostingProvisioner $provisioner,
-        ResellerClubClient $resellerclub,
+        NameSiloClient $namesilo,
     ): RedirectResponse {
         $original = $order->status;
 
@@ -156,7 +156,7 @@ class OrderController extends Controller
             }
 
             if ($order->type === 'domain' && $new === 'active') {
-                $this->registerDomain($order, $resellerclub, $meta);
+                $this->registerDomain($order, $namesilo, $meta);
             }
         } catch (IntegrationException $exception) {
             $meta['last_error'] = ['message' => $exception->getMessage(), 'at' => now()->toIso8601String()];
@@ -178,8 +178,8 @@ class OrderController extends Controller
                             'expires_at' => now()->addYears($years),
                         ];
 
-                        if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
-                            $update['registrar'] = 'resellerclub';
+                        if (($meta['registrar'] ?? null) === 'namesilo' && isset($meta['registrar_result']['order_id'])) {
+                            $update['registrar'] = 'namesilo';
                             $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
                         }
 
@@ -222,8 +222,8 @@ class OrderController extends Controller
             $message .= ' '.$meta['freenetly']['message'];
         }
 
-        if (($meta['registrar'] ?? null) === 'resellerclub' && $new === 'active' && $order->type === 'domain') {
-            $message .= ' The domain is registered at ResellerClub.';
+        if (($meta['registrar'] ?? null) === 'namesilo' && $new === 'active' && $order->type === 'domain') {
+            $message .= ' The domain is registered at NameSilo.';
         }
 
         return back()->with('status', $message);
@@ -280,19 +280,19 @@ class OrderController extends Controller
     }
 
     /**
-     * Register a domain order at ResellerClub when the registrar is configured.
+     * Register a domain order at NameSilo when the registrar is configured.
      *
      * @param  array<string, mixed>  $meta
      */
-    private function registerDomain(Order $order, ResellerClubClient $resellerclub, array &$meta): void
+    private function registerDomain(Order $order, NameSiloClient $namesilo, array &$meta): void
     {
-        if (! $resellerclub->configured()) {
+        if (! $namesilo->configured()) {
             $meta['registrar'] = 'manual';
 
             return;
         }
 
-        if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
+        if (($meta['registrar'] ?? null) === 'namesilo' && isset($meta['registrar_result']['order_id'])) {
             return; // Already registered.
         }
 
@@ -310,9 +310,9 @@ class OrderController extends Controller
 
         $years = max(1, (int) ($meta['years'] ?? config('domains.registration_years', 1)));
 
-        $result = $resellerclub->register($order->user, $contact, $domain->name, $years, $order);
+        $result = $namesilo->register($contact, $domain->name, $years, $order);
 
-        $meta['registrar'] = 'resellerclub';
+        $meta['registrar'] = 'namesilo';
         $meta['registrar_result'] = $result;
     }
 }

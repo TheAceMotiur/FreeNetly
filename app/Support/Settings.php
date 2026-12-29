@@ -20,7 +20,7 @@ class Settings
     public const SECRET_KEYS = [
         'freenetly_token',
         'freenetly_password',
-        'resellerclub_api_key',
+        'namesilo_api_key',
         'mail_password',
         'polar_access_token',
         'polar_webhook_secret',
@@ -37,9 +37,8 @@ class Settings
         'freenetly.password' => 'freenetly_password',
         'freenetly.token' => 'freenetly_token',
         'freenetly.insecure' => 'freenetly_insecure',
-        'resellerclub.reseller_id' => 'resellerclub_reseller_id',
-        'resellerclub.api_key' => 'resellerclub_api_key',
-        'resellerclub.environment' => 'resellerclub_env',
+        'namesilo.api_key' => 'namesilo_api_key',
+        'namesilo.environment' => 'namesilo_env',
         'polar.access_token' => 'polar_access_token',
         'polar.webhook_secret' => 'polar_webhook_secret',
         'polar.environment' => 'polar_environment',
@@ -111,13 +110,13 @@ class Settings
             }
         }
 
-        $ns1 = self::valueFrom($rows, 'resellerclub_ns1');
-        $ns2 = self::valueFrom($rows, 'resellerclub_ns2');
+        $ns1 = self::valueFrom($rows, 'namesilo_ns1');
+        $ns2 = self::valueFrom($rows, 'namesilo_ns2');
 
         if ($ns1 !== null || $ns2 !== null) {
-            $current = array_values((array) config('resellerclub.nameservers', []));
+            $current = array_values((array) config('namesilo.nameservers', []));
 
-            config(['resellerclub.nameservers' => array_values(array_filter([
+            config(['namesilo.nameservers' => array_values(array_filter([
                 $ns1 ?? ($current[0] ?? 'ns1.onenetly.com'),
                 $ns2 ?? ($current[1] ?? 'ns2.onenetly.com'),
             ]))]);

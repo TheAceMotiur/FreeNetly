@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">System</span>
         <h1>Integrations.</h1>
-        <p>Connections to the FreeNetly control panel and the ResellerClub domain registrar.</p>
+        <p>Connections to the FreeNetly control panel and the NameSilo domain registrar.</p>
     </div>
 </div>
 
@@ -259,7 +259,7 @@
 <div class="card">
     <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;">
         <div>
-            <span class="eyebrow">ResellerClub</span>
+            <span class="eyebrow">NameSilo</span>
             <h2 style="margin-top: 14px; font-size: 24px;">Domain registrar</h2>
         </div>
         @if ($registrar['configured'])
@@ -272,8 +272,6 @@
     <dl class="kv">
         <dt>API base</dt>
         <dd class="mono muted">{{ $registrar['base_url'] }}</dd>
-        <dt>Reseller ID</dt>
-        <dd class="mono muted">{{ $registrar['reseller_id'] !== '' ? $registrar['reseller_id'] : '—' }}</dd>
         <dt>API key</dt>
         <dd class="muted">{{ $registrar['has_key'] ? 'Saved' : 'Not saved' }}</dd>
         <dt>Nameservers</dt>
@@ -282,28 +280,23 @@
         <dd class="muted">{{ $registrar['message'] }}</dd>
     </dl>
 
-    <form method="POST" action="{{ route('admin.integrations.resellerclub.update') }}" style="margin-top: 18px;">
+    <form method="POST" action="{{ route('admin.integrations.namesilo.update') }}" style="margin-top: 18px;">
         @csrf
         <div class="form-grid">
             <div class="field">
-                <label for="reseller_id">Reseller ID</label>
-                <input class="input" id="reseller_id" name="reseller_id" type="text" value="{{ old('reseller_id', $registrar['reseller_id']) }}">
-                @error('reseller_id') <p class="error-text">{{ $message }}</p> @enderror
-            </div>
-            <div class="field">
                 <label for="api_key">API key</label>
                 <input class="input" id="api_key" name="api_key" type="password" placeholder="{{ $registrar['has_key'] ? 'Saved — leave empty to keep it' : '' }}" autocomplete="new-password">
-                <p class="hint">Find both in your ResellerClub control panel (Settings → API).</p>
+                <p class="hint">Make an API key in your NameSilo account (API Manager).</p>
                 @error('api_key') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
                 <label for="environment">Environment</label>
                 <select class="select" id="environment" name="environment">
-                    @foreach (['sandbox' => 'Sandbox', 'test' => 'Test', 'live' => 'Live'] as $value => $label)
+                    @foreach (['sandbox' => 'Sandbox', 'live' => 'Live'] as $value => $label)
                         <option value="{{ $value }}" @selected(old('environment', $registrar['environment']) === $value)>{{ $label }}</option>
                     @endforeach
                 </select>
-                <p class="hint">Use sandbox or test with demo credentials first, then live.</p>
+                <p class="hint">Use sandbox with your NameSilo sandbox key first, then live.</p>
                 @error('environment') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
@@ -318,16 +311,16 @@
             </div>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn btn-light">Save ResellerClub</button>
+            <button type="submit" class="btn btn-light">Save NameSilo</button>
         </div>
     </form>
 
     <p class="hint" style="margin-top: 14px;">
-        With ResellerClub connected, the domain search checks names at the registrar. When an admin sets a domain order to active, OneNetly creates the customer and contact at ResellerClub and registers the domain for the order's years.
+        With NameSilo connected, the domain search checks names at the registrar. When an admin sets a domain order to active, OneNetly sends the registrant contact and registers the domain at NameSilo for the order's years.
     </p>
 
     @if ($registrar['configured'])
-        <form method="POST" action="{{ route('admin.integrations.resellerclub.test') }}" style="margin-top: 18px;">
+        <form method="POST" action="{{ route('admin.integrations.namesilo.test') }}" style="margin-top: 18px;">
             @csrf
             <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
         </form>

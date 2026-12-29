@@ -17,6 +17,7 @@ use App\Models\StatusSubscriber;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\InboundEmail;
+use App\Services\NameSiloClient;
 use App\Support\Notifier;
 use App\Support\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -63,9 +64,8 @@ class OperationsExtrasTest extends TestCase
     public function test_domain_sync_refreshes_expiry_and_status_from_the_registrar(): void
     {
         config([
-            'resellerclub.reseller_id' => '12345',
-            'resellerclub.api_key' => 'test-key',
-            'resellerclub.environment' => 'sandbox',
+            'namesilo.api_key' => 'test-key',
+            'namesilo.environment' => 'sandbox',
         ]);
 
         $user = $this->makeUser();
@@ -77,8 +77,8 @@ class OperationsExtrasTest extends TestCase
             'name' => 'sync-active.test',
             'tld' => 'test',
             'status' => 'active',
-            'registrar' => 'resellerclub',
-            'registrar_order_id' => '9001',
+            'registrar' => 'namesilo',
+            'registrar_order_id' => 'sync-active.test',
             'expires_at' => now()->addMonths(2),
         ]);
 
@@ -87,8 +87,8 @@ class OperationsExtrasTest extends TestCase
             'name' => 'sync-suspend.test',
             'tld' => 'test',
             'status' => 'active',
-            'registrar' => 'resellerclub',
-            'registrar_order_id' => '9002',
+            'registrar' => 'namesilo',
+            'registrar_order_id' => 'sync-suspend.test',
             'expires_at' => now()->addMonths(2),
         ]);
 
@@ -97,8 +97,8 @@ class OperationsExtrasTest extends TestCase
             'name' => 'sync-failed.test',
             'tld' => 'test',
             'status' => 'active',
-            'registrar' => 'resellerclub',
-            'registrar_order_id' => '9003',
+            'registrar' => 'namesilo',
+            'registrar_order_id' => 'sync-failed.test',
             'expires_at' => now()->addMonths(2),
         ]);
 
@@ -108,8 +108,8 @@ class OperationsExtrasTest extends TestCase
             'name' => 'sync-out.test',
             'tld' => 'test',
             'status' => 'transferred',
-            'registrar' => 'resellerclub',
-            'registrar_order_id' => '9004',
+            'registrar' => 'namesilo',
+            'registrar_order_id' => 'sync-out.test',
             'expires_at' => now()->addMonths(2),
         ]);
 
@@ -122,15 +122,19 @@ class OperationsExtrasTest extends TestCase
         ]);
 
         Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
-            $order = (string) ($query['order-id'] ?? '');
+            $domain = (string) ($query['domain'] ?? '');
 
-            return match ($order) {
-                '9001' => Http::response(['end-date' => now()->addYears(2)->utc()->timestamp, 'currentstatus' => 'Active'], 200),
-                '9002' => Http::response(['end-date' => now()->addYears(2)->utc()->timestamp, 'currentstatus' => 'InActive'], 200),
-                '9004' => Http::response(['end-date' => now()->addYears(5)->utc()->timestamp, 'currentstatus' => 'Active'], 200),
-                default => Http::response(['status' => 'ERROR', 'message' => 'Order not found'], 200),
-            };
+            if (str_ends_with($path, '/getDomainInfo')) {
+                return match ($domain) {
+                    'sync-active.test' => Http::response(['reply' => ['code' => '300', 'detail' => 'success', 'expires' => now()->addYears(2)->toDateString(), 'status' => 'Active']]),
+                    'sync-suspend.test' => Http::response(['reply' => ['code' => '300', 'detail' => 'success', 'expires' => now()->addYears(2)->toDateString(), 'status' => 'Expired']]),
+                    default => Http::response(['reply' => ['code' => '110', 'detail' => 'Domain not found in account']]),
+                };
+            }
+
+            return Http::response(['reply' => ['code' => '300', 'detail' => 'success']]);
         });
 
         $this->artisan('domains:sync')->assertSuccessful();
@@ -164,7 +168,7 @@ class OperationsExtrasTest extends TestCase
         $this->assertSame(now()->addYears(2)->toDateString(), $active->fresh()->expires_at->toDateString());
 
         // Without registrar details the sync reports an error, not a crash.
-        config(['resellerclub.api_key' => '']);
+        config(['namesilo.api_key' => '']);
         $this->post(route('admin.domains.sync'))->assertSessionHas('error');
     }
 
@@ -477,5 +481,67 @@ class OperationsExtrasTest extends TestCase
         $this->post(route('refunds.accept-offer', $secondRequest))->assertSessionHas('error');
         $this->assertSame('pending', $secondRequest->fresh()->status);
         $this->assertSame('4.00', (string) $user->fresh()->credit_balance);
+    }
+
+    public function test_namesilo_registrar_checks_availability_and_registers_domains(): void
+    {
+        config([
+            'namesilo.api_key' => 'test-key',
+            'namesilo.environment' => 'live',
+            'namesilo.nameservers' => ['ns1.example.test', 'ns2.example.test'],
+        ]);
+
+        Http::fake([
+            'https://www.namesilo.com/api/checkRegisterAvailability*' => Http::response([
+                'reply' => [
+                    'code' => '300',
+                    'detail' => 'success',
+                    'available' => [['domain' => 'fresh.com', 'price' => 9.99]],
+                    'unavailable' => ['domain' => 'taken.com'],
+                ],
+            ]),
+            'https://www.namesilo.com/api/registerDomain*' => Http::response([
+                'reply' => ['code' => '300', 'detail' => 'success', 'domain' => 'fresh.com', 'order_amount' => 7.77],
+            ]),
+        ]);
+
+        $client = app(NameSiloClient::class);
+        $statuses = $client->availability(['fresh', 'taken'], ['com']);
+
+        $this->assertSame('available', $statuses['fresh.com']);
+        $this->assertSame('unavailable', $statuses['taken.com']);
+
+        $result = $client->register([
+            'name' => 'Jane Doe',
+            'email' => 'jane@example.test',
+            'company' => '',
+            'address_line_1' => '1 Main St',
+            'city' => 'Austin',
+            'state' => 'TX',
+            'postal_code' => '78701',
+            'country' => 'us',
+            'phone_cc' => '1',
+            'phone' => '5125550100',
+        ], 'fresh.com', 2);
+
+        $this->assertSame('fresh.com', $result['order_id']);
+
+        Http::assertSent(function ($request) {
+            if (! str_contains($request->url(), '/registerDomain')) {
+                return false;
+            }
+
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+
+            return ($query['version'] ?? '') === '1'
+                && ($query['type'] ?? '') === 'json'
+                && ($query['key'] ?? '') === 'test-key'
+                && ($query['domain'] ?? '') === 'fresh.com'
+                && ($query['years'] ?? '') === '2'
+                && ($query['fn'] ?? '') === 'Jane'
+                && ($query['ln'] ?? '') === 'Doe'
+                && ($query['ns1'] ?? '') === 'ns1.example.test'
+                && ($query['ph'] ?? '') === '+1.5125550100';
+        });
     }
 }

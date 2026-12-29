@@ -606,11 +606,10 @@ function validateDetails(array $input, bool $updating): array
     $appUrl = rtrim(trim((string) ($input['app_url'] ?? '')), '/');
     $freenetlyUrl = rtrim(trim((string) ($input['freenetly_url'] ?? '')), '/');
     $freenetlyToken = trim((string) ($input['freenetly_token'] ?? ''));
-    $rcId = trim((string) ($input['resellerclub_reseller_id'] ?? ''));
-    $rcKey = trim((string) ($input['resellerclub_api_key'] ?? ''));
-    $rcEnv = trim((string) ($input['resellerclub_env'] ?? 'sandbox'));
-    $ns1 = trim((string) ($input['resellerclub_ns1'] ?? ''));
-    $ns2 = trim((string) ($input['resellerclub_ns2'] ?? ''));
+    $nsKey = trim((string) ($input['namesilo_api_key'] ?? ''));
+    $nsEnv = trim((string) ($input['namesilo_env'] ?? 'sandbox'));
+    $ns1 = trim((string) ($input['namesilo_ns1'] ?? ''));
+    $ns2 = trim((string) ($input['namesilo_ns2'] ?? ''));
 
     if ($siteName === '' || mb_strlen($siteName) > 80) {
         $errors[] = 'Site name is required and must be 80 characters or fewer.';
@@ -624,8 +623,8 @@ function validateDetails(array $input, bool $updating): array
         $errors[] = 'FreeNetly URL must be a valid http(s) address, or empty.';
     }
 
-    if (! in_array($rcEnv, ['sandbox', 'test', 'live'], true)) {
-        $errors[] = 'ResellerClub environment must be sandbox, test or live.';
+    if (! in_array($nsEnv, ['sandbox', 'live'], true)) {
+        $errors[] = 'NameSilo environment must be sandbox or live.';
     }
 
     if ($ns1 !== '' && ! isHostname($ns1)) {
@@ -640,28 +639,27 @@ function validateDetails(array $input, bool $updating): array
         'APP_NAME' => $siteName,
         'APP_URL' => $appUrl,
         'FREENETLY_URL' => $freenetlyUrl,
-        'RESELLERCLUB_RESELLER_ID' => $rcId,
-        'RESELLERCLUB_ENV' => $rcEnv,
+        'NAMESILO_ENV' => $nsEnv,
     ];
 
     if ($freenetlyToken !== '') {
         $values['FREENETLY_TOKEN'] = $freenetlyToken;
     }
 
-    if ($rcKey !== '') {
-        $values['RESELLERCLUB_API_KEY'] = $rcKey;
+    if ($nsKey !== '') {
+        $values['NAMESILO_API_KEY'] = $nsKey;
     }
 
     if ($ns1 !== '') {
-        $values['RESELLERCLUB_NS1'] = $ns1;
+        $values['NAMESILO_NS1'] = $ns1;
     } elseif (! $updating) {
-        $values['RESELLERCLUB_NS1'] = 'ns1.onenetly.com';
+        $values['NAMESILO_NS1'] = 'ns1.onenetly.com';
     }
 
     if ($ns2 !== '') {
-        $values['RESELLERCLUB_NS2'] = $ns2;
+        $values['NAMESILO_NS2'] = $ns2;
     } elseif (! $updating) {
-        $values['RESELLERCLUB_NS2'] = 'ns2.onenetly.com';
+        $values['NAMESILO_NS2'] = 'ns2.onenetly.com';
     }
 
     return [$values, $errors];
@@ -1048,29 +1046,24 @@ if (! $isInstalled) {
                         <input class="input" id="freenetly_token" name="freenetly_token" type="password" placeholder="fn_...">
                     </div>
                     <div class="field">
-                        <label for="resellerclub_reseller_id">ResellerClub reseller ID</label>
-                        <input class="input" id="resellerclub_reseller_id" name="resellerclub_reseller_id" type="text" value="<?= $oldValue('resellerclub_reseller_id') ?>">
+                        <label for="namesilo_api_key">NameSilo API key</label>
+                        <input class="input" id="namesilo_api_key" name="namesilo_api_key" type="password">
                     </div>
                     <div class="field">
-                        <label for="resellerclub_api_key">ResellerClub API key</label>
-                        <input class="input" id="resellerclub_api_key" name="resellerclub_api_key" type="password">
-                    </div>
-                    <div class="field">
-                        <label for="resellerclub_env">ResellerClub environment</label>
-                        <select class="select" id="resellerclub_env" name="resellerclub_env">
-                            <?php foreach (['sandbox', 'test', 'live'] as $env): ?>
-                                <option value="<?= e($env) ?>" <?= ($_POST['resellerclub_env'] ?? 'sandbox') === $env ? 'selected' : '' ?>><?= e(ucfirst($env)) ?></option>
+                        <label for="namesilo_env">NameSilo environment</label>
+                        <select class="select" id="namesilo_env" name="namesilo_env">
+                            <?php foreach (['sandbox', 'live'] as $env): ?>
+                                <option value="<?= e($env) ?>" <?= ($_POST['namesilo_env'] ?? 'sandbox') === $env ? 'selected' : '' ?>><?= e(ucfirst($env)) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="field"></div>
                     <div class="field">
-                        <label for="resellerclub_ns1">Nameserver 1</label>
-                        <input class="input" id="resellerclub_ns1" name="resellerclub_ns1" type="text" value="<?= $oldValue('resellerclub_ns1', 'ns1.onenetly.com') ?>">
+                        <label for="namesilo_ns1">Nameserver 1</label>
+                        <input class="input" id="namesilo_ns1" name="namesilo_ns1" type="text" value="<?= $oldValue('namesilo_ns1', 'ns1.onenetly.com') ?>">
                     </div>
                     <div class="field">
-                        <label for="resellerclub_ns2">Nameserver 2</label>
-                        <input class="input" id="resellerclub_ns2" name="resellerclub_ns2" type="text" value="<?= $oldValue('resellerclub_ns2', 'ns2.onenetly.com') ?>">
+                        <label for="namesilo_ns2">Nameserver 2</label>
+                        <input class="input" id="namesilo_ns2" name="namesilo_ns2" type="text" value="<?= $oldValue('namesilo_ns2', 'ns2.onenetly.com') ?>">
                     </div>
                 </div>
             </div>

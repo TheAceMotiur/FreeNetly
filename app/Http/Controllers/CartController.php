@@ -12,7 +12,7 @@ use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\InvoicePayment;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use App\Support\Cart;
 use App\Support\Credit;
 use App\Support\Notifier;
@@ -256,7 +256,7 @@ class CartController extends Controller
         ]);
     }
 
-    public function place(Request $request, ResellerClubClient $registrar, InvoicePayment $payments): RedirectResponse
+    public function place(Request $request, NameSiloClient $registrar, InvoicePayment $payments): RedirectResponse
     {
         $cart = Cart::all();
 

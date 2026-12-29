@@ -7,7 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\WhmPackage;
 use App\Services\FreeNetlyClient;
 use App\Services\PolarClient;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use App\Support\Activity;
 use App\Support\InboundEmail;
 use App\Support\Settings;
@@ -18,7 +18,7 @@ use Illuminate\View\View;
 
 class IntegrationController extends Controller
 {
-    public function index(FreeNetlyClient $freenetly, ResellerClubClient $resellerclub, PolarClient $polar): View
+    public function index(FreeNetlyClient $freenetly, NameSiloClient $namesilo, PolarClient $polar): View
     {
         $panel = [
             'configured' => $freenetly->configured(),
@@ -52,15 +52,14 @@ class IntegrationController extends Controller
         }
 
         $registrar = [
-            'configured' => $resellerclub->configured(),
-            'environment' => $resellerclub->environment(),
-            'base_url' => $resellerclub->baseUrl(),
-            'reseller_id' => $resellerclub->resellerId(),
-            'has_key' => $resellerclub->apiKey() !== '',
-            'nameservers' => $resellerclub->nameservers(),
-            'message' => $resellerclub->configured()
-                ? 'Ready to sell domains through ResellerClub.'
-                : 'Add the reseller ID and API key below to sell domains through ResellerClub.',
+            'configured' => $namesilo->configured(),
+            'environment' => $namesilo->environment(),
+            'base_url' => $namesilo->baseUrl(),
+            'has_key' => $namesilo->apiKey() !== '',
+            'nameservers' => $namesilo->nameservers(),
+            'message' => $namesilo->configured()
+                ? 'Ready to sell domains through NameSilo.'
+                : 'Add the API key below to sell domains through NameSilo.',
         ];
 
         $polarInfo = [
@@ -118,29 +117,26 @@ class IntegrationController extends Controller
         return back()->with('status', 'FreeNetly details saved.');
     }
 
-    public function updateResellerClub(Request $request): RedirectResponse
+    public function updateNameSilo(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'reseller_id' => ['nullable', 'string', 'max:120'],
             'api_key' => ['nullable', 'string', 'max:500'],
-            'environment' => ['required', 'in:sandbox,test,live'],
+            'environment' => ['required', 'in:sandbox,live'],
             'ns1' => ['nullable', 'string', 'max:255'],
             'ns2' => ['nullable', 'string', 'max:255'],
         ]);
 
-        Settings::set('resellerclub_reseller_id', (string) ($data['reseller_id'] ?? ''));
-
         if (trim((string) ($data['api_key'] ?? '')) !== '') {
-            Settings::set('resellerclub_api_key', (string) $data['api_key']);
+            Settings::set('namesilo_api_key', (string) $data['api_key']);
         }
 
-        Settings::set('resellerclub_env', (string) $data['environment']);
-        Settings::set('resellerclub_ns1', (string) ($data['ns1'] ?? ''));
-        Settings::set('resellerclub_ns2', (string) ($data['ns2'] ?? ''));
+        Settings::set('namesilo_env', (string) $data['environment']);
+        Settings::set('namesilo_ns1', (string) ($data['ns1'] ?? ''));
+        Settings::set('namesilo_ns2', (string) ($data['ns2'] ?? ''));
 
-        Activity::log('integration.resellerclub', 'Saved ResellerClub details ('.$data['environment'].').');
+        Activity::log('integration.namesilo', 'Saved NameSilo details ('.$data['environment'].').');
 
-        return back()->with('status', 'ResellerClub details saved.');
+        return back()->with('status', 'NameSilo details saved.');
     }
 
     public function testPanel(FreeNetlyClient $freenetly): RedirectResponse
@@ -314,13 +310,13 @@ class IntegrationController extends Controller
         return back()->with('status', 'New webhook secret created. Copy the webhook URL to your mail forwarding rule.');
     }
 
-    public function testRegistrar(ResellerClubClient $resellerclub): RedirectResponse
+    public function testRegistrar(NameSiloClient $namesilo): RedirectResponse
     {
         try {
-            $sample = $resellerclub->testConnection();
+            $sample = $namesilo->testConnection();
             $status = reset($sample) ?: 'no answer';
 
-            return back()->with('status', 'ResellerClub connection works ('.$resellerclub->environment().'). Test lookup answered: '.$status.'.');
+            return back()->with('status', 'NameSilo connection works ('.$namesilo->environment().'). Test lookup answered: '.$status.'.');
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }

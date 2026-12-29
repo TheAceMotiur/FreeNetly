@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Exceptions\IntegrationException;
 use App\Models\Domain;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use Illuminate\Support\Carbon;
 
 /**
@@ -12,7 +12,7 @@ use Illuminate\Support\Carbon;
  */
 class DomainSync
 {
-    public function __construct(private ResellerClubClient $registrar) {}
+    public function __construct(private NameSiloClient $registrar) {}
 
     /**
      * @return array{checked: int, updated: int, skipped: int, failed: int, errors: list<string>}
@@ -20,12 +20,13 @@ class DomainSync
     public function sync(): array
     {
         if (! $this->registrar->configured()) {
-            throw new IntegrationException('ResellerClub is not configured. Add the reseller ID and API key in Admin -> Integrations.');
+            throw new IntegrationException('NameSilo is not configured. Add the API key in Admin -> Integrations.');
         }
 
         $result = ['checked' => 0, 'updated' => 0, 'skipped' => 0, 'failed' => 0, 'errors' => []];
 
-        $domains = Domain::whereNotNull('registrar_order_id')
+        $domains = Domain::where('registrar', 'namesilo')
+            ->whereNotNull('registrar_order_id')
             ->where('registrar_order_id', '!=', '')
             ->where('status', '!=', 'transferred')
             ->orderBy('id')
@@ -68,19 +69,27 @@ class DomainSync
         }
 
         $changes = [];
-        $expiry = $details['end-date'] ?? $details['expiry-date'] ?? $details['expiry_date'] ?? null;
+        // NameSilo returns dates like "2017-01-11"; older APIs used a Unix timestamp.
+        $expiry = $details['expires'] ?? $details['expiry-date'] ?? $details['end-date'] ?? $details['expiry_date'] ?? null;
+        $date = null;
 
         if (is_numeric($expiry) && (int) $expiry > 0) {
             $date = Carbon::createFromTimestamp((int) $expiry, 'UTC')->startOfDay();
-
-            if ($domain->expires_at === null || $domain->expires_at->toDateString() !== $date->toDateString()) {
-                $changes['expires_at'] = $date;
+        } elseif (is_string($expiry) && trim($expiry) !== '') {
+            try {
+                $date = Carbon::parse(trim($expiry), 'UTC')->startOfDay();
+            } catch (\Throwable) {
+                $date = null;
             }
+        }
+
+        if ($date !== null && ($domain->expires_at === null || $domain->expires_at->toDateString() !== $date->toDateString())) {
+            $changes['expires_at'] = $date;
         }
 
         $rawStatus = null;
 
-        foreach (['currentstatus', 'domainstatus', 'status'] as $key) {
+        foreach (['status', 'currentstatus', 'domainstatus'] as $key) {
             if (isset($details[$key]) && is_string($details[$key]) && trim($details[$key]) !== '') {
                 $rawStatus = strtolower(trim($details[$key]));
 
@@ -95,7 +104,9 @@ class DomainSync
                 str_contains($rawStatus, 'inactive'),
                 str_contains($rawStatus, 'disabl'),
                 str_contains($rawStatus, 'expir'),
-                str_contains($rawStatus, 'delete') => 'suspended',
+                str_contains($rawStatus, 'delete'),
+                str_contains($rawStatus, 'redemption'),
+                str_contains($rawStatus, 'hold') => 'suspended',
                 str_contains($rawStatus, 'active') => 'active',
                 default => null,
             };

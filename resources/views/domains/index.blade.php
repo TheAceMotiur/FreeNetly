@@ -66,7 +66,7 @@
                 <span class="eyebrow">How it works</span>
                 <p class="muted" style="margin-top: 16px; max-width: 620px;">Type a name above, with or without an extension. We show which endings are free. Buy one and it is reserved for you right away. Enter the registrant details at checkout. An administrator confirms the order and your domain is registered.</p>
                 @if (! $registrarConfigured)
-                    <p class="hint" style="margin-top: 12px;">Availability comes from our own records right now. Connect ResellerClub in the admin panel to check names live at the registrar.</p>
+                    <p class="hint" style="margin-top: 12px;">Availability comes from our own records right now. Connect NameSilo in the admin panel to check names live at the registrar.</p>
                 @endif
             </div>
         @endif

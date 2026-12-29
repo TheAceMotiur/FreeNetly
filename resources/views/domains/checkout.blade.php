@@ -98,7 +98,7 @@
 
                 <p class="hint" style="margin-top: 18px;">
                     @if ($registrarConfigured)
-                        We register the name at our registrar (ResellerClub) after payment is confirmed. It includes {{ count(config('resellerclub.nameservers', [])) }} nameservers from our DNS.
+                        We register the name at our registrar (NameSilo) after payment is confirmed. It includes {{ count(config('namesilo.nameservers', [])) }} nameservers from our DNS.
                     @else
                         The registrar is not connected yet. An administrator registers the domain by hand after confirmation.
                     @endif

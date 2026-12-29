@@ -12,7 +12,7 @@
     <div class="actions">
         <a href="{{ route('admin.transfers.index') }}" class="btn btn-outline btn-sm">Domain transfers</a>
         <a href="{{ route('admin.domains.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
-        <form method="POST" action="{{ route('admin.domains.sync') }}" onsubmit="return confirm('Sync domain expiry dates and states from ResellerClub now?');">
+        <form method="POST" action="{{ route('admin.domains.sync') }}" onsubmit="return confirm('Sync domain expiry dates and states from NameSilo now?');">
             @csrf
             <button type="submit" class="btn btn-light btn-sm">Sync with registrar</button>
         </form>

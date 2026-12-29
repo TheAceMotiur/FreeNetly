@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\DomainTransfer;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use App\Support\Activity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,7 +40,7 @@ class TransferController extends Controller
      * Save the transfer (EPP) code for a transfer out request. The customer
      * sees it on the dashboard.
      */
-    public function authCode(Request $request, DomainTransfer $transfer, ResellerClubClient $registrar): RedirectResponse
+    public function authCode(Request $request, DomainTransfer $transfer, NameSiloClient $registrar): RedirectResponse
     {
         $data = $request->validate([
             'auth_code' => ['required', 'string', 'max:100'],
@@ -61,14 +61,14 @@ class TransferController extends Controller
             return back()->with('status', 'Transfer code saved for '.$transfer->domain_name.'. The customer sees it on the dashboard.');
         }
 
-        // Transfer in: give the missing auth code to ResellerClub.
+        // Transfer in: give the missing auth code to NameSilo.
         $transfer->update(['auth_code' => $code]);
 
-        if ($transfer->registrar === 'resellerclub' && $transfer->registrar_order_id && $registrar->configured()) {
+        if ($transfer->registrar === 'namesilo' && $transfer->registrar_order_id && $registrar->configured()) {
             try {
                 $registrar->submitTransferAuthCode($transfer->registrar_order_id, $code);
             } catch (Throwable $exception) {
-                return back()->with('error', 'The code is saved, but ResellerClub did not accept it: '.$exception->getMessage());
+                return back()->with('error', 'The code is saved, but NameSilo did not accept it: '.$exception->getMessage());
             }
         }
 

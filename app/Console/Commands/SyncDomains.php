@@ -11,7 +11,7 @@ class SyncDomains extends Command
 {
     protected $signature = 'domains:sync';
 
-    protected $description = 'Refresh domain expiry dates and states from ResellerClub';
+    protected $description = 'Refresh domain expiry dates and states from NameSilo';
 
     public function handle(DomainSynchronizer $sync): int
     {

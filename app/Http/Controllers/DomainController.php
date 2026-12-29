@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\IntegrationException;
 use App\Models\Domain;
 use App\Models\Order;
-use App\Services\ResellerClubClient;
+use App\Services\NameSiloClient;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +17,7 @@ class DomainController extends Controller
 {
     public const NAME_PATTERN = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/';
 
-    public function index(Request $request, ResellerClubClient $registrar): View
+    public function index(Request $request, NameSiloClient $registrar): View
     {
         $tlds = config('domains.tlds');
         $raw = strtolower(trim((string) $request->query('q', '')));
@@ -65,7 +65,7 @@ class DomainController extends Controller
         ]);
     }
 
-    public function checkout(Request $request, ResellerClubClient $registrar): View|RedirectResponse
+    public function checkout(Request $request, NameSiloClient $registrar): View|RedirectResponse
     {
         $tlds = config('domains.tlds');
         $name = strtolower(trim((string) $request->query('name', '')));
@@ -94,7 +94,7 @@ class DomainController extends Controller
         ]);
     }
 
-    public function buy(Request $request, ResellerClubClient $registrar): RedirectResponse
+    public function buy(Request $request, NameSiloClient $registrar): RedirectResponse
     {
         $tlds = array_keys(config('domains.tlds'));
 
@@ -184,13 +184,13 @@ class DomainController extends Controller
     }
 
     /**
-     * Availability of name.tld combinations. Uses the ResellerClub API when it
+     * Availability of name.tld combinations. Uses the NameSilo API when it
      * is configured and falls back to local records when it is not.
      *
      * @param  array<string, array{price: float|int|string, label?: string}>  $tlds
      * @return array<string, array{available: bool, registrar_status: string|null}>
      */
-    private function checkAvailability(string $name, array $tlds, ResellerClubClient $registrar, ?string &$notice = null): array
+    private function checkAvailability(string $name, array $tlds, NameSiloClient $registrar, ?string &$notice = null): array
     {
         $map = [];
         $useRegistrar = $registrar->configured();

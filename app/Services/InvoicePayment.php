@@ -23,7 +23,7 @@ class InvoicePayment
 {
     public function __construct(
         private HostingProvisioner $hosting,
-        private ResellerClubClient $resellerclub,
+        private NameSiloClient $namesilo,
     ) {}
 
     /**
@@ -203,8 +203,8 @@ class InvoicePayment
         $isTransfer = ! empty($meta['transfer']);
         $years = max(1, (int) ($meta['years'] ?? config('domains.registration_years', 1)));
 
-        if ($this->resellerclub->configured()
-            && ! (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id']))) {
+        if ($this->namesilo->configured()
+            && ! (($meta['registrar'] ?? null) === 'namesilo' && isset($meta['registrar_result']['order_id']))) {
             if (! $domain) {
                 throw new IntegrationException($isTransfer
                     ? 'The domain record for this transfer is missing. Ask the customer to start the transfer again.'
@@ -218,15 +218,15 @@ class InvoicePayment
             }
 
             if ($isTransfer) {
-                $result = $this->resellerclub->transfer($order->user, $contact, $domain->name, $years, $meta['auth_code'] ?? null, $order);
-                $meta['registrar'] = 'resellerclub';
+                $result = $this->namesilo->transfer($contact, $domain->name, $years, $meta['auth_code'] ?? null, $order);
+                $meta['registrar'] = 'namesilo';
                 $meta['registrar_result'] = $result;
-                $note = 'The transfer of '.$domain->name.' is sent to ResellerClub. It can take up to 5 days.';
+                $note = 'The transfer of '.$domain->name.' is sent to NameSilo. It can take up to 5 days.';
             } else {
-                $result = $this->resellerclub->register($order->user, $contact, $domain->name, $years, $order);
-                $meta['registrar'] = 'resellerclub';
+                $result = $this->namesilo->register($contact, $domain->name, $years, $order);
+                $meta['registrar'] = 'namesilo';
                 $meta['registrar_result'] = $result;
-                $note = 'The domain '.$domain->name.' is registered at ResellerClub.';
+                $note = 'The domain '.$domain->name.' is registered at NameSilo.';
             }
         }
 
@@ -239,8 +239,8 @@ class InvoicePayment
                     'expires_at' => $domain->expires_at ?? now()->addYears($years),
                 ];
 
-                if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
-                    $update['registrar'] = 'resellerclub';
+                if (($meta['registrar'] ?? null) === 'namesilo' && isset($meta['registrar_result']['order_id'])) {
+                    $update['registrar'] = 'namesilo';
                     $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
                 }
 
@@ -250,7 +250,7 @@ class InvoicePayment
 
                 if ($transfer) {
                     $transfer->update(array_filter([
-                        'status' => ($meta['registrar'] ?? null) === 'resellerclub' ? 'submitted' : 'in_progress',
+                        'status' => ($meta['registrar'] ?? null) === 'namesilo' ? 'submitted' : 'in_progress',
                         'registrar' => $meta['registrar'] ?? 'manual',
                         'registrar_order_id' => $meta['registrar_result']['order_id'] ?? null,
                         'message' => $note,
@@ -263,8 +263,8 @@ class InvoicePayment
                     'expires_at' => now()->addYears($years),
                 ];
 
-                if (($meta['registrar'] ?? null) === 'resellerclub' && isset($meta['registrar_result']['order_id'])) {
-                    $update['registrar'] = 'resellerclub';
+                if (($meta['registrar'] ?? null) === 'namesilo' && isset($meta['registrar_result']['order_id'])) {
+                    $update['registrar'] = 'namesilo';
                     $update['registrar_order_id'] = $meta['registrar_result']['order_id'];
                 }
 

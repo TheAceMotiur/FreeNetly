@@ -313,7 +313,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
     Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
-    Route::post('/integrations/resellerclub', [IntegrationController::class, 'updateResellerClub'])->name('integrations.resellerclub.update');
+    Route::post('/integrations/namesilo', [IntegrationController::class, 'updateNameSilo'])->name('integrations.namesilo.update');
     Route::post('/integrations/freenetly/test', [IntegrationController::class, 'testPanel'])->name('integrations.freenetly.test');
     Route::post('/integrations/freenetly/packages/sync', [IntegrationController::class, 'syncPackages'])->name('integrations.freenetly.packages.sync');
     Route::post('/integrations/polar', [IntegrationController::class, 'updatePolar'])->name('integrations.polar.update');
@@ -321,7 +321,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/integrations/freenetly/accounts/{account}/login/{service}', [IntegrationController::class, 'login'])->name('integrations.freenetly.login');
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
-    Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');
+    Route::post('/integrations/namesilo/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.namesilo.test');
     Route::post('/integrations/inbound-email', [IntegrationController::class, 'updateInbound'])->name('integrations.inbound.update');
     Route::post('/integrations/inbound-email/secret', [IntegrationController::class, 'generateInboundSecret'])->name('integrations.inbound.secret');
 
