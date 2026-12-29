@@ -207,6 +207,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [AdminOrderController::class, 'export'])->name('orders.export');
     Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
+    Route::post('/orders/{order}/activate', [AdminOrderController::class, 'activate'])->name('orders.activate');
 
     Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
     Route::get('/domains/export', [AdminDomainController::class, 'export'])->name('domains.export');

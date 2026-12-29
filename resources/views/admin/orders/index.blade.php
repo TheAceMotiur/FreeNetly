@@ -75,6 +75,12 @@
                         <td class="num muted">{{ $order->created_at->format('M j, Y H:i') }}</td>
                         <td><span class="badge badge-{{ $order->status }}">{{ $order->statusLabel() }}</span></td>
                         <td>
+                            @if ($order->status === 'pending')
+                                <form method="POST" action="{{ route('admin.orders.activate', $order) }}" style="margin-bottom: 8px;" onsubmit="return confirm('Activate order {{ $order->id }}? This creates the panel account or registers the domain.');">
+                                    @csrf
+                                    <button type="submit" class="btn btn-dark btn-sm">Activate</button>
+                                </form>
+                            @endif
                             <form method="POST" action="{{ route('admin.orders.status', $order) }}" class="actions">
                                 @csrf
                                 @method('PATCH')

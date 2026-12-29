@@ -107,7 +107,34 @@ class OrderController extends Controller
             'status' => ['required', Rule::in(Order::STATUSES)],
         ]);
 
-        $new = $data['status'];
+        return $this->setStatus($order, $data['status'], $freenetly, $provisioner, $resellerclub);
+    }
+
+    /**
+     * One-click activation: run the full activation flow for a pending order.
+     * Hosting orders create or resume the panel account. Domain orders register
+     * the domain at ResellerClub when it is configured.
+     */
+    public function activate(
+        Order $order,
+        FreeNetlyClient $freenetly,
+        HostingProvisioner $provisioner,
+        ResellerClubClient $resellerclub,
+    ): RedirectResponse {
+        if ($order->status === 'active') {
+            return back()->with('status', 'Order #'.$order->id.' is already active.');
+        }
+
+        return $this->setStatus($order, 'active', $freenetly, $provisioner, $resellerclub);
+    }
+
+    private function setStatus(
+        Order $order,
+        string $new,
+        FreeNetlyClient $freenetly,
+        HostingProvisioner $provisioner,
+        ResellerClubClient $resellerclub,
+    ): RedirectResponse {
         $original = $order->status;
 
         if ($new === $original) {
@@ -115,11 +142,17 @@ class OrderController extends Controller
         }
 
         $meta = $order->meta ?? [];
+        unset($meta['last_error']);
 
         try {
             if ($order->type === 'hosting') {
                 // Activate or suspend the matching account on the FreeNetly panel.
-                $meta['freenetly'] = $this->syncHostingWithPanel($order, $new, $freenetly, $provisioner);
+                $info = $this->syncHostingWithPanel($order, $new, $freenetly, $provisioner);
+                $meta['freenetly'] = $info;
+
+                if ($new === 'active' && ! in_array($info['status'] ?? '', ['created', 'resumed', 'already_active'], true)) {
+                    throw new IntegrationException((string) ($info['message'] ?? 'The panel account is not active. Check the panel integration and try again.'));
+                }
             }
 
             if ($order->type === 'domain' && $new === 'active') {
@@ -166,8 +199,11 @@ class OrderController extends Controller
 
             $update = ['status' => $new, 'meta' => $meta];
 
-            if ($order->type === 'hosting' && $new === 'active' && ! $order->renews_at) {
-                $update['renews_at'] = now()->addMonth();
+            if ($order->type === 'hosting' && $new === 'active' && ! array_key_exists('renews_at', $update) && ! $order->renews_at) {
+                $plan = $order->hosting_plan_id ? \App\Models\HostingPlan::find($order->hosting_plan_id) : null;
+                $isFree = $plan !== null && (float) $plan->price <= 0;
+
+                $update['renews_at'] = $isFree ? null : now()->addMonth();
             }
 
             $order->update($update);
