@@ -171,6 +171,9 @@ class InvoicePayment
                     if (! empty($info['message'])) {
                         $notes[] = 'Order #'.$order->id.': '.$info['message'];
                     }
+                } elseif ($order->type === 'domain' && ! empty($meta['renewal'])) {
+                    $notes[] = 'Order #'.$order->id.': '.$this->renewDomain($order, $meta);
+                    $activated++;
                 } elseif ($order->type === 'domain') {
                     $notes[] = 'Order #'.$order->id.': '.$this->activateDomain($order, $meta);
                     $activated++;
@@ -191,6 +194,43 @@ class InvoicePayment
         }
 
         return $activated;
+    }
+
+    /**
+     * Renew a domain from a paid renewal order. NameSilo domains renew at the
+     * registrar; manual domains only get the saved expiry date extended.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private function renewDomain(Order $order, array &$meta): string
+    {
+        $domain = Domain::find($meta['target_id'] ?? null);
+
+        if (! $domain || $domain->user_id !== $order->user_id) {
+            throw new IntegrationException('The domain record for this renewal is missing.');
+        }
+
+        $years = max(1, (int) ($meta['years'] ?? 1));
+        $base = $domain->expires_at && $domain->expires_at->isFuture()
+            ? $domain->expires_at->copy()
+            : now();
+
+        if ($this->namesilo->configured() && $domain->registrar === 'namesilo') {
+            $this->namesilo->renew($domain->name, $years);
+            $domain->update([
+                'expires_at' => $base->addYears($years),
+                'registrar_synced_at' => now(),
+            ]);
+
+            $order->update(['status' => 'active']);
+
+            return 'The domain '.$domain->name.' is renewed at NameSilo for '.$years.' year(s).';
+        }
+
+        $domain->update(['expires_at' => $base->addYears($years)]);
+        $order->update(['status' => 'active']);
+
+        return 'The domain '.$domain->name.' is renewed for '.$years.' year(s).';
     }
 
     /**

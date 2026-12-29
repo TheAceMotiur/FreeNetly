@@ -137,6 +137,14 @@ class Invoice extends Model
                 $domain = Domain::find($targetId);
 
                 if ($domain && $domain->user_id === $order->user_id) {
+                    // NameSilo renewals run at the registrar in InvoicePayment so a
+                    // failed renewal stays pending and can be retried.
+                    $registrar = app(\App\Services\NameSiloClient::class);
+
+                    if ($domain->registrar === 'namesilo' && $registrar->configured()) {
+                        continue;
+                    }
+
                     $base = $domain->expires_at && $domain->expires_at->isFuture()
                         ? $domain->expires_at->copy()
                         : now();

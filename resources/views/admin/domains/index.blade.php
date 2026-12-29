@@ -67,11 +67,14 @@
                         <td class="num muted">{{ $domain->registered_at?->format('M j, Y') ?? '—' }}</td>
                         <td class="num muted">{{ $domain->expires_at?->format('M j, Y') ?? '—' }}</td>
                         <td>
-                            <form method="POST" action="{{ route('admin.domains.destroy', $domain) }}" onsubmit="return confirm('Release {{ $domain->name }}? The name becomes available to other customers.');">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" class="btn btn-danger btn-sm">Release</button>
-                            </form>
+                            <div class="actions" style="flex-wrap: wrap;">
+                                <a href="{{ route('domains.manage', $domain) }}" class="btn btn-outline btn-sm">Manage</a>
+                                <form method="POST" action="{{ route('admin.domains.destroy', $domain) }}" onsubmit="return confirm('Release {{ $domain->name }}? The name becomes available to other customers.');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-danger btn-sm">Release</button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 @endforeach

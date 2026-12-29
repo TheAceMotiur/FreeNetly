@@ -440,6 +440,7 @@
                                 <td>
                                     @if ($domain->status === 'active')
                                         <div class="actions" style="flex-wrap: wrap;">
+                                            <a href="{{ route('domains.manage', $domain) }}" class="btn btn-light btn-sm">Manage</a>
                                             <form method="POST" action="{{ route('renewals.domain', $domain) }}">
                                                 @csrf
                                                 <button type="submit" class="btn btn-outline btn-sm">Renew</button>

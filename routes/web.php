@@ -41,6 +41,7 @@ use App\Http\Controllers\PlanChangeController;
 use App\Http\Controllers\RenewalController;
 use App\Http\Controllers\DashboardController as CustomerDashboardController;
 use App\Http\Controllers\DomainController;
+use App\Http\Controllers\DomainManageController;
 use App\Http\Controllers\DomainTransferController;
 use App\Http\Controllers\FaqController;
 use App\Http\Controllers\HomeController;
@@ -134,6 +135,19 @@ Route::middleware('auth')->group(function () {
     Route::post('/domains/transfer', [DomainTransferController::class, 'store'])->middleware('throttle:10,1')->name('domains.transfer.store');
     Route::post('/domains/{domain}/transfer-out', [DomainTransferController::class, 'requestOut'])->name('domains.transfer-out');
     Route::post('/transfers/{transfer}/cancel', [DomainTransferController::class, 'cancel'])->name('transfers.cancel');
+
+    Route::get('/domains/{domain}/manage', [DomainManageController::class, 'show'])->name('domains.manage');
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::post('/domains/{domain}/sync', [DomainManageController::class, 'sync'])->name('domains.sync');
+        Route::post('/domains/{domain}/dns', [DomainManageController::class, 'addDnsRecord'])->name('domains.dns.add');
+        Route::patch('/domains/{domain}/dns/{record}', [DomainManageController::class, 'updateDnsRecord'])->where('record', '[A-Za-z0-9_-]+')->name('domains.dns.update');
+        Route::delete('/domains/{domain}/dns/{record}', [DomainManageController::class, 'deleteDnsRecord'])->where('record', '[A-Za-z0-9_-]+')->name('domains.dns.delete');
+        Route::post('/domains/{domain}/nameservers', [DomainManageController::class, 'nameservers'])->name('domains.nameservers');
+        Route::post('/domains/{domain}/lock', [DomainManageController::class, 'lock'])->name('domains.lock');
+        Route::post('/domains/{domain}/privacy', [DomainManageController::class, 'privacy'])->name('domains.privacy');
+        Route::post('/domains/{domain}/auto-renew', [DomainManageController::class, 'autoRenew'])->name('domains.auto-renew');
+        Route::post('/domains/{domain}/auth-code', [DomainManageController::class, 'authCode'])->name('domains.auth-code');
+    });
 
     Route::post('/domains/{domain}/renew', [RenewalController::class, 'domain'])->name('renewals.domain');
     Route::post('/orders/{order}/renew', [RenewalController::class, 'order'])->name('renewals.order');

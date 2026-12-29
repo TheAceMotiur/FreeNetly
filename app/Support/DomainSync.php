@@ -58,6 +58,20 @@ class DomainSync
     }
 
     /**
+     * Refresh one domain now. Returns the reply from NameSilo.
+     *
+     * @return array<string, mixed>
+     */
+    public function refresh(Domain $domain): array
+    {
+        $details = $this->registrar->domainDetails($domain->name);
+        $changes = $this->changes($domain, $details);
+        $domain->forceFill($changes + ['registrar_synced_at' => now()])->save();
+
+        return $details;
+    }
+
+    /**
      * @param  array<string, mixed>  $details
      * @return array<string, mixed>
      */

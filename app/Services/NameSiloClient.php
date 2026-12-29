@@ -18,10 +18,11 @@ class NameSiloClient
     /**
      * Reply codes that mean the operation worked. 301 and 302 are success
      * with a warning (for example, the account default contact was used).
+     * 250-253 mean the domain was already in the requested state.
      *
      * @var list<string>
      */
-    private const SUCCESS_CODES = ['300', '301', '302'];
+    private const SUCCESS_CODES = ['250', '251', '252', '253', '300', '301', '302'];
 
     public function apiKey(): string
     {
@@ -217,6 +218,190 @@ class NameSiloClient
         return $this->request('getDomainInfo', [
             'domain' => strtolower(trim($registrarOrderId)),
         ]);
+    }
+
+    /**
+     * Renew a domain at the registrar.
+     *
+     * @return array<string, mixed>
+     */
+    public function renew(string $domain, int $years): array
+    {
+        $domain = strtolower(trim($domain));
+
+        if ($domain === '' || ! str_contains($domain, '.')) {
+            throw new IntegrationException('The domain name '.$domain.' is not valid for renewal.');
+        }
+
+        return $this->request('renewDomain', [
+            'domain' => $domain,
+            'years' => max(1, min(10, $years)),
+        ]);
+    }
+
+    /**
+     * List the DNS records of a domain.
+     *
+     * @return list<array{record_id: string, type: string, host: string, value: string, ttl: string, distance: string}>
+     */
+    public function dnsRecords(string $domain): array
+    {
+        $reply = $this->request('dnsListRecords', [
+            'domain' => strtolower(trim($domain)),
+        ]);
+
+        $rows = $reply['resource_record'] ?? [];
+
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        // A single record comes back as one object, not a list.
+        if (isset($rows['record_id'])) {
+            $rows = [$rows];
+        }
+
+        $records = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row) || ! isset($row['record_id'])) {
+                continue;
+            }
+
+            $records[] = [
+                'record_id' => (string) $row['record_id'],
+                'type' => strtoupper((string) ($row['type'] ?? '')),
+                'host' => (string) ($row['host'] ?? ''),
+                'value' => (string) ($row['value'] ?? ''),
+                'ttl' => (string) ($row['ttl'] ?? ''),
+                'distance' => (string) ($row['distance'] ?? ''),
+            ];
+        }
+
+        return $records;
+    }
+
+    /**
+     * Add a DNS record. $record has rrtype, rrhost, rrvalue and optional rrdistance, rrttl.
+     *
+     * @param  array<string, string|int>  $record
+     * @return array<string, mixed>
+     */
+    public function addDnsRecord(string $domain, array $record): array
+    {
+        return $this->request('dnsAddRecord', array_merge(
+            ['domain' => strtolower(trim($domain))],
+            $record
+        ));
+    }
+
+    /**
+     * Update a DNS record. A record type cannot be changed after it is added.
+     *
+     * @param  array<string, string|int>  $record
+     * @return array<string, mixed>
+     */
+    public function updateDnsRecord(string $domain, string $recordId, array $record): array
+    {
+        return $this->request('dnsUpdateRecord', array_merge(
+            [
+                'domain' => strtolower(trim($domain)),
+                'rrid' => $recordId,
+            ],
+            $record
+        ));
+    }
+
+    /**
+     * Delete a DNS record.
+     *
+     * @return array<string, mixed>
+     */
+    public function deleteDnsRecord(string $domain, string $recordId): array
+    {
+        return $this->request('dnsDeleteRecord', [
+            'domain' => strtolower(trim($domain)),
+            'rrid' => $recordId,
+        ]);
+    }
+
+    /**
+     * Change the nameservers of a domain (2 to 13 nameservers).
+     *
+     * @param  list<string>  $nameservers
+     * @return array<string, mixed>
+     */
+    public function changeNameservers(string $domain, array $nameservers): array
+    {
+        $params = ['domain' => strtolower(trim($domain))];
+
+        foreach (array_values($nameservers) as $index => $nameserver) {
+            if ($index >= 13) {
+                break;
+            }
+
+            $params['ns'.($index + 1)] = strtolower(trim((string) $nameserver));
+        }
+
+        return $this->request('changeNameServers', $params);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function lockDomain(string $domain): array
+    {
+        return $this->request('domainLock', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function unlockDomain(string $domain): array
+    {
+        return $this->request('domainUnlock', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function addPrivacy(string $domain): array
+    {
+        return $this->request('addPrivacy', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function removePrivacy(string $domain): array
+    {
+        return $this->request('removePrivacy', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function addAutoRenewal(string $domain): array
+    {
+        return $this->request('addAutoRenewal', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function removeAutoRenewal(string $domain): array
+    {
+        return $this->request('removeAutoRenewal', ['domain' => strtolower(trim($domain))]);
+    }
+
+    /**
+     * Ask NameSilo to email the EPP transfer code to the admin contact.
+     *
+     * @return array<string, mixed>
+     */
+    public function retrieveAuthCode(string $domain): array
+    {
+        return $this->request('retrieveAuthCode', ['domain' => strtolower(trim($domain))]);
     }
 
     /**
