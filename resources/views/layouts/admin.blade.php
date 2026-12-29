@@ -69,11 +69,12 @@
                 </details>
 
                 <details class="admin-group" open>
-                    <summary class="{{ request()->routeIs('admin.customers.*', 'admin.hosting-accounts.*', 'admin.domains.*', 'admin.transfers.*') ? 'has-active' : '' }}">Customers</summary>
+                    <summary class="{{ request()->routeIs('admin.customers.*', 'admin.hosting-accounts.*', 'admin.domains.*', 'admin.domain-pricing.*', 'admin.transfers.*') ? 'has-active' : '' }}">Customers</summary>
                     <div class="admin-sub">
                         <a href="{{ route('admin.customers.index') }}" class="admin-link {{ request()->routeIs('admin.customers.*') ? 'active' : '' }}">Customers</a>
                         <a href="{{ route('admin.hosting-accounts.index') }}" class="admin-link {{ request()->routeIs('admin.hosting-accounts.*') ? 'active' : '' }}">Hosting accounts</a>
                         <a href="{{ route('admin.domains.index') }}" class="admin-link {{ request()->routeIs('admin.domains.*') ? 'active' : '' }}">Domains</a>
+                        <a href="{{ route('admin.domain-pricing.index') }}" class="admin-link {{ request()->routeIs('admin.domain-pricing.*') ? 'active' : '' }}">Domain pricing</a>
                         <a href="{{ route('admin.transfers.index') }}" class="admin-link {{ request()->routeIs('admin.transfers.*') ? 'active' : '' }}">Domain transfers</a>
                     </div>
                 </details>

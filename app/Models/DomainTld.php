@@ -16,6 +16,8 @@ class DomainTld extends Model
         'transfer_price',
         'label',
         'is_highlight',
+        'is_custom_price',
+        'is_active',
         'sort_order',
         'imported_at',
     ];
@@ -33,6 +35,8 @@ class DomainTld extends Model
             'renewal_price' => 'float',
             'transfer_price' => 'float',
             'is_highlight' => 'boolean',
+            'is_custom_price' => 'boolean',
+            'is_active' => 'boolean',
             'imported_at' => 'datetime',
         ];
     }

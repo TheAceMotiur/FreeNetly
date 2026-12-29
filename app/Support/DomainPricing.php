@@ -19,7 +19,7 @@ class DomainPricing
     {
         $imported = self::imported();
 
-        if ($imported !== []) {
+        if ($imported !== null) {
             return $imported;
         }
 
@@ -42,6 +42,24 @@ class DomainPricing
         }
 
         return array_slice($all, 0, 8, true);
+    }
+
+    /**
+     * Automatic registration, renewal and transfer prices for a TLD row.
+     *
+     * @return array{price: float, renewal_price: float, transfer_price: float}
+     */
+    public static function pricesForRow(DomainTld $row): array
+    {
+        $registration = (float) $row->registration_cost;
+        $renewal = (float) ($row->renewal_cost ?? $registration);
+        $transfer = (float) ($row->transfer_cost ?? $registration);
+
+        return [
+            'price' => self::salePrice($registration),
+            'renewal_price' => self::salePrice($renewal),
+            'transfer_price' => self::salePrice($transfer),
+        ];
     }
 
     /**
@@ -106,23 +124,34 @@ class DomainPricing
     }
 
     /**
-     * @return array<string, array{price: float, renewal_price: float, transfer_price: float, label: string, cost: float|null, featured: bool}>
+     * Imported rows that are on sale. Returns null when no rows are imported so
+     * the static config fallback can be used. Disabled rows are left out.
+     *
+     * @return array<string, array{price: float, renewal_price: float, transfer_price: float, label: string, cost: float|null, featured: bool}>|null
      */
-    private static function imported(): array
+    private static function imported(): ?array
     {
         try {
             if (! Schema::hasTable('domain_tlds')) {
-                return [];
+                return null;
             }
 
             $rows = DomainTld::query()->orderBy('sort_order')->orderBy('tld')->get();
         } catch (Throwable) {
-            return [];
+            return null;
+        }
+
+        if ($rows->isEmpty()) {
+            return null;
         }
 
         $out = [];
 
         foreach ($rows as $row) {
+            if (! (bool) $row->is_active) {
+                continue;
+            }
+
             $price = (float) $row->price;
             $tld = strtolower((string) $row->tld);
 

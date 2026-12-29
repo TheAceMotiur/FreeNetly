@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\EmailTemplateController as AdminEmailTemplateCont
 use App\Http\Controllers\Admin\StatusController as AdminStatusController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DomainController as AdminDomainController;
+use App\Http\Controllers\Admin\DomainPricingController as AdminDomainPricingController;
 use App\Http\Controllers\Admin\HealthController;
 use App\Http\Controllers\Admin\HostingAccountController;
 use App\Http\Controllers\Admin\IntegrationController;
@@ -226,6 +227,12 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
     Route::get('/domains/export', [AdminDomainController::class, 'export'])->name('domains.export');
     Route::post('/domains/sync', [AdminDomainController::class, 'sync'])->name('domains.sync');
+
+    Route::get('/domain-pricing', [AdminDomainPricingController::class, 'index'])->name('domain-pricing.index');
+    Route::post('/domain-pricing/rules', [AdminDomainPricingController::class, 'updateSettings'])->name('domain-pricing.rules');
+    Route::post('/domain-pricing/recalculate', [AdminDomainPricingController::class, 'recalculate'])->name('domain-pricing.recalculate');
+    Route::patch('/domain-pricing/{domainTld}', [AdminDomainPricingController::class, 'updateTld'])->name('domain-pricing.update');
+    Route::post('/domain-pricing/{domainTld}/auto', [AdminDomainPricingController::class, 'resetTld'])->name('domain-pricing.auto');
 
     Route::get('/monitors', [AdminMonitorController::class, 'index'])->name('monitors.index');
     Route::post('/monitors', [AdminMonitorController::class, 'store'])->name('monitors.store');
