@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
+use App\Models\DomainTld;
 use App\Models\WhmPackage;
+use App\Services\DomainTldImporter;
 use App\Services\FreeNetlyClient;
 use App\Services\PolarClient;
 use App\Services\NameSiloClient;
@@ -13,8 +15,11 @@ use App\Support\InboundEmail;
 use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Throwable;
 
 class IntegrationController extends Controller
 {
@@ -51,12 +56,27 @@ class IntegrationController extends Controller
             $panel['message'] = 'Add the panel URL, WHM username and the WHM password or API token below to connect.';
         }
 
+        $tldCount = 0;
+        $tldImportedAt = null;
+
+        try {
+            if (Schema::hasTable('domain_tlds')) {
+                $tldCount = DomainTld::count();
+                $latest = DomainTld::max('imported_at');
+                $tldImportedAt = $latest ? Carbon::parse($latest)->format('M j, Y H:i') : null;
+            }
+        } catch (Throwable) {
+            // Import table is not ready yet.
+        }
+
         $registrar = [
             'configured' => $namesilo->configured(),
             'environment' => $namesilo->environment(),
             'base_url' => $namesilo->baseUrl(),
             'has_key' => $namesilo->apiKey() !== '',
             'nameservers' => $namesilo->nameservers(),
+            'tld_count' => $tldCount,
+            'tld_imported_at' => $tldImportedAt,
             'message' => $namesilo->configured()
                 ? 'Ready to sell domains through NameSilo.'
                 : 'Add the API key below to sell domains through NameSilo.',
@@ -308,6 +328,26 @@ class IntegrationController extends Controller
         Activity::log('integration.inbound_email', 'New inbound email webhook secret created.');
 
         return back()->with('status', 'New webhook secret created. Copy the webhook URL to your mail forwarding rule.');
+    }
+
+    public function importTlds(NameSiloClient $namesilo, DomainTldImporter $importer): RedirectResponse
+    {
+        if (! $namesilo->configured()) {
+            return back()->with('error', 'Add the NameSilo API key first.');
+        }
+
+        try {
+            $result = $importer->import($namesilo);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'TLD import failed. '.$exception->getMessage());
+        }
+
+        Activity::log(
+            'domains.imported',
+            'Imported '.$result['imported'].' domain extension(s) from NameSilo with Polar fees and profit added.',
+        );
+
+        return back()->with('status', 'Imported '.$result['imported'].' domain extension(s) from NameSilo. Prices include Polar fees and $'.number_format((float) config('domains.profit', 1.00), 2).' profit. Homepage highlights are updated.');
     }
 
     public function testRegistrar(NameSiloClient $namesilo): RedirectResponse

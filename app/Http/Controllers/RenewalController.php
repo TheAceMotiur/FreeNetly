@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Support\DomainPricing;
 use App\Support\Notifier;
 use App\Support\Tax;
 use Illuminate\Http\RedirectResponse;
@@ -40,7 +41,7 @@ class RenewalController extends Controller
             return back()->with('error', 'Only active domains can be renewed.');
         }
 
-        $tld = config('domains.tlds.'.$domain->tld);
+        $tld = DomainPricing::all()[strtolower((string) $domain->tld)] ?? null;
 
         if (! is_array($tld) || ! isset($tld['price'])) {
             return back()->with('error', 'Renewal is not available for .'.$domain->tld.' domains right now.');
@@ -53,7 +54,7 @@ class RenewalController extends Controller
                 ->with('status', 'A renewal invoice for '.$domain->name.' is already waiting for payment.');
         }
 
-        $price = (float) $tld['price'];
+        $price = (float) ($tld['renewal_price'] ?? $tld['price']);
 
         [$invoice, $order] = $this->createRenewalInvoice($request, $price, [
             'type' => 'domain',

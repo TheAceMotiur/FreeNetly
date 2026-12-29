@@ -43,7 +43,7 @@
                         <label for="tld">Extension</label>
                         <select id="tld" name="tld" class="select" required>
                             @foreach ($tlds as $tld => $info)
-                                <option value="{{ $tld }}" @selected(old('tld', 'com') === $tld) class="mono">.{{ $tld }} — ${{ number_format((float) $info['price'], 2) }}/year</option>
+                                <option value="{{ $tld }}" @selected(old('tld', 'com') === $tld) class="mono">.{{ $tld }} — ${{ number_format((float) ($info['transfer_price'] ?? $info['price']), 2) }}/year</option>
                             @endforeach
                         </select>
                         @error('tld') <p class="error-text">{{ $message }}</p> @enderror

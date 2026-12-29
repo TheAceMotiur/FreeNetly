@@ -6,6 +6,7 @@ use App\Exceptions\IntegrationException;
 use App\Models\Domain;
 use App\Models\Order;
 use App\Services\NameSiloClient;
+use App\Support\DomainPricing;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ class DomainController extends Controller
 
     public function index(Request $request, NameSiloClient $registrar): View
     {
-        $tlds = config('domains.tlds');
+        $tlds = DomainPricing::all();
         $raw = strtolower(trim((string) $request->query('q', '')));
 
         // Strip scheme, path and "www." so people can paste a full URL.
@@ -47,6 +48,7 @@ class DomainController extends Controller
                         'tld' => $tld,
                         'full' => $full,
                         'price' => $info['price'],
+                        'renewal_price' => $info['renewal_price'] ?? $info['price'],
                         'label' => $info['label'],
                         'available' => $availability[$full]['available'],
                     ];
@@ -67,7 +69,7 @@ class DomainController extends Controller
 
     public function checkout(Request $request, NameSiloClient $registrar): View|RedirectResponse
     {
-        $tlds = config('domains.tlds');
+        $tlds = DomainPricing::all();
         $name = strtolower(trim((string) $request->query('name', '')));
         $tld = strtolower(trim((string) $request->query('tld', '')));
 
@@ -96,7 +98,7 @@ class DomainController extends Controller
 
     public function buy(Request $request, NameSiloClient $registrar): RedirectResponse
     {
-        $tlds = array_keys(config('domains.tlds'));
+        $tlds = array_keys(DomainPricing::all());
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:63', 'regex:'.self::NAME_PATTERN],
@@ -119,7 +121,12 @@ class DomainController extends Controller
         ]);
 
         $full = $data['name'].'.'.$data['tld'];
-        $price = config('domains.tlds.'.$data['tld'].'.price');
+        $price = DomainPricing::registrationPrice($data['tld']);
+
+        if ($price === null) {
+            return back()->withInput()->withErrors(['tld' => 'This extension is not for sale right now.']);
+        }
+
         $years = (int) config('domains.registration_years', 1);
 
         $notice = null;

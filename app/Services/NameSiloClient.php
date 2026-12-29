@@ -511,6 +511,184 @@ class NameSiloClient
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
+    /**
+     * All TLD prices from NameSilo. Returns a map:
+     * tld => ['registration' => float, 'renewal' => float, 'transfer' => float].
+     *
+     * @return array<string, array{registration: float, renewal: float, transfer: float}>
+     */
+    public function tldPrices(): array
+    {
+        $reply = $this->request('getPrices');
+        $source = $reply['pricing'] ?? $reply['prices'] ?? $reply['tlds'] ?? $reply;
+
+        if (! is_array($source)) {
+            return [];
+        }
+
+        $rows = [];
+
+        // Shape: { pricing: { com: { registration: 9.99, ... }, ... } }
+        // Shape: { pricing: [ { tld: 'com', registration: 9.99, ... }, ... ] }
+        if (array_is_list($source)) {
+            foreach ($source as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $tld = $item['tld'] ?? $item['extension'] ?? $item['name'] ?? null;
+
+                if (is_string($tld)) {
+                    $this->addTldPriceRow($rows, $tld, $item);
+                } else {
+                    foreach ($item as $key => $row) {
+                        if (is_string($key)) {
+                            $this->addTldPriceRow($rows, $key, $row);
+                        }
+                    }
+                }
+            }
+
+            return $this->normalizeTldPrices($rows);
+        }
+
+        // Shape: { pricing: { registration: { com: 9.99 }, renewal: { com: 12.99 }, ... } }
+        $typeArrays = false;
+
+        foreach (['registration', 'renewal', 'transfer'] as $type) {
+            if (isset($source[$type]) && is_array($source[$type])) {
+                $typeArrays = true;
+            }
+        }
+
+        if ($typeArrays && ! isset($source['tld']) && ! isset($source['extension'])) {
+            foreach (['registration', 'renewal', 'transfer'] as $type) {
+                if (! isset($source[$type]) || ! is_array($source[$type])) {
+                    continue;
+                }
+
+                foreach ($source[$type] as $tld => $value) {
+                    if (! is_string($tld)) {
+                        continue;
+                    }
+
+                    $row = $rows[strtolower($tld)] ?? [];
+                    $price = $this->numericPrice($value);
+
+                    if ($price !== null) {
+                        $row[$type] = $price;
+                    }
+
+                    $rows[strtolower($tld)] = $row;
+                }
+            }
+
+            return $this->normalizeTldPrices($rows);
+        }
+
+        foreach ($source as $tld => $row) {
+            if (is_string($tld)) {
+                $this->addTldPriceRow($rows, $tld, $row);
+            }
+        }
+
+        return $this->normalizeTldPrices($rows);
+    }
+
+    /**
+     * @param  array<string, array<string, float>>  $rows
+     */
+    private function addTldPriceRow(array &$rows, string $tld, mixed $row): void
+    {
+        $tld = strtolower(ltrim(trim($tld), '.'));
+
+        if (! preg_match('/^[a-z0-9][a-z0-9.-]{0,62}$/', $tld)) {
+            return;
+        }
+
+        if (is_numeric($row)) {
+            $rows[$tld] = ['registration' => (float) $row, 'renewal' => (float) $row, 'transfer' => (float) $row];
+
+            return;
+        }
+
+        if (! is_array($row)) {
+            return;
+        }
+
+        $registration = $this->priceField($row, ['registration', 'register', 'registration_price', 'price']);
+
+        if ($registration === null) {
+            return;
+        }
+
+        $renewal = $this->priceField($row, ['renewal', 'renew', 'renewal_price']);
+        $transfer = $this->priceField($row, ['transfer', 'transfer_price']);
+
+        $rows[$tld] = [
+            'registration' => $registration,
+            'renewal' => $renewal ?? $registration,
+            'transfer' => $transfer ?? $registration,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @param  list<string>  $keys
+     */
+    private function priceField(array $row, array $keys): ?float
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $row) && $row[$key] !== null && $row[$key] !== '') {
+                $value = $this->numericPrice($row[$key]);
+
+                if ($value !== null) {
+                    return $value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function numericPrice(mixed $value): ?float
+    {
+        if (is_array($value)) {
+            $value = $value['price'] ?? $value['amount'] ?? $value['value'] ?? null;
+        }
+
+        if (is_numeric($value) && (float) $value > 0) {
+            return (float) $value;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, array<string, float>>  $rows
+     * @return array<string, array{registration: float, renewal: float, transfer: float}>
+     */
+    private function normalizeTldPrices(array $rows): array
+    {
+        $prices = [];
+
+        foreach ($rows as $tld => $row) {
+            if (! isset($row['registration']) || $row['registration'] <= 0) {
+                continue;
+            }
+
+            $prices[$tld] = [
+                'registration' => (float) $row['registration'],
+                'renewal' => (float) ($row['renewal'] ?? $row['registration']),
+                'transfer' => (float) ($row['transfer'] ?? $row['registration']),
+            ];
+        }
+
+        ksort($prices);
+
+        return $prices;
+    }
+
     private function request(string $operation, array $params = []): array
     {
         if (! $this->configured()) {

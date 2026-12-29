@@ -40,7 +40,7 @@
                     <div class="result-row">
                         <div class="result-name">
                             {{ $result['full'] }}
-                            <small>{{ $result['label'] }} · first year, then renews at the same price</small>
+                            <small>{{ $result['label'] }} · first year, then renews at ${{ number_format($result['renewal_price'] ?? $result['price'], 2) }}/yr</small>
                         </div>
                         <div class="result-side">
                             @if ($result['available'])

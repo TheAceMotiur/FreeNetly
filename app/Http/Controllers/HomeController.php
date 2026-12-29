@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Announcement;
 use App\Models\HostingPlan;
+use App\Support\DomainPricing;
 use Illuminate\View\View;
 
 class HomeController extends Controller
@@ -12,7 +13,7 @@ class HomeController extends Controller
     {
         return view('home', [
             'plans' => HostingPlan::active()->get(),
-            'tlds' => config('domains.tlds'),
+            'tlds' => DomainPricing::highlights(),
             'announcements' => Announcement::active()->take(3)->get(),
         ]);
     }

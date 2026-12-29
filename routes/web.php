@@ -336,6 +336,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
     Route::post('/integrations/namesilo/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.namesilo.test');
+    Route::post('/integrations/namesilo/import-tlds', [IntegrationController::class, 'importTlds'])->name('integrations.namesilo.import-tlds');
     Route::post('/integrations/inbound-email', [IntegrationController::class, 'updateInbound'])->name('integrations.inbound.update');
     Route::post('/integrations/inbound-email/secret', [IntegrationController::class, 'generateInboundSecret'])->name('integrations.inbound.secret');
 

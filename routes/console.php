@@ -41,5 +41,8 @@ Schedule::command('tickets:sla-check')->everyTenMinutes()->withoutOverlapping();
 // Refresh domain expiry dates and states from the registrar once a day.
 Schedule::command('domains:sync')->dailyAt('04:30')->withoutOverlapping();
 
+// Import all NameSilo extensions and update sale prices and homepage highlights.
+Schedule::command('domains:import')->dailyAt('04:45')->withoutOverlapping();
+
 // Check uptime monitors and update the status page with incidents.
 Schedule::command('uptime:check')->everyFiveMinutes()->withoutOverlapping();

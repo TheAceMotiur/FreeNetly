@@ -276,6 +276,8 @@
         <dd class="muted">{{ $registrar['has_key'] ? 'Saved' : 'Not saved' }}</dd>
         <dt>Nameservers</dt>
         <dd class="mono muted">{{ implode(', ', $registrar['nameservers']) }}</dd>
+        <dt>Imported extensions</dt>
+        <dd class="muted">{{ $registrar['tld_count'] > 0 ? $registrar['tld_count'].' extension(s) · last import '.($registrar['tld_imported_at'] ?? '—') : 'Not imported yet' }}</dd>
         <dt>Status</dt>
         <dd class="muted">{{ $registrar['message'] }}</dd>
     </dl>
@@ -320,10 +322,17 @@
     </p>
 
     @if ($registrar['configured'])
-        <form method="POST" action="{{ route('admin.integrations.namesilo.test') }}" style="margin-top: 18px;">
-            @csrf
-            <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
-        </form>
+        <div class="actions" style="margin-top: 18px; flex-wrap: wrap;">
+            <form method="POST" action="{{ route('admin.integrations.namesilo.test') }}">
+                @csrf
+                <button type="submit" class="btn btn-outline btn-sm">Test connection</button>
+            </form>
+            <form method="POST" action="{{ route('admin.integrations.namesilo.import-tlds') }}">
+                @csrf
+                <button type="submit" class="btn btn-light btn-sm">Import all TLDs and prices</button>
+            </form>
+        </div>
+        <p class="hint" style="margin-top: 12px;">The import reads every extension and price from NameSilo. Sale price = (NameSilo cost + ${{ number_format((float) config('domains.profit', 1.00), 2) }} profit + ${{ number_format((float) config('polar.fee_fixed', 0.40), 2) }} Polar fixed fee) ÷ (1 − {{ rtrim(rtrim(number_format((float) config('polar.fee_percent', 4.0), 2), '0'), '.') }}% Polar fee), rounded up to the next cent. It runs daily at 04:45 too.</p>
     @endif
 </div>
 

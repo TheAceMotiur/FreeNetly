@@ -25,6 +25,16 @@ return [
 
     'product_id' => env('POLAR_PRODUCT_ID', ''),
 
+    /*
+    | Polar card fees. Domain sale prices include these fees:
+    | sale price = (NameSilo cost + profit + fixed fee) / (1 - percent / 100).
+    | Change these values if Polar changes its fee.
+    */
+
+    'fee_percent' => (float) env('POLAR_FEE_PERCENT', 4.00),
+
+    'fee_fixed' => (float) env('POLAR_FEE_FIXED', 0.40),
+
     'timeout' => (int) env('POLAR_TIMEOUT', 20),
 
 ];

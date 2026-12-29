@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\InvoicePayment;
 use App\Services\NameSiloClient;
 use App\Support\Cart;
+use App\Support\DomainPricing;
 use App\Support\Credit;
 use App\Support\Notifier;
 use App\Support\Promo;
@@ -115,7 +116,7 @@ class CartController extends Controller
 
     public function addDomain(Request $request): RedirectResponse
     {
-        $tlds = array_keys(config('domains.tlds'));
+        $tlds = array_keys(DomainPricing::all());
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:63', 'regex:'.DomainController::NAME_PATTERN],
@@ -130,7 +131,12 @@ class CartController extends Controller
             return back()->with('error', $full.' is already taken. Try another name.');
         }
 
-        $price = (float) config('domains.tlds.'.$data['tld'].'.price');
+        $price = DomainPricing::registrationPrice($data['tld']);
+
+        if ($price === null) {
+            return back()->with('error', 'This extension is not for sale right now.');
+        }
+
         $years = (int) config('domains.registration_years', 1);
 
         if (! Cart::addDomain($data['name'], $data['tld'], $price, $years)) {
@@ -299,7 +305,7 @@ class CartController extends Controller
             'email.unique' => 'This email already has an account. Log in to finish this order.',
         ]);
 
-        $tldConfig = config('domains.tlds');
+        $tldConfig = DomainPricing::all();
 
         // Rebuild the lines from fresh prices. Never trust the session for money.
         $domainLines = [];

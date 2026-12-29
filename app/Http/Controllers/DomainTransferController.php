@@ -7,6 +7,7 @@ use App\Models\DomainTransfer;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Activity;
+use App\Support\DomainPricing;
 use App\Support\Notifier;
 use App\Support\Tax;
 use Illuminate\Http\RedirectResponse;
@@ -26,14 +27,14 @@ class DomainTransferController extends Controller
     public function create(Request $request): View
     {
         return view('domains.transfer', [
-            'tlds' => config('domains.tlds'),
+            'tlds' => DomainPricing::all(),
             'years' => 1,
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $tlds = array_keys(config('domains.tlds'));
+        $tlds = array_keys(DomainPricing::all());
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:63', 'regex:'.DomainController::NAME_PATTERN],
@@ -75,7 +76,13 @@ class DomainTransferController extends Controller
             ]);
         }
 
-        $price = (float) config('domains.tlds.'.$data['tld'].'.price');
+        $pricing = DomainPricing::all()[$data['tld']] ?? null;
+
+        if ($pricing === null) {
+            return back()->withInput()->withErrors(['tld' => 'This extension is not for sale right now.']);
+        }
+
+        $price = (float) ($pricing['transfer_price'] ?? $pricing['price']);
         $years = 1;
         $tax = Tax::on($price);
 
