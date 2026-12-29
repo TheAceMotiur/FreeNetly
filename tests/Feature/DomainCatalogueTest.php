@@ -28,8 +28,10 @@ class DomainCatalogueTest extends TestCase
         config([
             'namesilo.api_key' => 'test-key',
             'namesilo.environment' => 'sandbox',
-            'polar.fee_percent' => 4.0,
-            'polar.fee_fixed' => 0.40,
+            'polar.fee_percent' => 5.0,
+            'polar.fee_fixed' => 0.50,
+            'polar.non_us_fee_percent' => 1.5,
+            'polar.include_non_us_fee' => true,
             'domains.profit' => 1.00,
             'domains.highlight_tlds' => ['com', 'ai', 'shop'],
         ]);
@@ -55,17 +57,17 @@ class DomainCatalogueTest extends TestCase
         $this->assertSame(4, DomainTld::count());
         $com = DomainTld::where('tld', 'com')->firstOrFail();
 
-        // com registration: (9.99 + 1.00 + 0.40) / 0.96 = 11.8646 -> 11.87.
-        $this->assertSame(11.87, $com->price);
-        // com renewal: (12.99 + 1.00 + 0.40) / 0.96 = 14.9896 -> 14.99.
-        $this->assertSame(14.99, $com->renewal_price);
+        // com registration: (9.99 + 1.00 + 0.50) / (1 - 0.065) = 12.2888 -> 12.29.
+        $this->assertSame(12.29, $com->price);
+        // com renewal: (12.99 + 1.00 + 0.50) / 0.935 = 15.4973 -> 15.50.
+        $this->assertSame(15.50, $com->renewal_price);
         $this->assertTrue($com->is_highlight);
         $this->assertFalse(DomainTld::where('tld', 'zzz')->firstOrFail()->is_highlight);
 
         // Homepage highlights come from the imported featured TLDs with new prices.
         $this->get('/')
             ->assertOk()
-            ->assertSee('$11.87')
+            ->assertSee('$12.29')
             ->assertSee('.com')
             ->assertSee('.ai')
             ->assertSee('.shop')
@@ -76,7 +78,7 @@ class DomainCatalogueTest extends TestCase
             ->assertOk()
             ->assertSee('.com')
             ->assertSee('.zzz')
-            ->assertSee('$32.71'); // zzz: (30 + 1.40) / 0.96 = 32.7083 -> 32.71.
+            ->assertSee('$33.69'); // zzz: (30 + 1.50) / 0.935 = 33.6898 -> 33.69.
 
         // Renewal invoice uses the imported renewal price.
         $owner = User::create([
@@ -99,7 +101,7 @@ class DomainCatalogueTest extends TestCase
 
         $this->actingAs($owner)->post(route('renewals.domain', $domain))->assertRedirect();
         $invoice = Invoice::latest('id')->firstOrFail();
-        $this->assertSame(14.99, (float) $invoice->amount);
+        $this->assertSame(15.50, (float) $invoice->amount);
     }
 
     public function test_admin_can_import_tlds_from_integrations(): void

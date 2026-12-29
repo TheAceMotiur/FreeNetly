@@ -27,13 +27,19 @@ return [
 
     /*
     | Polar card fees. Domain sale prices include these fees:
-    | sale price = (NameSilo cost + profit + fixed fee) / (1 - percent / 100).
-    | Change these values if Polar changes its fee.
+    | sale price = (NameSilo cost + profit + fixed fee) / (1 - total percent / 100).
+    |
+    | Starter plan: 5% + $0.50 per transaction.
+    | Non-US cards: +1.5% extra. This is included in every price by default.
     */
 
-    'fee_percent' => (float) env('POLAR_FEE_PERCENT', 4.00),
+    'fee_percent' => (float) env('POLAR_FEE_PERCENT', 5.00),
 
-    'fee_fixed' => (float) env('POLAR_FEE_FIXED', 0.40),
+    'fee_fixed' => (float) env('POLAR_FEE_FIXED', 0.50),
+
+    'non_us_fee_percent' => (float) env('POLAR_NON_US_FEE_PERCENT', 1.50),
+
+    'include_non_us_fee' => (bool) env('POLAR_INCLUDE_NON_US_FEE', true),
 
     'timeout' => (int) env('POLAR_TIMEOUT', 20),
 

@@ -55,16 +55,31 @@ class DomainPricing
     }
 
     /**
+     * Total Polar fee percentage, including the non-US card fee when enabled.
+     */
+    public static function polarFeePercent(): float
+    {
+        $percent = (float) config('polar.fee_percent', 5.0);
+
+        if ((bool) config('polar.include_non_us_fee', true)) {
+            $percent += (float) config('polar.non_us_fee_percent', 1.5);
+        }
+
+        return $percent;
+    }
+
+    /**
      * Sale price from the registrar cost, Polar card fees and the wanted profit.
      *
      * Polar takes a percentage of the sale price plus a fixed fee, so the fee
-     * is inside the price. The result is rounded up to the next cent.
+     * is inside the price. The default includes the non-US card fee for every
+     * sale. The result is rounded up to the next cent.
      */
     public static function salePrice(float $cost, ?float $profit = null): float
     {
         $profit ??= (float) config('domains.profit', 1.00);
-        $percent = (float) config('polar.fee_percent', 4.0);
-        $fixed = (float) config('polar.fee_fixed', 0.40);
+        $percent = self::polarFeePercent();
+        $fixed = (float) config('polar.fee_fixed', 0.50);
         $divisor = 1 - ($percent / 100);
 
         if ($divisor <= 0) {

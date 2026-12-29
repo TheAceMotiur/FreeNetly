@@ -332,7 +332,7 @@
                 <button type="submit" class="btn btn-light btn-sm">Import all TLDs and prices</button>
             </form>
         </div>
-        <p class="hint" style="margin-top: 12px;">The import reads every extension and price from NameSilo. Sale price = (NameSilo cost + ${{ number_format((float) config('domains.profit', 1.00), 2) }} profit + ${{ number_format((float) config('polar.fee_fixed', 0.40), 2) }} Polar fixed fee) ÷ (1 − {{ rtrim(rtrim(number_format((float) config('polar.fee_percent', 4.0), 2), '0'), '.') }}% Polar fee), rounded up to the next cent. It runs daily at 04:45 too.</p>
+        <p class="hint" style="margin-top: 12px;">The import reads every extension and price from NameSilo. Sale price = (NameSilo cost + ${{ number_format((float) config('domains.profit', 1.00), 2) }} profit + ${{ number_format((float) config('polar.fee_fixed', 0.50), 2) }} Polar fixed fee) ÷ (1 − {{ rtrim(rtrim(number_format(\App\Support\DomainPricing::polarFeePercent(), 2), '0'), '.') }}% Polar fee), rounded up to the next cent. The Polar fee is {{ rtrim(rtrim(number_format((float) config('polar.fee_percent', 5.0), 2), '0'), '.') }}% plus {{ rtrim(rtrim(number_format((float) config('polar.non_us_fee_percent', 1.5), 2), '0'), '.') }}% non-US card fee for every sale. It runs daily at 04:45 too.</p>
     @endif
 </div>
 
