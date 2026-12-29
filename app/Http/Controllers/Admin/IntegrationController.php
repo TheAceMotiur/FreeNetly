@@ -256,6 +256,24 @@ class IntegrationController extends Controller
         }
     }
 
+    /**
+     * Open the user panel or webmail of one live panel account.
+     */
+    public function login(string $account, string $service, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! in_array($service, ['panel', 'webmail'], true)) {
+            abort(404);
+        }
+
+        try {
+            $login = $freenetly->loginUrl($account, $service === 'webmail' ? 'webmail' : 'cpanel', $account);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Auto login failed. '.$exception->getMessage());
+        }
+
+        return redirect()->away($login['url']);
+    }
+
     public function suspend(string $account, FreeNetlyClient $freenetly): RedirectResponse
     {
         try {

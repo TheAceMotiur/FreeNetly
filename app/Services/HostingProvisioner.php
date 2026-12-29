@@ -6,6 +6,7 @@ use App\Exceptions\IntegrationException;
 use App\Models\HostingAccount;
 use App\Models\HostingPlan;
 use App\Models\Order;
+use App\Support\Notifier;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
@@ -100,7 +101,7 @@ class HostingProvisioner
 
         $accountId = (string) ($created['id'] ?? $username);
 
-        $this->syncRecord($order, [
+        $record = $this->syncRecord($order, [
             'remote_id' => $accountId,
             'username' => (string) ($created['name'] ?? $created['username'] ?? $username),
             'domain' => $domain,
@@ -110,13 +111,17 @@ class HostingProvisioner
             'started_at' => now()->toDateTimeString(),
         ]);
 
+        // Send the login details to the customer as soon as the account is ready.
+        $mailed = Notifier::hostingReady($record, $password, $order);
+
         return $info + [
             'status' => 'created',
             'domain' => $domain,
             'account_id' => $accountId,
             'username' => $username,
             'package' => $package,
-            'message' => 'Hosting account '.$domain.' is created on the panel with the '.$package.' package. The customer can use the Control Panel button on the dashboard.',
+            'message' => 'Hosting account '.$domain.' is created on the panel with the '.$package.' package.'
+                .($mailed ? ' The login details are sent to the customer by email.' : ' The login email is not sent. Check the mail settings.'),
         ];
     }
 

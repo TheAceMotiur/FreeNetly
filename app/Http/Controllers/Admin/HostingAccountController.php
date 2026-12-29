@@ -7,12 +7,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Domain;
 use App\Models\HostingAccount;
 use App\Models\User;
+use App\Models\WhmPackage;
 use App\Services\FreeNetlyClient;
 use App\Support\Activity;
 use App\Support\UsageAlerts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class HostingAccountController extends Controller
@@ -205,6 +207,202 @@ class HostingAccountController extends Controller
         Activity::log('hosting.account.resumed', 'Hosting account '.$account->domain.' is resumed.', ['account_id' => $account->id]);
 
         return back()->with('status', $message);
+    }
+
+    /**
+     * Panel details of one account: sites, databases, mailboxes and disk use.
+     */
+    public function show(HostingAccount $account, FreeNetlyClient $freenetly): View|RedirectResponse
+    {
+        if (! $freenetly->configured()) {
+            return redirect()->route('admin.hosting-accounts.index')->with('error', 'Connect the FreeNetly panel first in Integrations.');
+        }
+
+        try {
+            $details = $freenetly->accountDetails($account->remote_id);
+        } catch (IntegrationException $exception) {
+            return redirect()->route('admin.hosting-accounts.index')->with('error', $exception->getMessage());
+        }
+
+        return view('admin.hosting-accounts.show', [
+            'account' => $account,
+            'details' => $details,
+            'packages' => WhmPackage::orderBy('name')->pluck('name'),
+        ]);
+    }
+
+    /**
+     * Open the user panel or webmail of one account with a one-time link.
+     */
+    public function login(HostingAccount $account, string $service, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        if (! in_array($service, ['panel', 'webmail'], true)) {
+            abort(404);
+        }
+
+        if ($account->isSuspended()) {
+            return back()->with('error', 'The account '.$account->domain.' is suspended. Resume it first.');
+        }
+
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly panel first in Integrations.');
+        }
+
+        try {
+            $login = $freenetly->loginUrl(
+                $account->username ?: $account->remote_id,
+                $service === 'webmail' ? 'webmail' : 'cpanel',
+                $account->remote_id
+            );
+        } catch (IntegrationException $exception) {
+            return back()->with('error', 'Auto login failed. '.$exception->getMessage());
+        }
+
+        return redirect()->away($login['url']);
+    }
+
+    /**
+     * Move the account to another synced panel package.
+     */
+    public function changePackage(Request $request, HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        $packages = WhmPackage::orderBy('name')->pluck('name')->all();
+
+        if ($packages === []) {
+            return back()->with('error', 'No packages are synced. Use "Sync packages" in Integrations first.');
+        }
+
+        $data = $request->validate([
+            'package' => ['required', 'string', Rule::in($packages)],
+        ]);
+
+        try {
+            $reply = $freenetly->changePackage($account->remote_id, $data['package']);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $account->update(['package' => $data['package'], 'last_synced_at' => now()]);
+        Activity::log('hosting.account.package', 'Changed the panel package of '.$account->domain.' to '.$data['package'].'.', ['account_id' => $account->id]);
+
+        return back()->with('status', (string) ($reply['message'] ?? 'The package of '.$account->domain.' is changed to '.$data['package'].'.'));
+    }
+
+    /**
+     * Make a new panel password and send it to the account email.
+     */
+    public function password(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        try {
+            $reply = $freenetly->resetAccountPassword($account->remote_id);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        Activity::log('hosting.account.password', 'Set a new panel password for '.$account->domain.'.', ['account_id' => $account->id]);
+
+        $message = $reply['message'];
+
+        if ($reply['password'] !== '') {
+            $message .= ' The panel could not send mail. New password: '.$reply['password'];
+        }
+
+        return back()->with('status', $message);
+    }
+
+    /**
+     * Make a one-time password reset link for the user panel.
+     */
+    public function resetLink(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        try {
+            $url = $freenetly->passwordResetLink($account->remote_id);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        Activity::log('hosting.account.reset_link', 'Created a panel reset link for '.$account->domain.'.', ['account_id' => $account->id]);
+
+        return back()
+            ->with('status', 'Reset link for '.$account->domain.' is ready. Copy it and send it to the customer.')
+            ->with('reset_link', $url);
+    }
+
+    /**
+     * Remove the account on the panel, then remove the local record.
+     */
+    public function terminate(Request $request, HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        $deleteFiles = $request->boolean('delete_files');
+
+        try {
+            $message = $freenetly->terminateAccount($account->remote_id, $deleteFiles);
+        } catch (IntegrationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        $domain = $account->domain;
+        $account->delete();
+        Activity::log('hosting.account.terminated', 'Hosting account '.$domain.' is removed from the panel. '.($deleteFiles ? 'Site files deleted.' : 'Site files archived.'), []);
+
+        return redirect()->route('admin.hosting-accounts.index')
+            ->with('status', $message.($deleteFiles ? ' Site files are deleted.' : ' Site files are archived.'));
+    }
+
+    /**
+     * Suspend, resume or remove several accounts on the panel in one action.
+     */
+    public function bulk(Request $request, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', 'in:suspend,resume,terminate'],
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ], [
+            'ids.required' => 'Tick at least one account.',
+            'ids.min' => 'Tick at least one account.',
+        ]);
+
+        if (! $freenetly->configured()) {
+            return back()->with('error', 'Connect the FreeNetly panel first in Integrations.');
+        }
+
+        $accounts = HostingAccount::whereIn('id', $data['ids'])->get();
+        $done = 0;
+        $errors = [];
+
+        foreach ($accounts as $account) {
+            try {
+                if ($data['action'] === 'suspend') {
+                    $freenetly->suspendAccount($account->remote_id);
+                    $account->update(['status' => 'suspended', 'suspended_at' => now()]);
+                } elseif ($data['action'] === 'resume') {
+                    $freenetly->resumeAccount($account->remote_id);
+                    $account->update(['status' => 'active', 'suspended_at' => null]);
+                } else {
+                    $freenetly->terminateAccount($account->remote_id, $request->boolean('delete_files'));
+                    $account->delete();
+                }
+
+                $done++;
+            } catch (IntegrationException $exception) {
+                $errors[] = $account->domain.': '.$exception->getMessage();
+            }
+        }
+
+        Activity::log('hosting.account.bulk', 'Bulk action '.$data['action'].' on '.$done.' hosting account(s).', [
+            'action' => $data['action'],
+            'done' => $done,
+        ]);
+
+        $label = ['suspend' => 'suspended', 'resume' => 'resumed', 'terminate' => 'removed from the panel'][$data['action']];
+        $response = back()->with('status', $done.' account(s) are '.$label.'.');
+
+        if ($errors !== []) {
+            $response = $response->with('error', implode(' | ', $errors));
+        }
+
+        return $response;
     }
 
     public function destroy(HostingAccount $account): RedirectResponse

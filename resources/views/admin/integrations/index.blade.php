@@ -150,17 +150,29 @@
                                     @endif
                                 </td>
                                 <td>
-                                    @if (! empty($account['suspended_at']))
-                                        <form method="POST" action="{{ route('admin.integrations.freenetly.resume', $account['id']) }}">
-                                            @csrf
-                                            <button type="submit" class="btn btn-outline btn-sm">Resume</button>
-                                        </form>
-                                    @else
-                                        <form method="POST" action="{{ route('admin.integrations.freenetly.suspend', $account['id']) }}" onsubmit="return confirm('Suspend {{ $account['domain'] ?? 'this account' }} on the FreeNetly panel?');">
-                                            @csrf
-                                            <button type="submit" class="btn btn-danger btn-sm">Suspend</button>
-                                        </form>
-                                    @endif
+                                    <div class="actions" style="flex-wrap: wrap;">
+                                        @if (empty($account['suspended_at']))
+                                            <form method="POST" action="{{ route('admin.integrations.freenetly.login', [$account['id'], 'panel']) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-dark btn-sm">Open panel</button>
+                                            </form>
+                                            <form method="POST" action="{{ route('admin.integrations.freenetly.login', [$account['id'], 'webmail']) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">Webmail</button>
+                                            </form>
+                                        @endif
+                                        @if (! empty($account['suspended_at']))
+                                            <form method="POST" action="{{ route('admin.integrations.freenetly.resume', $account['id']) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">Resume</button>
+                                            </form>
+                                        @else
+                                            <form method="POST" action="{{ route('admin.integrations.freenetly.suspend', $account['id']) }}" onsubmit="return confirm('Suspend {{ $account['domain'] ?? 'this account' }} on the FreeNetly panel?');">
+                                                @csrf
+                                                <button type="submit" class="btn btn-danger btn-sm">Suspend</button>
+                                            </form>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach

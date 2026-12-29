@@ -6,6 +6,7 @@ use App\Mail\AbandonedCart;
 use App\Mail\AdminLoginCode;
 use App\Mail\AutoRenewNotice;
 use App\Mail\ContactMessage;
+use App\Mail\HostingReady;
 use App\Mail\InvoicePaid;
 use App\Mail\InvoiceReminder;
 use App\Mail\LoginAlert;
@@ -45,6 +46,7 @@ class EmailTemplates
         'RefundUpdate' => 'Refund or cancel request update',
         'RenewalReminder' => 'Renewal reminder',
         'UsageAlert' => 'Disk usage alert',
+        'HostingReady' => 'Hosting account details after activation',
         'ContactMessage' => 'Contact form message',
         'StaffDigest' => 'Daily staff digest',
         'StatusUpdate' => 'Status page incident update',
@@ -77,6 +79,7 @@ class EmailTemplates
         'RefundUpdate' => ['{refund_type}' => 'Refund request or Cancel request', '{refund_status}' => 'Request status', '{refund_amount}' => 'Amount in USD', '{admin_note}' => 'Message from staff, or None', '{invoice_number}' => 'Invoice number, or None'],
         'RenewalReminder' => ['{days}' => 'Days until expiry', '{domain_list}' => 'List of expiring domains', '{order_list}' => 'List of expiring services'],
         'UsageAlert' => ['{account_domain}' => 'Hosting account domain', '{usage_level}' => 'Alert level: 80 or 90', '{usage_percent}' => 'Disk use in percent', '{disk_used}' => 'Disk used', '{disk_limit}' => 'Disk limit'],
+        'HostingReady' => ['{account_domain}' => 'Hosting account domain', '{account_username}' => 'Panel username', '{account_password}' => 'Panel password', '{panel_url}' => 'Address of the control panel, or empty'],
         'ContactMessage' => ['{sender_name}' => 'Name in the contact form', '{sender_email}' => 'Email in the contact form', '{topic}' => 'Topic', '{message_body}' => 'Contact message text'],
         'StaffDigest' => ['{date}' => 'Date of the email', '{ticket_count}' => 'New tickets', '{order_count}' => 'New paid orders', '{refund_count}' => 'Open refund requests', '{transfer_count}' => 'Open domain transfers'],
         'StatusUpdate' => ['{incident_title}' => 'Incident title', '{incident_severity}' => 'Severity label', '{incident_status}' => 'Current incident status', '{update_status}' => 'Status of this update', '{update_body}' => 'Text of this update', '{incident_link}' => 'Link to the status page', '{unsubscribe_url}' => 'Link to stop incident emails'],
@@ -326,6 +329,21 @@ class EmailTemplates
                 'usage_percent' => number_format($mailable->percent, 1),
                 'disk_used' => (string) $account->disk_used,
                 'disk_limit' => (string) $account->disk_limit,
+                'link' => route('dashboard'),
+            ]);
+        }
+
+        if ($mailable instanceof HostingReady) {
+            $account = $mailable->account;
+            $account->loadMissing('user');
+
+            return array_merge($vars, [
+                'customer_name' => $account->user->name ?? 'there',
+                'customer_email' => $account->user->email ?? '',
+                'account_domain' => $account->domain,
+                'account_username' => $account->username,
+                'account_password' => $mailable->password,
+                'panel_url' => $mailable->loginUrl,
                 'link' => route('dashboard'),
             ]);
         }

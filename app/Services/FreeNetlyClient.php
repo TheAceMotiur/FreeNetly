@@ -655,6 +655,139 @@ class FreeNetlyClient
         return is_numeric($text) ? $text.'M' : $text;
     }
 
+    /**
+     * The address of the user panel (port 2083) on the panel host.
+     */
+    public function panelBaseUrl(): string
+    {
+        $host = $this->defaultHostname();
+
+        return $host !== '' ? 'https://'.$host.':2083' : '';
+    }
+
+    /**
+     * New account controls need the FreeNetly panel API token.
+     */
+    private function requirePanelApi(): void
+    {
+        if (! $this->configured()) {
+            throw new IntegrationException('The panel is not configured. Add the panel URL and the API token in Integrations.');
+        }
+
+        if ($this->token() === '') {
+            throw new IntegrationException('This control needs the FreeNetly panel API token. Add it in Integrations (FreeNetly Control Panel → API token).');
+        }
+    }
+
+    /**
+     * Sites, databases, mailboxes and disk use of one panel account.
+     *
+     * FreeNetly API: GET /api/v1/accounts/{account}/details.
+     *
+     * @return array<string, mixed>
+     */
+    public function accountDetails(int|string $accountId): array
+    {
+        $this->requirePanelApi();
+
+        try {
+            $reply = $this->send('GET', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/details');
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw new IntegrationException('This panel has no account details API. Update the FreeNetly panel to the newest version.');
+            }
+
+            throw $exception;
+        }
+
+        return is_array($reply['data'] ?? null) ? $reply['data'] : [];
+    }
+
+    /**
+     * Set a new password on the panel and send it to the account email.
+     *
+     * FreeNetly API: POST /api/v1/accounts/{account}/password.
+     *
+     * @return array{message: string, password: string, email_sent: bool}
+     */
+    public function resetAccountPassword(int|string $accountId): array
+    {
+        $this->requirePanelApi();
+
+        try {
+            $reply = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/password', [
+                'send_email' => true,
+            ]);
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw new IntegrationException('This panel has no password API. Update the FreeNetly panel to the newest version.');
+            }
+
+            throw $exception;
+        }
+
+        $data = is_array($reply['data'] ?? null) ? $reply['data'] : [];
+
+        return [
+            'message' => (string) ($reply['message'] ?? 'A new password is set on the panel.'),
+            'password' => (string) ($data['password'] ?? ''),
+            'email_sent' => (bool) ($data['email_sent'] ?? false),
+        ];
+    }
+
+    /**
+     * Make a one-time password reset link for the user panel.
+     *
+     * FreeNetly API: POST /api/v1/accounts/{account}/reset-link.
+     */
+    public function passwordResetLink(int|string $accountId): string
+    {
+        $this->requirePanelApi();
+
+        try {
+            $reply = $this->send('POST', '/api/v1/accounts/'.rawurlencode((string) $accountId).'/reset-link');
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw new IntegrationException('This panel has no reset link API. Update the FreeNetly panel to the newest version.');
+            }
+
+            throw $exception;
+        }
+
+        $url = trim((string) ($reply['data']['url'] ?? ''));
+
+        if ($url === '') {
+            throw new IntegrationException('The panel did not return a reset link.');
+        }
+
+        return $url;
+    }
+
+    /**
+     * Remove an account on the panel. The site files are archived by default,
+     * or deleted when $deleteFiles is true.
+     *
+     * FreeNetly API: DELETE /api/v1/accounts/{account}.
+     */
+    public function terminateAccount(int|string $accountId, bool $deleteFiles = false): string
+    {
+        $this->requirePanelApi();
+
+        try {
+            $reply = $this->send('DELETE', '/api/v1/accounts/'.rawurlencode((string) $accountId), [
+                'delete_files' => $deleteFiles,
+            ]);
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404')) {
+                throw new IntegrationException('This panel has no account remove API. Update the FreeNetly panel to the newest version.');
+            }
+
+            throw $exception;
+        }
+
+        return (string) ($reply['message'] ?? 'The account is removed from the panel.');
+    }
+
     public function suspendAccount(int|string $accountId): string
     {
         if ($this->usesWhm() && ! $this->legacyFallback) {
@@ -1008,7 +1141,11 @@ class FreeNetlyClient
         try {
             $request = $this->http()->withToken($this->token());
 
-            $response = $method === 'GET' ? $request->get($url) : $request->post($url, $data);
+            $response = match ($method) {
+                'GET' => $request->get($url),
+                'DELETE' => $request->delete($url, $data),
+                default => $request->post($url, $data),
+            };
         } catch (ConnectionException $exception) {
             throw new IntegrationException($this->connectionMessage($exception));
         }

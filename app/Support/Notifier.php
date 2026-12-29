@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Mail\AbandonedCart;
 use App\Mail\AutoRenewNotice;
 use App\Mail\ContactMessage;
+use App\Mail\HostingReady;
 use App\Mail\InvoicePaid;
 use App\Mail\InvoiceReminder;
 use App\Mail\LoginAlert;
@@ -27,6 +28,7 @@ use App\Models\StatusSubscriber;
 use App\Models\Ticket;
 use App\Models\TicketMessage;
 use App\Models\User;
+use App\Services\FreeNetlyClient;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Cache;
@@ -284,6 +286,38 @@ class Notifier
         } catch (Throwable $exception) {
             report($exception);
             self::adminAlert('mail', 'A login alert email could not be sent: '.$exception->getMessage());
+        }
+    }
+
+    /**
+     * Send the panel login details to the customer after activation.
+     */
+    public static function hostingReady(HostingAccount $account, string $password, ?Order $order = null): bool
+    {
+        $account->loadMissing('user');
+        $email = $account->user?->email ?: $account->email;
+
+        if (! $email) {
+            return false;
+        }
+
+        $loginUrl = '';
+
+        try {
+            $loginUrl = app(FreeNetlyClient::class)->panelBaseUrl();
+        } catch (Throwable) {
+            // The email still has the dashboard link.
+        }
+
+        try {
+            self::deliver($email, new HostingReady($account, $password, $loginUrl), $account->user, $order ?? $account);
+
+            return true;
+        } catch (Throwable $exception) {
+            report($exception);
+            self::adminAlert('mail', 'A hosting account email could not be sent: '.$exception->getMessage());
+
+            return false;
         }
     }
 

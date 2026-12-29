@@ -10,6 +10,7 @@
         <p>Accounts imported from FreeNetly / WHM. Assign them to customers, and suspend or resume them on the panel.</p>
     </div>
     <div class="actions" style="flex-wrap: wrap;">
+        <a href="{{ route('admin.integrations.index') }}" class="btn btn-outline btn-sm">Sync packages</a>
         <form method="POST" action="{{ route('admin.hosting-accounts.usage-check') }}">
             @csrf
             <button type="submit" class="btn btn-outline btn-sm">Check disk usage now</button>
@@ -107,6 +108,28 @@
     @endforeach
 </div>
 
+@if (session('reset_link'))
+    <div class="card" style="margin-bottom: 16px;">
+        <span class="eyebrow">Password reset link</span>
+        <p class="mono" style="margin-top: 8px; word-break: break-all;">{{ session('reset_link') }}</p>
+    </div>
+@endif
+
+@if ($accounts->isNotEmpty())
+    <form method="POST" action="{{ route('admin.hosting-accounts.bulk') }}" id="bulk-form" class="actions" style="margin-bottom: 16px; flex-wrap: wrap;" onsubmit="return confirm('Run this action on the ticked accounts on the panel?');">
+        @csrf
+        <select name="action" class="select select-sm" aria-label="Bulk action">
+            <option value="suspend">Suspend on panel</option>
+            <option value="resume">Resume on panel</option>
+            <option value="terminate">Remove from panel</option>
+        </select>
+        <label class="check" style="margin: 0;">
+            <input type="checkbox" name="delete_files" value="1"> Delete site files when removing
+        </label>
+        <button type="submit" class="btn btn-outline btn-sm">Run on ticked accounts</button>
+    </form>
+@endif
+
 @if ($accounts->isEmpty())
     <div class="card empty">
         No imported hosting accounts yet. Click "Import from WHM" to load them from the panel.
@@ -116,6 +139,7 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th></th>
                     <th>Domain</th>
                     <th>Panel username</th>
                     <th>Package</th>
@@ -129,6 +153,9 @@
             <tbody>
                 @foreach ($accounts as $account)
                     <tr>
+                        <td>
+                            <input type="checkbox" name="ids[]" value="{{ $account->id }}" form="bulk-form" aria-label="Select {{ $account->domain }}">
+                        </td>
                         <td>
                             <div class="cell-title">{{ $account->domain }}</div>
                             @if ($account->email)
@@ -175,7 +202,26 @@
                         </td>
                         <td class="num muted">{{ $account->last_synced_at?->format('M j, Y H:i') ?? '—' }}</td>
                         <td>
-                            <div class="actions">
+                            <div class="actions" style="flex-wrap: wrap;">
+                                <a href="{{ route('admin.hosting-accounts.show', $account) }}" class="btn btn-outline btn-sm">Details</a>
+                                @unless ($account->isSuspended())
+                                    <form method="POST" action="{{ route('admin.hosting-accounts.login', [$account, 'panel']) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-dark btn-sm">Open panel</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('admin.hosting-accounts.login', [$account, 'webmail']) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline btn-sm">Webmail</button>
+                                    </form>
+                                @endunless
+                                <form method="POST" action="{{ route('admin.hosting-accounts.password', $account) }}" onsubmit="return confirm('Set a new password for {{ $account->domain }} and email it to the customer?');">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outline btn-sm">New password</button>
+                                </form>
+                                <form method="POST" action="{{ route('admin.hosting-accounts.reset-link', $account) }}">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outline btn-sm">Reset link</button>
+                                </form>
                                 @if ($account->isSuspended())
                                     <form method="POST" action="{{ route('admin.hosting-accounts.resume', $account) }}">
                                         @csrf

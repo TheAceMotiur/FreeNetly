@@ -222,6 +222,13 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/hosting-accounts', [HostingAccountController::class, 'index'])->name('hosting-accounts.index');
     Route::post('/hosting-accounts/import', [HostingAccountController::class, 'import'])->name('hosting-accounts.import');
     Route::post('/hosting-accounts/usage-check', [HostingAccountController::class, 'usageCheck'])->name('hosting-accounts.usage-check');
+    Route::post('/hosting-accounts/bulk', [HostingAccountController::class, 'bulk'])->name('hosting-accounts.bulk');
+    Route::get('/hosting-accounts/{account}', [HostingAccountController::class, 'show'])->name('hosting-accounts.show');
+    Route::post('/hosting-accounts/{account}/login/{service}', [HostingAccountController::class, 'login'])->name('hosting-accounts.login');
+    Route::post('/hosting-accounts/{account}/package', [HostingAccountController::class, 'changePackage'])->name('hosting-accounts.package');
+    Route::post('/hosting-accounts/{account}/password', [HostingAccountController::class, 'password'])->name('hosting-accounts.password');
+    Route::post('/hosting-accounts/{account}/reset-link', [HostingAccountController::class, 'resetLink'])->name('hosting-accounts.reset-link');
+    Route::post('/hosting-accounts/{account}/terminate', [HostingAccountController::class, 'terminate'])->name('hosting-accounts.terminate');
     Route::patch('/hosting-accounts/{account}/assign', [HostingAccountController::class, 'assign'])->name('hosting-accounts.assign');
     Route::post('/hosting-accounts/{account}/suspend', [HostingAccountController::class, 'suspend'])->name('hosting-accounts.suspend');
     Route::post('/hosting-accounts/{account}/resume', [HostingAccountController::class, 'resume'])->name('hosting-accounts.resume');
@@ -311,6 +318,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/integrations/freenetly/packages/sync', [IntegrationController::class, 'syncPackages'])->name('integrations.freenetly.packages.sync');
     Route::post('/integrations/polar', [IntegrationController::class, 'updatePolar'])->name('integrations.polar.update');
     Route::post('/integrations/polar/test', [IntegrationController::class, 'testPolar'])->name('integrations.polar.test');
+    Route::post('/integrations/freenetly/accounts/{account}/login/{service}', [IntegrationController::class, 'login'])->name('integrations.freenetly.login');
     Route::post('/integrations/freenetly/accounts/{account}/suspend', [IntegrationController::class, 'suspend'])->name('integrations.freenetly.suspend');
     Route::post('/integrations/freenetly/accounts/{account}/resume', [IntegrationController::class, 'resume'])->name('integrations.freenetly.resume');
     Route::post('/integrations/resellerclub/test', [IntegrationController::class, 'testRegistrar'])->name('integrations.resellerclub.test');
