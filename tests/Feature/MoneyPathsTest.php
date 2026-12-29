@@ -533,6 +533,73 @@ class MoneyPathsTest extends TestCase
             ->assertSee('Accounts: write');
     }
 
+    public function test_free_plan_order_uses_a_tagged_email_when_the_panel_already_uses_the_email(): void
+    {
+        $user = $this->makeUser();
+        $free = $this->makePlan(['name' => 'Free', 'price' => 0, 'whm_package' => 'free']);
+
+        WhmPackage::create(['name' => 'free', 'remote_id' => '1']);
+
+        config([
+            'freenetly.url' => 'https://panel.test',
+            'freenetly.username' => 'root',
+            'freenetly.password' => 'panel-pass',
+            'freenetly.token' => 'fn_test_token',
+            'freenetly.insecure' => false,
+        ]);
+
+        $emails = [];
+
+        Http::fake(function ($request) use (&$emails) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response('<html>Not found</html>', 404);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'GET') {
+                return Http::response(['data' => []]);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'POST') {
+                $email = (string) $request['email'];
+                $emails[] = $email;
+
+                if (! str_contains($email, '+')) {
+                    return Http::response(['message' => 'The email has already been taken.'], 422);
+                }
+
+                return Http::response(['data' => [
+                    'id' => 10,
+                    'domain' => 'free-site.com',
+                    'username' => (string) $request['username'],
+                    'name' => (string) $request['username'],
+                    'email' => $email,
+                    'package' => ['id' => 1, 'name' => 'free'],
+                ]], 201);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($user);
+        $this->post(route('cart.plans.add', $free), ['domain' => 'free-site.com'])->assertRedirect();
+        $this->post(route('cart.place'))->assertRedirect();
+
+        $invoice = Invoice::latest('id')->first();
+        $order = Order::latest('id')->first();
+
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame('active', $order->status);
+
+        // First try uses the customer email. The retry adds a tag before the @.
+        $this->assertCount(2, $emails);
+        $this->assertSame($user->email, $emails[0]);
+        $this->assertStringStartsWith(explode('@', $user->email)[0].'+', $emails[1]);
+        $this->assertStringEndsWith('@example.test', $emails[1]);
+        $this->assertDatabaseHas('hosting_accounts', ['remote_id' => '10', 'package' => 'free']);
+    }
+
     public function test_paid_upgrade_changes_the_panel_package_when_the_panel_api_has_no_route(): void
     {
         $user = $this->makeUser();

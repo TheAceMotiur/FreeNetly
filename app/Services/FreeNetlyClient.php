@@ -445,25 +445,48 @@ class FreeNetlyClient
             throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
         }
 
-        try {
-            $response = $this->send('POST', '/api/v1/accounts', [
-                'domain' => $domain,
-                'username' => $username,
-                'name' => $name !== '' ? $name : $username,
-                'email' => $email,
-                'password' => $password,
-                'package_id' => (int) $packageRow->remote_id,
-            ]);
-        } catch (IntegrationException $exception) {
-            $message = $exception->getMessage();
+        $payload = [
+            'domain' => $domain,
+            'username' => $username,
+            'name' => $name !== '' ? $name : $username,
+            'email' => $email,
+            'password' => $password,
+            'package_id' => (int) $packageRow->remote_id,
+        ];
 
-            if (str_contains($message, 'HTTP 403') && str_contains($message, 'permission')) {
-                throw new IntegrationException(
-                    'The panel API token cannot create accounts ('.$message.') On the panel, edit the API token and tick "Accounts: write", or make a new token with that permission. Then save the token in Integrations and set the order to active again.'
-                );
+        $attempt = 0;
+
+        while (true) {
+            try {
+                $response = $this->send('POST', '/api/v1/accounts', $payload);
+                break;
+            } catch (IntegrationException $exception) {
+                $message = $exception->getMessage();
+
+                if (str_contains($message, 'HTTP 403') && str_contains($message, 'permission')) {
+                    throw new IntegrationException(
+                        'The panel API token cannot create accounts ('.$message.') On the panel, edit the API token and tick "Accounts: write", or make a new token with that permission. Then save the token in Integrations and set the order to active again.'
+                    );
+                }
+
+                // The panel keeps one user per email. When this email already has
+                // a panel login, use a tagged address that reaches the same inbox.
+                if ($attempt < 3 && str_contains($message, 'HTTP 422') && stripos($message, 'email') !== false && stripos($message, 'taken') !== false) {
+                    $attempt++;
+                    $alias = $this->taggedEmail($email, $username, $attempt);
+
+                    if ($alias === null) {
+                        throw $exception;
+                    }
+
+                    $payload['email'] = $alias;
+                    $email = $alias;
+
+                    continue;
+                }
+
+                throw $exception;
             }
-
-            throw $exception;
         }
 
         $account = is_array($response['data'] ?? null) ? $response['data'] : [];
@@ -477,6 +500,40 @@ class FreeNetlyClient
             'package' => is_array($accountPackage) ? (string) ($accountPackage['name'] ?? $package) : (string) $accountPackage,
             'ip' => '',
         ];
+    }
+
+    /**
+     * A second address that reaches the same inbox: name+tag@domain. The panel
+     * allows one user per email, so a customer with a panel login needs a tag.
+     */
+    private function taggedEmail(string $email, string $username, int $attempt): ?string
+    {
+        $email = strtolower(trim($email));
+        $at = strrpos($email, '@');
+
+        if ($at === false || $at === 0) {
+            return null;
+        }
+
+        $local = substr($email, 0, $at);
+        $domain = substr($email, $at + 1);
+        $tag = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $username));
+
+        if ($tag === '') {
+            $tag = 'hosting';
+        }
+
+        if ($attempt > 1) {
+            $tag .= (string) $attempt;
+        }
+
+        $suffix = '+'.$tag.'@'.$domain;
+
+        if (strlen($suffix) >= 190) {
+            return null;
+        }
+
+        return substr($local, 0, 190 - strlen($suffix)).$suffix;
     }
 
     /**
