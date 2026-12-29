@@ -21,8 +21,8 @@
                 <a href="{{ route('domains.index') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">find a domain</a>.
             </div>
         @else
-            <div class="grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start;">
-                <div>
+            <div class="cart-layout">
+                <div class="cart-stack">
                     @if (! empty($cart['domains']))
                         <div class="card" style="margin-bottom: 18px;">
                             <span class="eyebrow">Domains</span>
@@ -122,34 +122,34 @@
                     @endif
                 </div>
 
-                <aside class="card">
+                <aside class="card cart-summary">
                     <span class="eyebrow">Summary</span>
 
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-soft);">
+                    <div class="summary-row" style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-soft);">
                         <span class="muted">Subtotal</span>
                         <span class="mono">${{ number_format($subtotal, 2) }}</span>
                     </div>
                     @if ($discount > 0)
-                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <div class="summary-row">
                             <span class="muted">Discount ({{ $coupon?->code }})</span>
                             <span class="mono">-${{ number_format($discount, 2) }}</span>
                         </div>
                     @endif
                     @if ($tax > 0)
-                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <div class="summary-row">
                             <span class="muted">{{ $taxLabel }} ({{ rtrim(rtrim(number_format($taxRate, 2, '.', ''), '0'), '.') }}%)</span>
                             <span class="mono">${{ number_format($tax, 2) }}</span>
                         </div>
                     @endif
                     @if (($creditUse ?? 0) > 0)
-                        <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                        <div class="summary-row">
                             <span class="muted">Account credit</span>
                             <span class="mono">-${{ number_format($creditUse, 2) }}</span>
                         </div>
                     @endif
-                    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
+                    <div class="summary-row summary-total">
                         <span class="muted" style="font-size: 14px;">Total due today</span>
-                        <span class="mono" style="font-size: 22px;">${{ number_format($payable ?? $total, 2) }}</span>
+                        <span class="mono">${{ number_format($payable ?? $total, 2) }}</span>
                     </div>
                     @if (($credit ?? 0) > 0)
                         <p class="hint" style="margin-top: 8px;">You have ${{ number_format($credit, 2) }} in account credit. We apply it at checkout and it comes off the invoice total.</p>
@@ -169,7 +169,7 @@
                         <form method="POST" action="{{ route('cart.coupon.apply') }}" style="margin-top: 16px;">
                             @csrf
                             <label for="coupon_code" class="eyebrow">Promo code</label>
-                            <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <div class="cart-form-row">
                                 <input id="coupon_code" type="text" name="code" value="{{ old('code') }}" class="input" maxlength="64" placeholder="Enter code" required autocomplete="off" style="text-transform: uppercase;">
                                 <button type="submit" class="btn btn-outline btn-sm">Apply</button>
                             </div>
@@ -180,8 +180,8 @@
                     <form method="POST" action="{{ route('cart.save') }}" style="margin-top: 18px;">
                         @csrf
                         <label for="save_email" class="eyebrow">Save this cart</label>
-                        <div style="display: flex; gap: 8px; margin-top: 8px;">
-                            <input id="save_email" type="email" name="email" value="{{ old('email', auth()->user()->email ?? '') }}" class="input" placeholder="you@example.com" required maxlength="190" style="flex: 1; min-width: 0;">
+                        <div class="cart-form-row">
+                            <input id="save_email" type="email" name="email" value="{{ old('email', auth()->user()->email ?? '') }}" class="input" placeholder="you@example.com" required maxlength="190">
                             <button type="submit" class="btn btn-outline btn-sm">Email link</button>
                         </div>
                         <p class="hint" style="margin-top: 6px;">We send one email with a link that brings this cart back on any device.</p>

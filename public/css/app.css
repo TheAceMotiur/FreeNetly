@@ -1775,6 +1775,73 @@ p {
     .kv dd { margin-bottom: 10px; }
 }
 
+/* ---------- Cart & checkout ---------- */
+
+.cart-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.cart-summary {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.summary-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 0;
+    font-size: 14px;
+}
+
+.summary-row > :first-child {
+    min-width: 0;
+}
+
+.summary-row .mono {
+    white-space: nowrap;
+}
+
+.summary-total {
+    margin-top: 10px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-soft);
+}
+
+.summary-total .mono {
+    font-size: 22px;
+    font-weight: 600;
+}
+
+.cart-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.cart-form-row .input {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.cart-form-row .btn {
+    flex: 0 0 auto;
+}
+
+.cart-stack > * + * {
+    margin-top: 18px;
+}
+
+@media (max-width: 900px) {
+    .cart-layout { grid-template-columns: 1fr; }
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 960px) {

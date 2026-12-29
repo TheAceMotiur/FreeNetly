@@ -30,7 +30,7 @@
             @csrf
         </form>
 
-        <form method="POST" action="{{ route('cart.place') }}" class="grid" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start;">
+        <form method="POST" action="{{ route('cart.place') }}" class="cart-layout">
             @csrf
 
             <div class="card">
@@ -122,7 +122,7 @@
                 <p class="hint" style="margin-top: 14px;">The order stays pending until an administrator confirms payment. Domain names are reserved for you right away.</p>
             </div>
 
-            <aside class="card">
+            <aside class="card cart-summary">
                 <span class="eyebrow">Order summary</span>
 
                 <div style="margin-top: 16px;">
@@ -148,31 +148,31 @@
                     @endforeach
                 </div>
 
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft);">
+                <div class="summary-row" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft);">
                     <span class="muted">Subtotal</span>
                     <span class="mono">${{ number_format($subtotal, 2) }}</span>
                 </div>
                 @if ($discount > 0)
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                    <div class="summary-row">
                         <span class="muted">Discount ({{ $coupon?->code }})</span>
                         <span class="mono">-${{ number_format($discount, 2) }}</span>
                     </div>
                 @endif
                 @if (($tax ?? 0) > 0)
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                    <div class="summary-row">
                         <span class="muted">{{ $taxLabel }} ({{ rtrim(rtrim(number_format($taxRate, 2, '.', ''), '0'), '.') }}%)</span>
                         <span class="mono">${{ number_format($tax, 2) }}</span>
                     </div>
                 @endif
                 @if (($creditUse ?? 0) > 0)
-                    <div style="display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px;">
+                    <div class="summary-row">
                         <span class="muted">Account credit</span>
                         <span class="mono">-${{ number_format($creditUse, 2) }}</span>
                     </div>
                 @endif
-                <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border-soft);">
+                <div class="summary-row summary-total">
                     <span class="muted" style="font-size: 14px;">Total</span>
-                    <span class="mono" style="font-size: 22px;">${{ number_format($payable ?? $total, 2) }}</span>
+                    <span class="mono">${{ number_format($payable ?? $total, 2) }}</span>
                 </div>
                 @if (($credit ?? 0) > 0)
                     <p class="hint" style="margin-top: 8px;">Your ${{ number_format($credit, 2) }} account credit comes off this invoice when you place the order.</p>
