@@ -348,14 +348,26 @@
                                         <div class="cell-sub">Since {{ $account->started_at->format('M j, Y') }}</div>
                                     @endif
                                 </td>
-                                <td class="mono muted">
-                                    {{ $account->username }}
+                                <td>
+                                    <div class="mono">{{ $account->username ?: '—' }}</div>
                                     @if ($account->ip)
                                         <div class="cell-sub">IP {{ $account->ip }}</div>
                                     @endif
                                 </td>
                                 <td class="muted">{{ $account->package ?? '—' }}</td>
-                                <td class="num muted">{{ $account->diskLabel() ?? '—' }}</td>
+                                <td class="num muted">
+                                    {{ $account->diskLabel() ?? '—' }}
+                                    @php $diskPercent = $account->diskPercent(); @endphp
+                                    @if ($diskPercent !== null)
+                                        <div class="cell-sub">
+                                            @if ($diskPercent >= 80)
+                                                <span class="badge badge-{{ $diskPercent >= 90 ? 'cancelled' : 'pending' }}">{{ $diskPercent }}% used</span>
+                                            @else
+                                                {{ $diskPercent }}% used
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
                                 <td>
                                     <span class="badge badge-{{ $account->isSuspended() ? 'cancelled' : 'active' }}">{{ $account->statusLabel() }}</span>
                                     @if ($account->isSuspended() && $account->suspend_reason)
@@ -386,7 +398,11 @@
             </div>
         @endif
 
-        <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons sign you in to the control panel and webmail automatically. If auto login is not available, the login page opens; use your panel username and password. Open a support ticket if something looks wrong.</p>
+        @if (($panelUrl ?? '') !== '')
+            <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons sign you in to the control panel and webmail automatically. If auto login does not work, open <span class="mono">{{ $panelUrl }}</span> and sign in with the panel username above and your panel password. If you forgot the password, use "Forgot password" on the login page. Open a support ticket if you still cannot log in.</p>
+        @else
+            <p class="hint" style="margin-top: 14px;">These hosting accounts are linked to your account from our control panel. The buttons sign you in to the control panel and webmail automatically. If auto login does not work, the login page opens; use your panel username and password. Open a support ticket if something looks wrong.</p>
+        @endif
     </div>
 </section>
 

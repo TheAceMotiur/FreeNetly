@@ -101,8 +101,17 @@ class DashboardController extends Controller
                 && $domain->expires_at->between(today(), $soon))
             ->values();
 
+        // The customer login page of the panel, for the login help note.
+        $panelUrl = '';
+
+        if ($freenetly->configured()) {
+            $host = parse_url($freenetly->baseUrl(), PHP_URL_HOST);
+            $panelUrl = is_string($host) && $host !== '' ? 'https://'.$host.':2083' : '';
+        }
+
         return view('dashboard', [
             'orders' => $orders,
+            'panelUrl' => $panelUrl,
             'domains' => $domains,
             'hostingAccounts' => $hostingAccounts,
             'unpaidInvoices' => $user->invoices()->where('status', 'unpaid')->count(),

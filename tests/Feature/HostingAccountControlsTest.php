@@ -191,6 +191,45 @@ class HostingAccountControlsTest extends TestCase
         Http::assertNotSent(fn ($request) => in_array($request->method(), ['PUT', 'PATCH', 'DELETE'], true));
     }
 
+    public function test_customer_dashboard_shows_panel_username_disk_use_and_login_help(): void
+    {
+        $customer = $this->makeUser();
+        $this->makeAccount($customer, ['username' => 'Motiur Rahman']);
+
+        Http::fake(function ($request) {
+            $path = (string) parse_url($request->url(), PHP_URL_PATH);
+
+            if (str_contains($path, '/json-api/')) {
+                return Http::response('<html>Not found</html>', 404);
+            }
+
+            if ($path === '/api/v1/accounts' && $request->method() === 'GET') {
+                return Http::response(['data' => [[
+                    'id' => 9,
+                    'domain' => 'example.test',
+                    'username' => 'example1234',
+                    'name' => 'Motiur Rahman',
+                    'package' => 'starter',
+                    'disk_used' => '512 MB',
+                    'disk_limit' => '1 GB',
+                ]]]);
+            }
+
+            return Http::response('', 404);
+        });
+
+        $this->actingAs($customer)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('example1234')
+            ->assertDontSee('Motiur Rahman')
+            ->assertSee('starter')
+            ->assertSee('512 MB / 1 GB')
+            ->assertSee('50% used')
+            ->assertSee('https://panel.test:2083')
+            ->assertSee('Forgot password');
+    }
+
     public function test_admin_sees_details_and_runs_account_controls(): void
     {
         $admin = $this->makeUser(['role' => 'admin', 'is_admin' => true]);
