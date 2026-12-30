@@ -41,7 +41,7 @@ class OrderController extends Controller
     {
         [$query] = $this->buildQuery($request);
 
-        $orders = $query->with(['user', 'invoice'])->latest()->get();
+        $orders = $this->applySelection($query, $request)->with(['user', 'invoice'])->latest()->get();
 
         return response()->streamDownload(function () use ($orders) {
             $out = fopen('php://output', 'w');
@@ -96,6 +96,73 @@ class OrderController extends Controller
         return [$query, $status, $q];
     }
 
+    /**
+     * Change the status of several orders from the list page.
+     */
+    public function bulk(
+        Request $request,
+        FreeNetlyClient $freenetly,
+        HostingProvisioner $provisioner,
+        NameSiloClient $namesilo,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'status' => ['required', Rule::in(Order::STATUSES)],
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ], [
+            'ids.required' => 'Tick at least one order.',
+            'ids.min' => 'Tick at least one order.',
+        ]);
+
+        $orders = Order::whereIn('id', $data['ids'])->get();
+        $done = 0;
+        $errors = [];
+
+        foreach ($orders as $order) {
+            [$ok, $message] = $this->applyStatus($order, $data['status'], $freenetly, $provisioner, $namesilo);
+
+            if ($ok) {
+                $done++;
+            } else {
+                $errors[] = $message;
+            }
+        }
+
+        Activity::log('order.bulk', 'Bulk status '.$data['status'].' on '.$done.' order(s).', [
+            'to' => $data['status'],
+            'done' => $done,
+            'ids' => $orders->pluck('id')->all(),
+        ]);
+
+        $response = back()->with('status', $done.' order(s) are now '.$data['status'].'.');
+
+        if ($errors !== []) {
+            $response = $response->with('error', implode(' | ', $errors));
+        }
+
+        return $response;
+    }
+
+    /**
+     * Restrict a query to the ticked IDs from the list page.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    private function applySelection(Builder $query, Request $request): Builder
+    {
+        $ids = array_values(array_filter(
+            (array) $request->query('ids', []),
+            fn ($id) => is_scalar($id) && ctype_digit((string) $id),
+        ));
+
+        if ($ids !== []) {
+            $query->whereIn('id', array_map('intval', $ids));
+        }
+
+        return $query;
+    }
+
     public function updateStatus(
         Request $request,
         Order $order,
@@ -135,10 +202,25 @@ class OrderController extends Controller
         HostingProvisioner $provisioner,
         NameSiloClient $namesilo,
     ): RedirectResponse {
+        [$ok, $message] = $this->applyStatus($order, $new, $freenetly, $provisioner, $namesilo);
+
+        return back()->with($ok ? 'status' : 'error', $message);
+    }
+
+    /**
+     * @return array{0: bool, 1: string}
+     */
+    private function applyStatus(
+        Order $order,
+        string $new,
+        FreeNetlyClient $freenetly,
+        HostingProvisioner $provisioner,
+        NameSiloClient $namesilo,
+    ): array {
         $original = $order->status;
 
         if ($new === $original) {
-            return back()->with('status', 'Order #'.$order->id.' is already '.$new.'.');
+            return [true, 'Order #'.$order->id.' is already '.$new.'.'];
         }
 
         $meta = $order->meta ?? [];
@@ -162,7 +244,7 @@ class OrderController extends Controller
             $meta['last_error'] = ['message' => $exception->getMessage(), 'at' => now()->toIso8601String()];
             $order->update(['meta' => $meta]);
 
-            return back()->with('error', 'Order #'.$order->id.' was not changed. '.$exception->getMessage());
+            return [false, 'Order #'.$order->id.' was not changed. '.$exception->getMessage()];
         }
 
         DB::transaction(function () use ($order, $new, $original, $meta) {
@@ -226,7 +308,7 @@ class OrderController extends Controller
             $message .= ' The domain is registered at NameSilo.';
         }
 
-        return back()->with('status', $message);
+        return [true, $message];
     }
 
     /**

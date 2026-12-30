@@ -47,7 +47,7 @@ class InvoiceController extends Controller
     {
         [$query] = $this->buildQuery($request);
 
-        $invoices = $query->with(['user', 'orders'])->latest()->get();
+        $invoices = $this->applySelection($query, $request)->with(['user', 'orders'])->latest()->get();
 
         return response()->streamDownload(function () use ($invoices) {
             $out = fopen('php://output', 'w');
@@ -85,11 +85,63 @@ class InvoiceController extends Controller
             'status' => ['required', Rule::in(Invoice::STATUSES)],
         ]);
 
-        $new = $data['status'];
+        [$ok, $message] = $this->applyStatus($invoice, $data['status'], $payment);
+
+        return back()->with($ok ? 'status' : 'error', $message);
+    }
+
+    /**
+     * Change the status of several invoices from the list page.
+     */
+    public function bulk(Request $request, InvoicePayment $payment): RedirectResponse
+    {
+        $data = $request->validate([
+            'status' => ['required', Rule::in(Invoice::STATUSES)],
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ], [
+            'ids.required' => 'Tick at least one invoice.',
+            'ids.min' => 'Tick at least one invoice.',
+        ]);
+
+        $invoices = Invoice::whereIn('id', $data['ids'])->get();
+        $done = 0;
+        $errors = [];
+
+        foreach ($invoices as $invoice) {
+            [$ok, $message] = $this->applyStatus($invoice, $data['status'], $payment);
+
+            if ($ok) {
+                $done++;
+            } else {
+                $errors[] = $message;
+            }
+        }
+
+        Activity::log('invoice.bulk', 'Bulk status '.$data['status'].' on '.$done.' invoice(s).', [
+            'to' => $data['status'],
+            'done' => $done,
+            'ids' => $invoices->pluck('id')->all(),
+        ]);
+
+        $response = back()->with('status', $done.' invoice(s) are now '.$data['status'].'.');
+
+        if ($errors !== []) {
+            $response = $response->with('error', implode(' | ', $errors));
+        }
+
+        return $response;
+    }
+
+    /**
+     * @return array{0: bool, 1: string}
+     */
+    private function applyStatus(Invoice $invoice, string $new, InvoicePayment $payment): array
+    {
         $originalStatus = $invoice->status;
 
         if ($new === $invoice->status) {
-            return back()->with('status', 'Invoice '.$invoice->number.' is already '.$new.'.');
+            return [true, 'Invoice '.$invoice->number.' is already '.$new.'.'];
         }
 
         if ($new === 'paid') {
@@ -114,7 +166,7 @@ class InvoiceController extends Controller
                 $message .= ' '.implode(' ', $result['notes']);
             }
 
-            return back()->with('status', $message);
+            return [true, $message];
         }
 
         $creditNote = null;
@@ -150,10 +202,30 @@ class InvoiceController extends Controller
         ]);
 
         if ($new === 'cancelled') {
-            return back()->with('status', 'Invoice '.$invoice->number.' is cancelled. Pending orders on it are cancelled too.'.($creditNote ? ' Credit note '.$creditNote.' is added for the paid amount.' : ''));
+            return [true, 'Invoice '.$invoice->number.' is cancelled. Pending orders on it are cancelled too.'.($creditNote ? ' Credit note '.$creditNote.' is added for the paid amount.' : '')];
         }
 
-        return back()->with('status', 'Invoice '.$invoice->number.' is marked unpaid.');
+        return [true, 'Invoice '.$invoice->number.' is marked unpaid.'];
+    }
+
+    /**
+     * Restrict a query to the ticked IDs from the list page.
+     *
+     * @param  Builder<Invoice>  $query
+     * @return Builder<Invoice>
+     */
+    private function applySelection(Builder $query, Request $request): Builder
+    {
+        $ids = array_values(array_filter(
+            (array) $request->query('ids', []),
+            fn ($id) => is_scalar($id) && ctype_digit((string) $id),
+        ));
+
+        if ($ids !== []) {
+            $query->whereIn('id', array_map('intval', $ids));
+        }
+
+        return $query;
     }
 
     /**

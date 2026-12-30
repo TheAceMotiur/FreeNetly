@@ -59,6 +59,33 @@
                     </div>
                 @endforeach
             </div>
+
+            @if (! empty($suggestions))
+                <div style="margin-top: 26px;">
+                    <h3 style="font-size: 16px; margin-bottom: 10px;">Close name ideas</h3>
+                    <p class="hint" style="margin-bottom: 12px;">{{ $query }} is taken in at least one extension. These names are free:</p>
+                    <div class="results">
+                        @foreach ($suggestions as $idea)
+                            <div class="result-row">
+                                <div class="result-name">
+                                    {{ $idea['full'] }}
+                                    <small>{{ $idea['label'] }} · first year</small>
+                                </div>
+                                <div class="result-side">
+                                    <span class="badge badge-active">Available</span>
+                                    <span class="result-price">${{ number_format($idea['price'], 2) }}/yr</span>
+                                    <form method="POST" action="{{ route('cart.domains.add') }}">
+                                        @csrf
+                                        <input type="hidden" name="name" value="{{ $idea['name'] }}">
+                                        <input type="hidden" name="tld" value="{{ $idea['tld'] }}">
+                                        <button type="submit" class="btn btn-light btn-sm">Add to cart</button>
+                                    </form>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         @elseif ($rawQuery !== '' && ! $error)
             <div class="card empty">No results. Try another name.</div>
         @elseif (! $rawQuery)

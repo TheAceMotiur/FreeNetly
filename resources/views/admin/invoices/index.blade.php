@@ -19,6 +19,7 @@
             <button type="submit" class="btn btn-outline btn-sm">Retry pending orders</button>
         </form>
         <a href="{{ route('admin.invoices.export', array_filter(['status' => $overdue ? 'overdue' : $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+        <button type="button" class="btn btn-outline btn-sm" data-export-selected data-base="{{ route('admin.invoices.export', array_filter(['status' => $overdue ? 'overdue' : $status, 'q' => $q])) }}">Export selected</button>
     </div>
 </div>
 
@@ -65,6 +66,18 @@
     </a>
 </div>
 
+@if ($invoices->isNotEmpty())
+    <form method="POST" action="{{ route('admin.invoices.bulk') }}" id="bulk-form" class="actions" style="margin-bottom: 16px; flex-wrap: wrap;" onsubmit="return confirm('Change the status of all ticked invoices? Marking paid activates orders and emails customers.');">
+        @csrf
+        <select name="status" class="select select-sm" aria-label="New invoice status">
+            @foreach (\App\Models\Invoice::STATUSES as $option)
+                <option value="{{ $option }}">{{ ucfirst($option) }}</option>
+            @endforeach
+        </select>
+        <button type="submit" class="btn btn-outline btn-sm">Change status of ticked invoices</button>
+    </form>
+@endif
+
 @if ($invoices->isEmpty())
     <div class="card empty">No invoices in this view.</div>
 @else
@@ -72,6 +85,7 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th><input type="checkbox" data-select-all aria-label="Select all invoices"></th>
                     <th>Invoice</th>
                     <th>Customer</th>
                     <th>Items</th>
@@ -84,6 +98,7 @@
             <tbody>
                 @foreach ($invoices as $invoice)
                     <tr>
+                        <td><input type="checkbox" name="ids[]" value="{{ $invoice->id }}" form="bulk-form" aria-label="Select invoice {{ $invoice->number }}"></td>
                         <td class="num" style="font-size: 14px;"><a href="{{ route('invoices.show', $invoice) }}" style="text-decoration: underline; text-underline-offset: 3px;">{{ $invoice->number }}</a></td>
                         <td>
                             <div class="cell-title">{{ $invoice->user->name ?? 'Deleted user' }}</div>
@@ -149,4 +164,6 @@
 
     {{ $invoices->links('partials.pagination') }}
 @endif
+
+@include('admin.partials.bulk-select')
 @endsection

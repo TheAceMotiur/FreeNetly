@@ -222,6 +222,17 @@
     </aside>
 
     <main>
+        @if (session('impersonator_id'))
+            <div class="wrap" style="padding-top: 16px;">
+                <div class="alert alert-error" role="status" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
+                    <span>Staff view: you are logged in as {{ auth()->user()->name }} ({{ auth()->user()->email }}).</span>
+                    <form method="POST" action="{{ route('impersonate.stop') }}">
+                        @csrf
+                        <button type="submit" class="btn btn-dark btn-sm">Return to admin</button>
+                    </form>
+                </div>
+            </div>
+        @endif
         <div class="wrap">
             @auth
                 @if (! auth()->user()->hasVerifiedEmail())

@@ -9,7 +9,10 @@
         <h1>Orders.</h1>
         <p>Confirm a pending order to activate hosting or register a domain. Cancel a domain order to release the name.</p>
     </div>
-    <a href="{{ route('admin.orders.export', array_filter(['status' => $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+    <div class="actions">
+        <a href="{{ route('admin.orders.export', array_filter(['status' => $status, 'q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+        <button type="button" class="btn btn-outline btn-sm" data-export-selected data-base="{{ route('admin.orders.export', array_filter(['status' => $status, 'q' => $q])) }}">Export selected</button>
+    </div>
 </div>
 
 <form method="GET" action="{{ route('admin.orders.index') }}" class="actions" style="margin-bottom: 16px; max-width: 460px;">
@@ -34,6 +37,18 @@
     @endforeach
 </div>
 
+@if ($orders->isNotEmpty())
+    <form method="POST" action="{{ route('admin.orders.bulk') }}" id="bulk-form" class="actions" style="margin-bottom: 16px; flex-wrap: wrap;" onsubmit="return confirm('Change the status of all ticked orders? Activation and cancellation run for each order.');">
+        @csrf
+        <select name="status" class="select select-sm" aria-label="New status">
+            @foreach (['pending', 'active', 'cancelled'] as $option)
+                <option value="{{ $option }}">{{ ucfirst($option) }}</option>
+            @endforeach
+        </select>
+        <button type="submit" class="btn btn-outline btn-sm">Change status of ticked orders</button>
+    </form>
+@endif
+
 @if ($orders->isEmpty())
     <div class="card empty">No orders in this view.</div>
 @else
@@ -41,6 +56,7 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th><input type="checkbox" data-select-all aria-label="Select all orders"></th>
                     <th>#</th>
                     <th>Customer</th>
                     <th>Item</th>
@@ -53,6 +69,7 @@
             <tbody>
                 @foreach ($orders as $order)
                     <tr>
+                        <td><input type="checkbox" name="ids[]" value="{{ $order->id }}" form="bulk-form" aria-label="Select order {{ $order->id }}"></td>
                         <td class="num">#{{ $order->id }}</td>
                         <td>
                             <div class="cell-title">{{ $order->user->name ?? 'Deleted user' }}</div>
@@ -100,4 +117,6 @@
 
     {{ $orders->links('partials.pagination') }}
 @endif
+
+@include('admin.partials.bulk-select')
 @endsection

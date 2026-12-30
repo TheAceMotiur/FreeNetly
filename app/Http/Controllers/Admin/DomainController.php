@@ -41,15 +41,16 @@ class DomainController extends Controller
         $q = trim((string) $request->query('q', ''));
         $like = '%'.addcslashes($q, '%_\\').'%';
 
-        $domains = Domain::with('user')
-            ->when($q !== '', function ($query) use ($like) {
-                $query->where(function ($inner) use ($like) {
-                    $inner->where('name', 'like', $like)
-                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
-                });
-            })
-            ->latest()
-            ->get();
+        $domains = $this->applySelection(
+            Domain::with('user')
+                ->when($q !== '', function ($query) use ($like) {
+                    $query->where(function ($inner) use ($like) {
+                        $inner->where('name', 'like', $like)
+                            ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like));
+                    });
+                }),
+            $request,
+        )->latest()->get();
 
         return response()->streamDownload(function () use ($domains) {
             $out = fopen('php://output', 'w');
@@ -106,5 +107,49 @@ class DomainController extends Controller
         Activity::log('domain.released', 'Released domain '.$name);
 
         return back()->with('status', $name.' is released and can be sold again.');
+    }
+
+    /**
+     * Release several domains from the list page so the names can be sold again.
+     */
+    public function bulk(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ], [
+            'ids.required' => 'Tick at least one domain.',
+            'ids.min' => 'Tick at least one domain.',
+        ]);
+
+        $domains = Domain::whereIn('id', $data['ids'])->get();
+
+        foreach ($domains as $domain) {
+            $name = $domain->name;
+            $domain->delete();
+            Activity::log('domain.released', 'Released domain '.$name);
+        }
+
+        return back()->with('status', $domains->count().' domain(s) are released and can be sold again.');
+    }
+
+    /**
+     * Restrict a query to the ticked IDs from the list page.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<Domain>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<Domain>
+     */
+    private function applySelection($query, Request $request)
+    {
+        $ids = array_values(array_filter(
+            (array) $request->query('ids', []),
+            fn ($id) => is_scalar($id) && ctype_digit((string) $id),
+        ));
+
+        if ($ids !== []) {
+            $query->whereIn('id', array_map('intval', $ids));
+        }
+
+        return $query;
     }
 }

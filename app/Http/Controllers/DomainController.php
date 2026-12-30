@@ -32,6 +32,7 @@ class DomainController extends Controller
         $error = null;
         $notice = null;
         $results = [];
+        $suggestions = [];
 
         if ($raw !== '') {
             $name = explode('.', $raw)[0];
@@ -53,6 +54,19 @@ class DomainController extends Controller
                         'available' => $availability[$full]['available'],
                     ];
                 }
+
+                $hasTaken = false;
+
+                foreach ($results as $result) {
+                    if (! $result['available']) {
+                        $hasTaken = true;
+                        break;
+                    }
+                }
+
+                if ($hasTaken && $registrar->configured()) {
+                    $suggestions = $this->suggestNames($name, $tlds, $registrar);
+                }
             }
         }
 
@@ -63,6 +77,7 @@ class DomainController extends Controller
             'error' => $error,
             'notice' => $notice,
             'results' => $results,
+            'suggestions' => $suggestions,
             'registrarConfigured' => $registrar->configured(),
         ]);
     }
@@ -236,5 +251,78 @@ class DomainController extends Controller
         }
 
         return $map;
+    }
+
+    /**
+     * Close name ideas for a taken name. Checks a short list of prefixes and
+     * suffixes at the most common extensions and returns only free names.
+     *
+     * @param  array<string, array{price: float|int|string, label?: string}>  $tlds
+     * @return list<array{name: string, tld: string, full: string, price: float|int|string, label: string}>
+     */
+    private function suggestNames(string $name, array $tlds, NameSiloClient $registrar): array
+    {
+        $candidates = [];
+
+        foreach (['get', 'my', 'the', 'go'] as $prefix) {
+            $candidates[] = $prefix.$name;
+        }
+
+        foreach (['hq', 'app', 'online', 'site', 'tech', 'cloud', 'store', 'pro', 'hub'] as $suffix) {
+            $candidates[] = $name.$suffix;
+        }
+
+        $candidates = array_values(array_unique(array_filter(
+            $candidates,
+            fn (string $candidate) => strlen($candidate) <= 63 && preg_match(self::NAME_PATTERN, $candidate) === 1,
+        )));
+
+        if ($candidates === []) {
+            return [];
+        }
+
+        $preferred = array_values(array_intersect(['com', 'net', 'org', 'co', 'io', 'dev', 'app'], array_keys($tlds)));
+
+        if ($preferred === []) {
+            $preferred = array_slice(array_map('strval', array_keys($tlds)), 0, 3);
+        }
+
+        try {
+            $statuses = $registrar->availability($candidates, array_map('strval', $preferred));
+        } catch (IntegrationException) {
+            return [];
+        }
+
+        $ideas = [];
+
+        foreach ($candidates as $candidate) {
+            foreach ($preferred as $tld) {
+                $full = $candidate.'.'.$tld;
+
+                if (($statuses[$full] ?? null) !== 'available') {
+                    continue;
+                }
+
+                if (Domain::where('name', $full)->exists()) {
+                    continue;
+                }
+
+                $ideas[] = [
+                    'name' => $candidate,
+                    'tld' => $tld,
+                    'full' => $full,
+                    'price' => $tlds[$tld]['price'],
+                    'label' => $tlds[$tld]['label'] ?? strtoupper($tld),
+                ];
+
+                break;
+            }
+
+            if (count($ideas) >= 6) {
+                break;
+            }
+        }
+
+        return $ideas;
     }
 }

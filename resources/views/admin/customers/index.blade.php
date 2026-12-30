@@ -67,6 +67,12 @@
                         @else
                             <span class="hint">Only an administrator can change roles.</span>
                         @endif
+                        @if (auth()->user()->isStaff() && ! $user->isStaff())
+                            <form method="POST" action="{{ route('admin.customers.impersonate', $user) }}" style="margin-top: 8px;" onsubmit="return confirm('Open OneNetly as {{ $user->name }}? You stay logged in as staff and can return with one click.');">
+                                @csrf
+                                <button type="submit" class="btn btn-outline btn-sm">Open as customer</button>
+                            </form>
+                        @endif
                     </td>
                 </tr>
             @endforeach

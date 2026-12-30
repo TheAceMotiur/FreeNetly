@@ -9,6 +9,7 @@ use App\Support\Activity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -83,6 +84,74 @@ class CustomerController extends Controller
         ]);
 
         return back()->with('status', $user->name.' is now '.$user->roleLabel().'.');
+    }
+
+    /**
+     * Sign in as a customer so support can see the site and account as they see it.
+     * The staff account is saved in the session and gets its login back on return.
+     */
+    public function impersonate(Request $request, User $user): RedirectResponse
+    {
+        $staff = $request->user();
+
+        if (! $staff->isStaff()) {
+            abort(403, 'This action is for staff only.');
+        }
+
+        if (session()->has('impersonator_id')) {
+            return back()->with('error', 'You already view the site as a customer. Return to your account first.');
+        }
+
+        if ($user->id === $staff->id) {
+            return back()->with('error', 'You cannot open your own account as a customer.');
+        }
+
+        if ($user->isStaff()) {
+            return back()->with('error', 'Staff accounts cannot be opened as a customer.');
+        }
+
+        Activity::log('customer.impersonated', 'Opened the account of '.$user->name.' ('.$user->email.') as customer.', [
+            'user_id' => $user->id,
+        ]);
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $request->session()->put('impersonator_id', $staff->id);
+        $request->session()->put('impersonator_name', $staff->name);
+
+        return redirect()->route('dashboard')->with('status', 'You are now viewing OneNetly as '.$user->name.'. Use Return to admin to go back.');
+    }
+
+    /**
+     * Leave the customer view and sign back in as the staff account.
+     */
+    public function stopImpersonating(Request $request): RedirectResponse
+    {
+        $adminId = $request->session()->pull('impersonator_id');
+        $request->session()->pull('impersonator_name');
+
+        if (! $adminId) {
+            return redirect()->route('dashboard');
+        }
+
+        $admin = User::find($adminId);
+
+        if (! $admin || ! $admin->isStaff()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->route('login')->with('error', 'The staff account is not available now.');
+        }
+
+        Auth::login($admin);
+        $request->session()->regenerate();
+
+        Activity::log('customer.impersonation_stopped', 'Stopped viewing as a customer and returned to the staff account.', [
+            'staff_id' => $admin->id,
+        ]);
+
+        return redirect()->route('admin.customers.index')->with('status', 'You are back in the admin panel.');
     }
 
     /**

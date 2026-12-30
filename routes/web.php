@@ -115,6 +115,7 @@ Route::middleware('guest')->group(function () {
 // Signed-in customers
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
+    Route::post('/impersonate/stop', [CustomerController::class, 'stopImpersonating'])->name('impersonate.stop');
     Route::get('/dashboard', CustomerDashboardController::class)->name('dashboard');
 
     Route::get('/email/verify', [EmailVerificationController::class, 'notice'])->name('verification.notice');
@@ -221,11 +222,13 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/orders', [AdminOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [AdminOrderController::class, 'export'])->name('orders.export');
+    Route::post('/orders/bulk', [AdminOrderController::class, 'bulk'])->name('orders.bulk');
     Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])->name('orders.status');
     Route::post('/orders/{order}/activate', [AdminOrderController::class, 'activate'])->name('orders.activate');
 
     Route::get('/domains', [AdminDomainController::class, 'index'])->name('domains.index');
     Route::get('/domains/export', [AdminDomainController::class, 'export'])->name('domains.export');
+    Route::post('/domains/bulk', [AdminDomainController::class, 'bulk'])->name('domains.bulk');
     Route::post('/domains/sync', [AdminDomainController::class, 'sync'])->name('domains.sync');
 
     Route::get('/domain-pricing', [AdminDomainPricingController::class, 'index'])->name('domain-pricing.index');
@@ -261,6 +264,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/customers/privacy', [CustomerController::class, 'privacy'])->name('customers.privacy');
     Route::post('/customers/{user}/anonymize', [CustomerController::class, 'anonymize'])->name('customers.anonymize');
     Route::patch('/customers/{user}/role', [CustomerController::class, 'updateRole'])->name('customers.role');
+    Route::post('/customers/{user}/impersonate', [CustomerController::class, 'impersonate'])->name('customers.impersonate');
 
     Route::get('/refunds', [AdminRefundController::class, 'index'])->name('refunds.index');
     Route::post('/refunds/{refundRequest}/approve', [AdminRefundController::class, 'approve'])->name('refunds.approve');
@@ -279,6 +283,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
 
     Route::get('/invoices', [AdminInvoiceController::class, 'index'])->name('invoices.index');
     Route::get('/invoices/export', [AdminInvoiceController::class, 'export'])->name('invoices.export');
+    Route::post('/invoices/bulk', [AdminInvoiceController::class, 'bulk'])->name('invoices.bulk');
     Route::post('/invoices/reconcile', [AdminInvoiceController::class, 'reconcile'])->name('invoices.reconcile');
     Route::post('/invoices/retry-pending', [AdminInvoiceController::class, 'retryPendingAll'])->name('invoices.retry-pending');
     Route::patch('/invoices/{invoice}/status', [AdminInvoiceController::class, 'updateStatus'])->name('invoices.status');

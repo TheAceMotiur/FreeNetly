@@ -13,6 +13,7 @@
         <a href="{{ route('admin.domain-pricing.index') }}" class="btn btn-outline btn-sm">Domain pricing</a>
         <a href="{{ route('admin.transfers.index') }}" class="btn btn-outline btn-sm">Domain transfers</a>
         <a href="{{ route('admin.domains.export', array_filter(['q' => $q])) }}" class="btn btn-outline btn-sm">Export CSV</a>
+        <button type="button" class="btn btn-outline btn-sm" data-export-selected data-base="{{ route('admin.domains.export', array_filter(['q' => $q])) }}">Export selected</button>
         <form method="POST" action="{{ route('admin.domains.sync') }}" onsubmit="return confirm('Sync domain expiry dates and states from NameSilo now?');">
             @csrf
             <button type="submit" class="btn btn-light btn-sm">Sync with registrar</button>
@@ -28,6 +29,13 @@
     @endif
 </form>
 
+@if ($domains->isNotEmpty())
+    <form method="POST" action="{{ route('admin.domains.bulk') }}" id="bulk-form" class="actions" style="margin-bottom: 16px;" onsubmit="return confirm('Release all ticked domains? They become available to other customers.');">
+        @csrf
+        <button type="submit" class="btn btn-danger btn-sm">Release ticked domains</button>
+    </form>
+@endif
+
 @if ($domains->isEmpty())
     <div class="card empty">No domains have been ordered yet.</div>
 @else
@@ -35,6 +43,7 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th><input type="checkbox" data-select-all aria-label="Select all domains"></th>
                     <th>Domain</th>
                     <th>Owner</th>
                     <th>Status</th>
@@ -46,6 +55,7 @@
             <tbody>
                 @foreach ($domains as $domain)
                     <tr>
+                        <td><input type="checkbox" name="ids[]" value="{{ $domain->id }}" form="bulk-form" aria-label="Select {{ $domain->name }}"></td>
                         <td class="num" style="font-size: 14px;">{{ $domain->name }}</td>
                         <td>
                             <div class="cell-title">{{ $domain->user->name ?? 'Deleted user' }}</div>
@@ -85,4 +95,6 @@
 
     {{ $domains->links('partials.pagination') }}
 @endif
+
+@include('admin.partials.bulk-select')
 @endsection
