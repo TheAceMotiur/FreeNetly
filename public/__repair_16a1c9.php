@@ -108,7 +108,7 @@ if (! is_file($composer) || filesize($composer) < 100000) {
     }
 }
 
-[$code, $output] = run_cmd([$php, $composer, 'install', '--no-dev', '--prefer-dist', '--no-interaction', '--optimize-autoloader', '--no-progress', '--ignore-platform-req=php'], $base);
+[$code, $output] = run_cmd([$php, $composer, 'install', '--no-dev', '--prefer-dist', '--no-interaction', '--optimize-autoloader', '--no-progress', '--no-scripts', '--ignore-platform-req=php'], $base);
 echo "exit={$code}\n{$output}\n";
 
 if ($code === 0) {
