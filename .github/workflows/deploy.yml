@@ -27,8 +27,8 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v6
 
-      # The FTP account is /var/www/freenetly.com.
-      # The app root goes there. The web root (public_html) is inside it,
+      # The FTP account root is /home/slrvsmdxhw on Spaceship.
+      # The app root goes there. The web root (freenetly.com) is inside it,
       # so public/index.php can find ../vendor and ../bootstrap.
       # vendor/ is not uploaded: /install.php runs Composer on the server.
       - name: Build the folders to upload

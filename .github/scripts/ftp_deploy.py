@@ -3,7 +3,7 @@
 
 Local layout (made by the workflow):
   build/app/     -> FTP account root (for example /var/www/freenetly.com)
-  build/public/  -> public_html/
+  build/public/  -> freenetly.com/ (the domain web root)
 
 vendor/ is not uploaded. The installer at /install.php runs Composer to
 install the PHP packages on the server.
@@ -29,7 +29,7 @@ WORKERS = max(1, min(16, int(os.environ.get("FTP_WORKERS", "10") or "10")))
 APP_DIR = Path(os.environ.get("APP_DIR", "build/app"))
 PUBLIC_DIR = Path(os.environ.get("PUBLIC_DIR", "build/public"))
 APP_REMOTE = ""
-PUBLIC_REMOTE = "public_html"
+PUBLIC_REMOTE = "freenetly.com"
 
 
 def log(message: str) -> None:
