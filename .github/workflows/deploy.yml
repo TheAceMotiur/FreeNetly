@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v6
 
       # The FTP account root is /home/slrvsmdxhw on Spaceship.
-      # The app root goes there. The live web root (onenetly.com folder) is
+      # The app root goes there. The live web root (freenetly.com folder) is
       # inside it, so public/index.php finds ../vendor and ../bootstrap.
       # The deploy also deletes stale files and old folders from the server.
       # vendor/ is not uploaded: /install.php runs Composer on the server.

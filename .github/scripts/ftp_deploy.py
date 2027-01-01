@@ -3,7 +3,7 @@
 
 Local layout (made by the workflow):
   build/app/     -> FTP account root (/home/slrvsmdxhw on Spaceship)
-  build/public/  -> onenetly.com/ (the live web root folder)
+  build/public/  -> freenetly.com/ (the live web root folder)
 
 vendor/ is not uploaded. The installer at /install.php runs Composer to
 install the PHP packages on the server.
@@ -32,10 +32,10 @@ WORKERS = max(1, min(16, int(os.environ.get("FTP_WORKERS", "10") or "10")))
 APP_DIR = Path(os.environ.get("APP_DIR", "build/app"))
 PUBLIC_DIR = Path(os.environ.get("PUBLIC_DIR", "build/public"))
 APP_REMOTE = ""
-PUBLIC_REMOTE = "onenetly.com"
+PUBLIC_REMOTE = "freenetly.com"
 
 # Folders and files on the server that are not part of the current app.
-STALE_DIRS = ("freenetly.com", "public")
+STALE_DIRS = ("public",)
 STALE_FILES = ("LAUNCH.md", "vendor.zip")
 
 # App folders that must contain only files from the current build.
