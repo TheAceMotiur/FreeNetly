@@ -29,7 +29,7 @@ WORKERS = max(1, min(16, int(os.environ.get("FTP_WORKERS", "10") or "10")))
 APP_DIR = Path(os.environ.get("APP_DIR", "build/app"))
 PUBLIC_DIR = Path(os.environ.get("PUBLIC_DIR", "build/public"))
 APP_REMOTE = ""
-PUBLIC_REMOTE = "freenetly.com"
+PUBLIC_REMOTES = ["freenetly.com", "onenetly.com"]
 
 
 def log(message: str) -> None:
@@ -63,7 +63,6 @@ def collect_local(root: Path, remote_base: str) -> dict[str, Path]:
             if not full.is_file() or full.is_symlink():
                 continue
 
-            # Never upload local environment files.
             if filename == ".env" or (filename.startswith(".env.") and filename != ".env.example"):
                 log(f"Skip local env file: {full.relative_to(root).as_posix()}")
                 continue
@@ -100,7 +99,9 @@ def main() -> int:
         return 1
 
     local_app = collect_local(APP_DIR, APP_REMOTE)
-    local_public = collect_local(PUBLIC_DIR, PUBLIC_REMOTE)
+    local_public: dict[str, Path] = {}
+    for remote in PUBLIC_REMOTES:
+        local_public.update(collect_local(PUBLIC_DIR, remote))
     files = {**local_app, **local_public}
 
     if not files:
@@ -118,6 +119,11 @@ def main() -> int:
                 dirs.add(parent)
                 parent = posixpath.dirname(parent)
         ensure_directories(control, dirs)
+        try:
+            control.delete("onenetly.com/__diag_9f3a2b.php")
+            log("Removed temporary diagnostic file.")
+        except Exception:
+            pass
     finally:
         try:
             control.quit()
