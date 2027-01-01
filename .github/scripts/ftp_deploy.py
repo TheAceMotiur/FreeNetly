@@ -35,7 +35,7 @@ APP_REMOTE = ""
 PUBLIC_REMOTE = "freenetly.com"
 
 # Folders and files on the server that are not part of the current app.
-STALE_DIRS = ("public",)
+STALE_DIRS = ("onenetly.com", "public", "public_html")
 STALE_FILES = ("LAUNCH.md", "vendor.zip")
 
 # App folders that must contain only files from the current build.
@@ -186,6 +186,10 @@ def cleanup_remote(ftp: ftplib.FTP, expected_app: set[str], expected_web: set[st
 
     for path in STALE_DIRS:
         delete_tree(ftp, path, problems)
+    try:
+        ftp.mkd("public_html")
+    except (ftplib.Error, OSError):
+        pass
     for path in STALE_FILES:
         delete_file(ftp, path, problems)
 
