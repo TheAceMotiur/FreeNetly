@@ -5,7 +5,7 @@
 
     <p>Hello {{ $name }},</p>
 
-    <p>Your OneNetly account was just used to log in from a new place.</p>
+    <p>Your FreeNetly account was just used to log in from a new place.</p>
 
     <ul>
         <li>Time: {{ $when }}</li>
@@ -17,6 +17,6 @@
 
     <p><a href="{{ route('profile.edit') }}">Open your profile</a></p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

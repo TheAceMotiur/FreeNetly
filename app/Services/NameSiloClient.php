@@ -119,13 +119,13 @@ class NameSiloClient
      */
     public function testConnection(): array
     {
-        $name = 'onenetly-connection-test-'.random_int(100000, 999999);
+        $name = 'freenetly-connection-test-'.random_int(100000, 999999);
 
         return $this->availability([$name], ['com']);
     }
 
     /**
-     * Register a domain for a OneNetly customer.
+     * Register a domain for a FreeNetly customer.
      *
      * @param  array<string, string>  $contact  name, email, company, address_line_1, city, state, postal_code, country, phone_cc, phone
      * @return array{order_id: string}

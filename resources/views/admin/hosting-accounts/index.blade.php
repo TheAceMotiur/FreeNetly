@@ -233,7 +233,7 @@
                                         <button type="submit" class="btn btn-danger btn-sm">Suspend</button>
                                     </form>
                                 @endif
-                                <form method="POST" action="{{ route('admin.hosting-accounts.destroy', $account) }}" onsubmit="return confirm('Remove {{ $account->domain }} from OneNetly? The panel account is not changed.');">
+                                <form method="POST" action="{{ route('admin.hosting-accounts.destroy', $account) }}" onsubmit="return confirm('Remove {{ $account->domain }} from FreeNetly? The panel account is not changed.');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="btn btn-outline btn-sm">Remove</button>

@@ -46,7 +46,7 @@ class IntegrationController extends Controller
                 $panel['message'] = count($accounts).' account(s) loaded from the panel ('.$panel['mode'].').';
 
                 if ($freenetly->usesWhm() && $panel['mode'] === 'FreeNetly API') {
-                    $panel['message'] .= ' WHM is not available on this server, so OneNetly uses the FreeNetly API. You can clear the WHM username and WHM password.';
+                    $panel['message'] .= ' WHM is not available on this server, so the app uses the FreeNetly panel API. You can clear the WHM username and WHM password.';
                 }
             } catch (IntegrationException $exception) {
                 $panel['ok'] = false;
@@ -172,7 +172,7 @@ class IntegrationController extends Controller
             $message = 'Connection works ('.$freenetly->modeLabel().'). '.count($accounts).' account(s) found.';
 
             if ($freenetly->usesWhm() && $freenetly->modeLabel() === 'FreeNetly API') {
-                $message .= ' WHM is not available on this server, so OneNetly uses the FreeNetly API. You can clear the WHM username and WHM password.';
+                $message .= ' WHM is not available on this server, so the app uses the FreeNetly panel API. You can clear the WHM username and WHM password.';
             }
 
             return back()->with('status', $message);
@@ -313,7 +313,7 @@ class IntegrationController extends Controller
         $data = $request->validate([
             'reply_domain' => ['nullable', 'string', 'max:190', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i'],
         ], [
-            'reply_domain.regex' => 'Use a domain name like replies.onenetly.com.',
+            'reply_domain.regex' => 'Use a domain name like replies.freenetly.com.',
         ]);
 
         Settings::set('inbound_reply_domain', strtolower(trim((string) ($data['reply_domain'] ?? ''))));

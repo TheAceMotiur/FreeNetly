@@ -9,6 +9,6 @@
 
     <p style="white-space: pre-line;">{{ $bodyText }}</p>
 
-    <p>— OneNetly contact form</p>
+    <p>— FreeNetly contact form</p>
 </body>
 </html>

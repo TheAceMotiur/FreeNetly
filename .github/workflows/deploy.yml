@@ -1,4 +1,4 @@
-name: Deploy to OneNetly
+name: Deploy to FreeNetly
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-onenetly
+  group: deploy-freenetly
   cancel-in-progress: false
 
 jobs:
@@ -27,7 +27,7 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v6
 
-      # The FTP account is /var/www/onenetly.com.
+      # The FTP account is /var/www/freenetly.com.
       # The app root goes there. The web root (public_html) is inside it,
       # so public/index.php can find ../vendor and ../bootstrap.
       # vendor/ is not uploaded: /install.php runs Composer on the server.

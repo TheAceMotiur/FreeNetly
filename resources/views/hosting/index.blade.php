@@ -2,7 +2,7 @@
 
 @section('title', 'Web Hosting Plans')
 
-@section('meta_description', 'Compare OneNetly web hosting plans. Fast hosting with no hidden fees and simple monthly prices.')
+@section('meta_description', 'Compare FreeNetly web hosting plans. Fast hosting with no hidden fees and simple monthly prices.')
 
 @section('canonical', route('hosting.index'))
 
@@ -41,7 +41,7 @@
             <div class="card">
                 <span class="feature-num">NO SETUP FEE</span>
                 <h3 style="margin-top: 14px; font-size: 19px;">Free migration</h3>
-                <p class="muted" style="margin-top: 10px; font-size: 14.5px;">We move your existing site to OneNetly at no cost.</p>
+                <p class="muted" style="margin-top: 10px; font-size: 14.5px;">We move your existing site to FreeNetly at no cost.</p>
             </div>
             <div class="card">
                 <span class="feature-num">NO LOCK-IN</span>

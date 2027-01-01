@@ -15,6 +15,6 @@
 
     <p><a href="{{ route('hosting.index') }}">Pick a plan</a></p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

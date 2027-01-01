@@ -59,7 +59,7 @@ class MailSystemTest extends TestCase
         };
 
         $email = (new Email)
-            ->from('OneNetly <shop@example.test>')
+            ->from('FreeNetly <shop@example.test>')
             ->to('Ann <ann@example.test>')
             ->cc('copy@example.test')
             ->bcc('hidden@example.test')
@@ -83,7 +83,7 @@ class MailSystemTest extends TestCase
         $this->assertFalse(str_starts_with($sent['headers'], 'Subject:'));
         $this->assertStringNotContainsString("\r\nSubject:", $sent['headers']);
 
-        $this->assertStringContainsString('From: OneNetly <shop@example.test>', $sent['headers']);
+        $this->assertStringContainsString('From: FreeNetly <shop@example.test>', $sent['headers']);
         $this->assertStringContainsString('Reply-To: reply+5-abc@replies.example.test', $sent['headers']);
         $this->assertStringContainsString('Cc: copy@example.test', $sent['headers']);
 
@@ -129,7 +129,7 @@ class MailSystemTest extends TestCase
             'password' => 'smtp-secret',
             'encryption' => 'tls',
             'from_address' => 'hello@example.test',
-            'from_name' => 'OneNetly',
+            'from_name' => 'FreeNetly',
             'admin_email' => 'admin@example.test',
         ])->assertSessionHasNoErrors();
 
@@ -141,7 +141,7 @@ class MailSystemTest extends TestCase
             'username' => 'mailer@example.test',
             'encryption' => 'tls',
             'from_address' => 'hello@example.test',
-            'from_name' => 'OneNetly',
+            'from_name' => 'FreeNetly',
             'admin_email' => 'admin@example.test',
         ])->assertSessionHasNoErrors();
 

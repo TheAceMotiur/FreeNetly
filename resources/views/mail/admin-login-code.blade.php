@@ -5,7 +5,7 @@
 
     <p>Hello {{ $name }},</p>
 
-    <p>Use this code to finish your OneNetly login:</p>
+    <p>Use this code to finish your FreeNetly login:</p>
 
     <p style="font-size: 28px; letter-spacing: 6px; font-weight: bold;">{{ $code }}</p>
 
@@ -13,6 +13,6 @@
 
     <p>If you did not try to log in, change your password now and tell the site administrator.</p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

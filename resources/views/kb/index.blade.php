@@ -2,7 +2,7 @@
 
 @section('title', 'Help center')
 
-@section('meta_description', 'Help articles for OneNetly web hosting, domains, billing and your account.')
+@section('meta_description', 'Help articles for FreeNetly web hosting, domains, billing and your account.')
 @section('canonical', route('kb.index'))
 
 @section('content')

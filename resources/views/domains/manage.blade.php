@@ -112,7 +112,7 @@
         </div>
 
         <p class="hint" style="margin-top: 12px;">
-            Auto-renew at NameSilo is separate from the OneNetly renewal invoice. When auto-renew is on, NameSilo charges your NameSilo account near the expiry date.
+            Auto-renew at NameSilo is separate from the FreeNetly renewal invoice. When auto-renew is on, NameSilo charges your NameSilo account near the expiry date.
             The transfer code goes to the registrant contact email saved at NameSilo. Unlock the domain before you start a transfer at another registrar.
         </p>
     @endif

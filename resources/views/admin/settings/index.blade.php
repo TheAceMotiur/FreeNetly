@@ -62,12 +62,12 @@
             </div>
             <div class="field">
                 <label for="from_address">From address</label>
-                <input class="input" id="from_address" name="from_address" type="email" value="{{ old('from_address', $mail['from_address']) }}" placeholder="hello@onenetly.com">
+                <input class="input" id="from_address" name="from_address" type="email" value="{{ old('from_address', $mail['from_address']) }}" placeholder="hello@freenetly.com">
                 @error('from_address') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
                 <label for="from_name">From name</label>
-                <input class="input" id="from_name" name="from_name" type="text" value="{{ old('from_name', $mail['from_name']) }}" placeholder="OneNetly">
+                <input class="input" id="from_name" name="from_name" type="text" value="{{ old('from_name', $mail['from_name']) }}" placeholder="FreeNetly">
                 @error('from_name') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field full">
@@ -195,7 +195,7 @@
             </div>
             <div class="field">
                 <label for="seo_twitter_handle">X / Twitter handle (optional)</label>
-                <input class="input" id="seo_twitter_handle" name="seo_twitter_handle" type="text" value="{{ old('seo_twitter_handle', $seo['twitter_handle']) }}" maxlength="50" placeholder="@onenetly">
+                <input class="input" id="seo_twitter_handle" name="seo_twitter_handle" type="text" value="{{ old('seo_twitter_handle', $seo['twitter_handle']) }}" maxlength="50" placeholder="@freenetly">
                 <p class="hint">Shows as the site name on shared links.</p>
                 @error('seo_twitter_handle') <p class="error-text">{{ $message }}</p> @enderror
             </div>

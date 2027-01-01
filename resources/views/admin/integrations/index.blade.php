@@ -101,7 +101,7 @@
     @endif
 
     <p class="hint" style="margin-top: 14px;">
-        OneNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, OneNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order. If WHM answers 404, the server is not WHM: clear the WHM username and WHM password, keep only the panel API token, save, and test again.
+        FreeNetly connects to WHM at <span class="mono">/json-api</span> with these details. When an admin sets a hosting order to active, FreeNetly finds the WHM account with the order's domain and resumes it. Cancelling the order suspends that account. Create the account in WHM (List Accounts) before you activate the order. If WHM answers 404, the server is not WHM: clear the WHM username and WHM password, keep only the panel API token, save, and test again.
     </p>
 
     @if (($packages ?? collect())->isNotEmpty())
@@ -252,7 +252,7 @@
     @endif
 
     <p class="hint" style="margin-top: 14px;">
-        Customers see a <b>Pay with Polar</b> button on unpaid invoices. Polar sends an <span class="mono">order.paid</span> webhook to the URL above; OneNetly checks the signature, marks the invoice paid, and activates the orders (it creates the hosting account with the plan's package and registers domains). Checkout is opened in USD with the invoice amount.
+        Customers see a <b>Pay with Polar</b> button on unpaid invoices. Polar sends an <span class="mono">order.paid</span> webhook to the URL above; FreeNetly checks the signature, marks the invoice paid, and activates the orders (it creates the hosting account with the plan's package and registers domains). Checkout is opened in USD with the invoice amount.
     </p>
 </div>
 
@@ -303,12 +303,12 @@
             </div>
             <div class="field">
                 <label for="ns1">Nameserver 1</label>
-                <input class="input" id="ns1" name="ns1" type="text" value="{{ old('ns1', $registrar['nameservers'][0] ?? 'ns1.onenetly.com') }}">
+                <input class="input" id="ns1" name="ns1" type="text" value="{{ old('ns1', $registrar['nameservers'][0] ?? 'ns1.freenetly.com') }}">
                 @error('ns1') <p class="error-text">{{ $message }}</p> @enderror
             </div>
             <div class="field">
                 <label for="ns2">Nameserver 2</label>
-                <input class="input" id="ns2" name="ns2" type="text" value="{{ old('ns2', $registrar['nameservers'][1] ?? 'ns2.onenetly.com') }}">
+                <input class="input" id="ns2" name="ns2" type="text" value="{{ old('ns2', $registrar['nameservers'][1] ?? 'ns2.freenetly.com') }}">
                 @error('ns2') <p class="error-text">{{ $message }}</p> @enderror
             </div>
         </div>
@@ -318,7 +318,7 @@
     </form>
 
     <p class="hint" style="margin-top: 14px;">
-        With NameSilo connected, the domain search checks names at the registrar. When an admin sets a domain order to active, OneNetly sends the registrant contact and registers the domain at NameSilo for the order's years.
+        With NameSilo connected, the domain search checks names at the registrar. When an admin sets a domain order to active, FreeNetly sends the registrant contact and registers the domain at NameSilo for the order's years.
     </p>
 
     @if ($registrar['configured'])
@@ -369,7 +369,7 @@
         <div class="form-grid">
             <div class="field">
                 <label for="inbound_reply_domain">Reply domain</label>
-                <input class="input" id="inbound_reply_domain" name="reply_domain" type="text" value="{{ old('reply_domain', $inbound['reply_domain']) }}" maxlength="190" placeholder="replies.onenetly.com">
+                <input class="input" id="inbound_reply_domain" name="reply_domain" type="text" value="{{ old('reply_domain', $inbound['reply_domain']) }}" maxlength="190" placeholder="replies.freenetly.com">
                 <p class="hint">Use a domain or subdomain where your mail service can receive mail and forward it to the webhook URL. Leave empty to use the domain of your From address.</p>
                 @error('reply_domain') <p class="error-text">{{ $message }}</p> @enderror
             </div>

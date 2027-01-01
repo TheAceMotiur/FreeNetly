@@ -122,8 +122,8 @@ class Settings
             $current = array_values((array) config('namesilo.nameservers', []));
 
             config(['namesilo.nameservers' => array_values(array_filter([
-                $ns1 ?? ($current[0] ?? 'ns1.onenetly.com'),
-                $ns2 ?? ($current[1] ?? 'ns2.onenetly.com'),
+                $ns1 ?? ($current[0] ?? 'ns1.freenetly.com'),
+                $ns2 ?? ($current[1] ?? 'ns2.freenetly.com'),
             ]))]);
         }
 

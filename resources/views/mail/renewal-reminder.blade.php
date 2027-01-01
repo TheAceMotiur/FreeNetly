@@ -5,7 +5,7 @@
 
     <p>Hello {{ $recipientName ?: 'there' }},</p>
 
-    <p>This is a friendly reminder that some of your OneNetly services expire in the next {{ $days }} days.</p>
+    <p>This is a friendly reminder that some of your FreeNetly services expire in the next {{ $days }} days.</p>
 
     @if ($domains->isNotEmpty())
         <h3>Domains</h3>
@@ -35,6 +35,6 @@
 
     <p><a href="{{ route('dashboard') }}">Go to your dashboard</a></p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

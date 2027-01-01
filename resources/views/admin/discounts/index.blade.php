@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">Manage</span>
         <h1>Promo codes.</h1>
-        <p>All promo codes live in Polar. Create them here; the same codes work in the OneNetly cart, on the checkout page, and on the Polar checkout page.</p>
+        <p>All promo codes live in Polar. Create them here; the same codes work in the FreeNetly cart, on the checkout page, and on the Polar checkout page.</p>
     </div>
 </div>
 
@@ -213,7 +213,7 @@
 @if ($localCoupons->isNotEmpty())
     <div style="margin-top: 34px;">
         <span class="eyebrow">Old cart-only codes</span>
-        <p class="hint" style="margin-top: 8px;">These codes are saved in OneNetly, not in Polar. The cart still accepts them. Create new codes above so they work in Polar too.</p>
+        <p class="hint" style="margin-top: 8px;">These codes are saved in FreeNetly, not in Polar. The cart still accepts them. Create new codes above so they work in Polar too.</p>
         <div class="table-wrap" style="margin-top: 14px;">
             <table class="table">
                 <thead>

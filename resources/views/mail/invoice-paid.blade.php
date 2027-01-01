@@ -20,6 +20,6 @@
 
     <p><a href="{{ route('invoices.index') }}">View your invoices</a></p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

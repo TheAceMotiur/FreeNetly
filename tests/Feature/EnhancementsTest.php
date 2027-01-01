@@ -416,7 +416,7 @@ class EnhancementsTest extends TestCase
 
         $export = $this->get(route('profile.export'));
         $export->assertOk();
-        $export->assertDownload('onenetly-account-'.$user->id.'.json');
+        $export->assertDownload('freenetly-account-'.$user->id.'.json');
         $this->assertStringContainsString('Jane Secret', $export->streamedContent());
         $this->assertStringContainsString('INV-EXP-1', $export->streamedContent());
 
@@ -591,7 +591,7 @@ class EnhancementsTest extends TestCase
         $user = $this->makeUser(['password' => 'secret-pass-1']);
 
         $this->actingAs($user);
-        $this->get(route('domains.transfer.create'))->assertOk()->assertSee('Transfer a domain to OneNetly');
+        $this->get(route('domains.transfer.create'))->assertOk()->assertSee('Transfer a domain to FreeNetly');
         $this->get(route('profile.edit'))->assertOk()->assertSee('Download my data');
 
         $this->post(route('profile.totp.start'), ['current_password' => 'secret-pass-1'])->assertSessionHasNoErrors();

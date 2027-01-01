@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Admin') — OneNetly Admin</title>
+    <title>@yield('title', 'Admin') — FreeNetly Admin</title>
     <meta name="robots" content="noindex">
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -26,7 +26,7 @@
     <div class="admin-shell">
         <header class="admin-topbar">
             <a href="{{ route('admin.dashboard') }}" class="brand">
-                <span class="brand-mark">/</span> OneNetly <span class="admin-tag">Admin</span>
+                <span class="brand-mark">/</span> FreeNetly <span class="admin-tag">Admin</span>
             </a>
             <button type="button" class="mobile-menu-btn" data-admin-menu data-admin-open aria-controls="admin-side" aria-expanded="false" aria-label="Open admin menu">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -38,7 +38,7 @@
         <aside class="admin-side" id="admin-side">
             <div class="admin-side-head">
                 <a href="{{ route('admin.dashboard') }}" class="brand">
-                    <span class="brand-mark">/</span> OneNetly <span class="admin-tag">Admin</span>
+                    <span class="brand-mark">/</span> FreeNetly <span class="admin-tag">Admin</span>
                 </a>
                 <button type="button" class="admin-close" data-admin-menu aria-label="Close admin menu">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>

@@ -14,7 +14,7 @@ class FaqController extends Controller
     }
 
     /**
-     * Common questions and answers about OneNetly services.
+     * Common questions and answers about FreeNetly services.
      *
      * @return list<array{q: string, a: string}>
      */
@@ -30,7 +30,7 @@ class FaqController extends Controller
                 'a' => 'Search for your name on the domains page. Add it to your cart, finish the checkout and pay the invoice. The domain becomes active on your account after the payment.',
             ],
             [
-                'q' => 'Can I move a domain from another shop to OneNetly?',
+                'q' => 'Can I move a domain from another shop to FreeNetly?',
                 'a' => 'Yes. Open the transfer a domain in page and enter the transfer code from your current registrar. We start the transfer when you pay the invoice. A transfer usually takes several days to finish. You can also move a domain out: ask from your dashboard and our team sends you the transfer code.',
             ],
             [

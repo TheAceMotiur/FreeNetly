@@ -40,6 +40,6 @@
 
     <p>If you already paid, please ignore this email.</p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

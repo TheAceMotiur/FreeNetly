@@ -39,7 +39,7 @@ class StaffDigest extends Mailable
 
         $summary = $parts !== [] ? implode(', ', $parts) : 'all clear';
 
-        return new Envelope(subject: 'OneNetly daily staff digest: '.$summary);
+        return new Envelope(subject: 'FreeNetly daily staff digest: '.$summary);
     }
 
     public function content(): Content

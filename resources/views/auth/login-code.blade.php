@@ -5,7 +5,7 @@
 @section('content')
 <div class="auth-wrap">
     <div class="auth-card">
-        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> OneNetly</a>
+        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> FreeNetly</a>
         <h1>{{ $method === 'totp' ? 'Enter your app code.' : 'Enter your login code.' }}</h1>
         @if ($method === 'totp')
             <p class="sub">Open your authenticator app and enter the 6-digit code. You can also enter one of your backup codes.</p>

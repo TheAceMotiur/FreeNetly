@@ -119,7 +119,7 @@ class CustomerController extends Controller
         $request->session()->put('impersonator_id', $staff->id);
         $request->session()->put('impersonator_name', $staff->name);
 
-        return redirect()->route('dashboard')->with('status', 'You are now viewing OneNetly as '.$user->name.'. Use Return to admin to go back.');
+        return redirect()->route('dashboard')->with('status', 'You are now viewing FreeNetly as '.$user->name.'. Use Return to admin to go back.');
     }
 
     /**

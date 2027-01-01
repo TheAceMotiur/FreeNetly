@@ -63,7 +63,7 @@ class AccountDeletion
     }
 
     /**
-     * All personal data OneNetly holds about a customer, for the export file.
+     * All personal data FreeNetly holds about a customer, for the export file.
      *
      * @return array<string, mixed>
      */

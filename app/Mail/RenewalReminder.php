@@ -21,7 +21,7 @@ class RenewalReminder extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Your OneNetly services expire soon');
+        return new Envelope(subject: 'Your FreeNetly services expire soon');
     }
 
     public function content(): Content

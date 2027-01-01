@@ -21,6 +21,6 @@
         <p><a href="{{ route('admin.tickets.show', $ticket) }}">Open the ticket in the admin panel</a></p>
     @endif
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

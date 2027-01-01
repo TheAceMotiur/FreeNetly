@@ -21,7 +21,7 @@ class LoginAlert extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'New login to your OneNetly account');
+        return new Envelope(subject: 'New login to your FreeNetly account');
     }
 
     public function content(): Content

@@ -16,7 +16,7 @@ class AdminLoginCode extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Your OneNetly login code');
+        return new Envelope(subject: 'Your FreeNetly login code');
     }
 
     public function content(): Content

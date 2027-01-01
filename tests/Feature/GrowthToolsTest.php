@@ -267,7 +267,7 @@ class GrowthToolsTest extends TestCase
         $this->actingAs($admin);
 
         $this->post(route('admin.settings.business'), [
-            'business_name' => 'OneNetly LLC',
+            'business_name' => 'FreeNetly LLC',
             'tax_label' => 'VAT',
             'tax_rate' => 10,
             'referral_reward' => 5,
@@ -275,7 +275,7 @@ class GrowthToolsTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $this->post(route('admin.settings.business'), [
-            'business_name' => 'OneNetly LLC',
+            'business_name' => 'FreeNetly LLC',
             'tax_label' => 'VAT',
             'tax_rate' => 12,
             'referral_reward' => 5,

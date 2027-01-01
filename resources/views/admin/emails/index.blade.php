@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">System</span>
         <h1>Email log.</h1>
-        <p>Recent emails OneNetly sent to customers and staff. Failed sends show the error. Use the link on a row to open the invoice or ticket, where you can send the email again.</p>
+        <p>Recent emails FreeNetly sent to customers and staff. Failed sends show the error. Use the link on a row to open the invoice or ticket, where you can send the email again.</p>
     </div>
 </div>
 

@@ -89,7 +89,7 @@ class TwoFactor
      */
     public static function otpauthUrl(User $user, string $secret): string
     {
-        $issuer = 'OneNetly';
+        $issuer = 'FreeNetly';
         $label = $issuer.':'.$user->email;
 
         return 'otpauth://totp/'.rawurlencode($label)
@@ -128,7 +128,7 @@ class TwoFactor
 
     public static function hashBackupCode(string $normalized): string
     {
-        return hash('sha256', 'onenetly-backup:'.$normalized);
+        return hash('sha256', 'freenetly-backup:'.$normalized);
     }
 
     /**

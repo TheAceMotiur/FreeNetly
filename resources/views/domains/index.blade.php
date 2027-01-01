@@ -2,7 +2,7 @@
 
 @section('title', 'Domain Names')
 
-@section('meta_description', 'Search and register a domain name with OneNetly. Clear prices for popular extensions.')
+@section('meta_description', 'Search and register a domain name with FreeNetly. Clear prices for popular extensions.')
 @section('canonical', route('domains.index'))
 
 @section('content')

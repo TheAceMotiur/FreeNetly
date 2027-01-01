@@ -20,7 +20,7 @@ class AbandonedCart extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Your OneNetly cart is saved');
+        return new Envelope(subject: 'Your FreeNetly cart is saved');
     }
 
     public function content(): Content

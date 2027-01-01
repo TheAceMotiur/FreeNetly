@@ -80,7 +80,7 @@ class BackupService
         }
 
         $zip->addFromString('manifest.txt', implode("\n", array_merge([
-            'OneNetly backup',
+            'FreeNetly backup',
             'Created: '.now()->toDateTimeString(),
             'App: '.config('app.name'),
         ], $notes))."\n");

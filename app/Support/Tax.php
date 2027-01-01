@@ -34,7 +34,7 @@ class Tax
     public static function business(): array
     {
         return [
-            'name' => trim((string) Settings::get('business_name', 'OneNetly')) ?: 'OneNetly',
+            'name' => trim((string) Settings::get('business_name', 'FreeNetly')) ?: 'FreeNetly',
             'address' => trim((string) Settings::get('business_address', '')),
             'email' => trim((string) Settings::get('business_email', (string) config('mail.from.address'))),
             'tax_number' => trim((string) Settings::get('business_tax_number', '')),

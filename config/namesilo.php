@@ -23,8 +23,8 @@ return [
     'version' => env('NAMESILO_API_VERSION', '1'),
 
     'nameservers' => array_values(array_filter([
-        env('NAMESILO_NS1', 'ns1.onenetly.com'),
-        env('NAMESILO_NS2', 'ns2.onenetly.com'),
+        env('NAMESILO_NS1', 'ns1.freenetly.com'),
+        env('NAMESILO_NS2', 'ns2.freenetly.com'),
     ])),
 
     'timeout' => (int) env('NAMESILO_TIMEOUT', 20),

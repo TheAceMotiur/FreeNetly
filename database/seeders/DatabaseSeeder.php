@@ -17,9 +17,9 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         User::updateOrCreate(
-            ['email' => 'admin@onenetly.test'],
+            ['email' => 'admin@freenetly.test'],
             [
-                'name' => 'OneNetly Admin',
+                'name' => 'FreeNetly Admin',
                 'password' => Hash::make('password'),
                 'is_admin' => true,
                 'email_verified_at' => now(),
@@ -27,7 +27,7 @@ class DatabaseSeeder extends Seeder
         );
 
         User::updateOrCreate(
-            ['email' => 'customer@onenetly.test'],
+            ['email' => 'customer@freenetly.test'],
             [
                 'name' => 'Demo Customer',
                 'password' => Hash::make('password'),

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Upload the OneNetly app code and public files to the server over FTP.
+"""Upload the FreeNetly app code and public files to the server over FTP.
 
 Local layout (made by the workflow):
-  build/app/     -> FTP account root (for example /var/www/onenetly.com)
+  build/app/     -> FTP account root (for example /var/www/freenetly.com)
   build/public/  -> public_html/
 
 vendor/ is not uploaded. The installer at /install.php runs Composer to

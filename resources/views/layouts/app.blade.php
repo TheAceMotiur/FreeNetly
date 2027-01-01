@@ -12,7 +12,7 @@
             $seoDescription = trim((string) \App\Support\Settings::get('seo_default_description', ''));
         }
 
-        $seoDescription = $seoDescription !== '' ? $seoDescription : 'OneNetly sells fast web hosting and domain names with no hidden fees.';
+        $seoDescription = $seoDescription !== '' ? $seoDescription : 'FreeNetly sells fast web hosting and domain names with no hidden fees.';
         $seoCanonical = trim($__env->yieldContent('canonical'));
         $seoCanonical = $seoCanonical !== '' ? $seoCanonical : url()->current();
 
@@ -70,20 +70,20 @@
         ];
         $isPrivatePage = request()->routeIs(...$privateRoutes);
     @endphp
-    <title>{{ $seoTitle }} — OneNetly</title>
+    <title>{{ $seoTitle }} — FreeNetly</title>
     <meta name="description" content="{{ $seoDescription }}">
     <meta name="robots" content="{{ $isPrivatePage ? 'noindex, nofollow' : ($seoRobots !== '' ? $seoRobots : 'index, follow') }}">
     <link rel="canonical" href="{{ $seoCanonical }}">
-    <meta property="og:site_name" content="OneNetly">
+    <meta property="og:site_name" content="FreeNetly">
     <meta property="og:type" content="{{ $seoType }}">
-    <meta property="og:title" content="{{ $seoTitle }} — OneNetly">
+    <meta property="og:title" content="{{ $seoTitle }} — FreeNetly">
     <meta property="og:description" content="{{ $seoDescription }}">
     <meta property="og:url" content="{{ $seoCanonical }}">
     @if ($seoImage !== '')
         <meta property="og:image" content="{{ $seoImage }}">
     @endif
     <meta name="twitter:card" content="{{ $seoImage !== '' ? 'summary_large_image' : 'summary' }}">
-    <meta name="twitter:title" content="{{ $seoTitle }} — OneNetly">
+    <meta name="twitter:title" content="{{ $seoTitle }} — FreeNetly">
     <meta name="twitter:description" content="{{ $seoDescription }}">
     @if ($seoImage !== '')
         <meta name="twitter:image" content="{{ $seoImage }}">
@@ -122,7 +122,7 @@
     <header class="site-header">
         <nav class="wrap nav" aria-label="Main">
             <a href="{{ route('home') }}" class="brand">
-                <span class="brand-mark">/</span> OneNetly
+                <span class="brand-mark">/</span> FreeNetly
             </a>
 
             <div class="nav-links">
@@ -168,7 +168,7 @@
     <aside class="mobile-side" id="mobile-panel" aria-label="Site menu">
         <div class="mobile-side-head">
             <a href="{{ route('home') }}" class="brand">
-                <span class="brand-mark">/</span> OneNetly
+                <span class="brand-mark">/</span> FreeNetly
             </a>
             <button type="button" class="admin-close" data-mobile-close aria-label="Close menu">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -260,7 +260,7 @@
             <div class="footer-grid">
                 <div class="footer-brand">
                     <a href="{{ route('home') }}" class="brand">
-                        <span class="brand-mark">/</span> OneNetly
+                        <span class="brand-mark">/</span> FreeNetly
                     </a>
                     <p class="footer-blurb">Fast web hosting and domain names for people who build things. No hidden fees, no upsell maze.</p>
                 </div>
@@ -293,7 +293,7 @@
                 <div class="footer-col">
                     <h4>Company</h4>
                     <ul>
-                        <li><a href="{{ route('home') }}#features">Why OneNetly</a></li>
+                        <li><a href="{{ route('home') }}#features">Why FreeNetly</a></li>
                         <li><a href="{{ route('hosting.index') }}">Pricing</a></li>
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
                         <li><a href="{{ route('status.index') }}">System status</a></li>
@@ -302,7 +302,7 @@
                 </div>
             </div>
             <div class="footer-bottom">
-                <span>© {{ date('Y') }} OneNetly. All rights reserved.</span>
+                <span>© {{ date('Y') }} FreeNetly. All rights reserved.</span>
                 <span>Built for the open web.</span>
             </div>
         </div>

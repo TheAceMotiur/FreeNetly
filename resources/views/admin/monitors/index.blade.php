@@ -37,7 +37,7 @@
         </div>
         <div class="field">
             <label for="monitor_url">Address to check</label>
-            <input id="monitor_url" type="url" name="url" class="input" value="{{ old('url') }}" required maxlength="500" placeholder="https://onenetly.com">
+            <input id="monitor_url" type="url" name="url" class="input" value="{{ old('url') }}" required maxlength="500" placeholder="https://freenetly.com">
         </div>
         <div class="field">
             <label for="monitor_component">Status page service (optional)</label>

@@ -28,7 +28,7 @@
                 <div class="card" style="margin-bottom: 14px;">
                     <div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline;">
                         <span class="cell-title">
-                            {{ $message->is_staff ? 'OneNetly Support' : ($message->user->name ?? 'You') }}
+                            {{ $message->is_staff ? 'FreeNetly Support' : ($message->user->name ?? 'You') }}
                             @if ($message->is_staff)
                                 <span class="badge badge-white" style="margin-left: 6px;">Staff</span>
                             @endif

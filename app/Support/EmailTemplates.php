@@ -226,7 +226,7 @@ class EmailTemplates
                 'ticket_subject' => $ticket->subject,
                 'ticket_status' => $ticket->statusLabel(),
                 'message_body' => $message->body,
-                'reply_author' => $message->is_staff ? 'OneNetly Support' : ($ticket->user->name ?? 'the customer'),
+                'reply_author' => $message->is_staff ? 'FreeNetly Support' : ($ticket->user->name ?? 'the customer'),
                 'link' => $mailable->toCustomer ? route('tickets.show', $ticket) : route('admin.tickets.show', $ticket),
             ]);
         }

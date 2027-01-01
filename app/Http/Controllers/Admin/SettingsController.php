@@ -29,7 +29,7 @@ class SettingsController extends Controller
             ],
             'adminEmail' => Notifier::adminEmail(),
             'business' => [
-                'name' => Settings::get('business_name', 'OneNetly'),
+                'name' => Settings::get('business_name', 'FreeNetly'),
                 'address' => Settings::get('business_address', ''),
                 'email' => Settings::get('business_email', (string) config('mail.from.address')),
                 'tax_number' => Settings::get('business_tax_number', ''),
@@ -207,7 +207,7 @@ class SettingsController extends Controller
         ], [
             'seo_google_verification.regex' => 'Paste only the code value from the meta tag, not the full tag.',
             'seo_bing_verification.regex' => 'Paste only the code value from the meta tag, not the full tag.',
-            'seo_twitter_handle.regex' => 'Use letters, numbers and underscores, like @onenetly.',
+            'seo_twitter_handle.regex' => 'Use letters, numbers and underscores, like @freenetly.',
         ]);
 
         $image = trim((string) ($data['seo_og_image'] ?? ''));
@@ -242,8 +242,8 @@ class SettingsController extends Controller
         }
 
         try {
-            Mail::raw('This is a test email from OneNetly. Your email settings work.', function ($message) use ($to) {
-                $message->to($to)->subject('OneNetly test email');
+            Mail::raw('This is a test email from FreeNetly. Your email settings work.', function ($message) use ($to) {
+                $message->to($to)->subject('FreeNetly test email');
             });
         } catch (Throwable $exception) {
             report($exception);

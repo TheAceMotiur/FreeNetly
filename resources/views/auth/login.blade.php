@@ -5,7 +5,7 @@
 @section('content')
 <div class="auth-wrap">
     <div class="auth-card">
-        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> OneNetly</a>
+        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> FreeNetly</a>
         <h1>Welcome back.</h1>
         <p class="sub">Log in to manage your hosting, domains and orders.</p>
 
@@ -37,7 +37,7 @@
             <button type="submit" class="btn btn-light btn-block">Log in</button>
         </form>
 
-        <p class="auth-foot">New to OneNetly? <a href="{{ route('register') }}">Create an account</a></p>
+        <p class="auth-foot">New to FreeNetly? <a href="{{ route('register') }}">Create an account</a></p>
     </div>
 </div>
 @endsection

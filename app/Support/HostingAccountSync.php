@@ -8,7 +8,7 @@ use App\Services\FreeNetlyClient;
 
 /**
  * Refresh the saved panel usernames from the panel account list. The panel
- * stays the source of truth: this only updates the OneNetly record, so no
+ * stays the source of truth: this only updates the FreeNetly record, so no
  * panel login changes.
  */
 class HostingAccountSync

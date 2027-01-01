@@ -17,7 +17,7 @@ class InboundEmail
     }
 
     /**
-     * Domain used in the Reply-To address, for example replies.onenetly.com.
+     * Domain used in the Reply-To address, for example replies.freenetly.com.
      */
     public static function replyDomain(): string
     {

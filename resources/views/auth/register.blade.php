@@ -5,7 +5,7 @@
 @section('content')
 <div class="auth-wrap">
     <div class="auth-card">
-        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> OneNetly</a>
+        <a href="{{ route('home') }}" class="brand"><span class="brand-mark">/</span> FreeNetly</a>
         <h1>Create your account.</h1>
         <p class="sub">Order hosting and domains in a few clicks.</p>
 

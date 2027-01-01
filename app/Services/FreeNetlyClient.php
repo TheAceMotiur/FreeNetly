@@ -794,7 +794,7 @@ class FreeNetlyClient
             try {
                 $this->whm('suspendacct', [
                     'user' => (string) $accountId,
-                    'reason' => 'Suspended from the OneNetly admin panel',
+                    'reason' => 'Suspended from the FreeNetly admin panel',
                 ]);
 
                 return 'Hosting account '.$accountId.' is suspended on the WHM panel.';
@@ -1026,7 +1026,7 @@ class FreeNetlyClient
     }
 
     /**
-     * Map a WHM listaccts row to the account shape used by OneNetly.
+     * Map a WHM listaccts row to the account shape used by FreeNetly.
      *
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>

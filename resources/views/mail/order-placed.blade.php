@@ -36,6 +36,6 @@
         <p><a href="{{ route('dashboard') }}">Open your dashboard</a></p>
     @endif
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

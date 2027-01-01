@@ -6,7 +6,7 @@
 <section class="page-header">
     <div class="wrap">
         <span class="eyebrow">Domains</span>
-        <h1>Transfer a domain to OneNetly.</h1>
+        <h1>Transfer a domain to FreeNetly.</h1>
         <p>Move a domain you own from another registrar. The transfer adds one year and can take up to 5 days.</p>
     </div>
 </section>

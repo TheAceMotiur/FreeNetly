@@ -241,7 +241,7 @@ class DomainController extends Controller
             }
         }
 
-        // A name that is reserved or owned in OneNetly is never available.
+        // A name that is reserved or owned in FreeNetly is never available.
         foreach ($tlds as $tld => $info) {
             $full = $name.'.'.$tld;
 

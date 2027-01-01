@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /*
 |--------------------------------------------------------------------------
-| OneNetly installer and updater
+| FreeNetly installer and updater
 |--------------------------------------------------------------------------
 |
 | First run (no storage/app/installed.lock):
@@ -22,7 +22,7 @@ declare(strict_types=1);
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
-session_name('onenetly_install');
+session_name('freenetly_install');
 session_set_cookie_params([
     'lifetime' => 0,
     'path' => '/',
@@ -230,7 +230,7 @@ function runProcess(array $command, string $cwd, int $timeout = 300): array
         .' && HOME='.escapeshellarg($cwd.'/storage/app')
         .' COMPOSER_HOME='.escapeshellarg($cwd.'/storage/app/composer')
         .' COMPOSER_NO_INTERACTION=1 COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_MEMORY_LIMIT=-1 '
-        .$line.' 2>&1; echo "__ONENETLY_EXIT:$?"';
+        .$line.' 2>&1; echo "__FREENETLY_EXIT:$?"';
 
     if (function_exists('shell_exec')) {
         $raw = @shell_exec($line);
@@ -246,9 +246,9 @@ function runProcess(array $command, string $cwd, int $timeout = 300): array
 
     $code = 1;
 
-    if (preg_match('/__ONENETLY_EXIT:(\d+)\s*$/', $raw, $matches)) {
+    if (preg_match('/__FREENETLY_EXIT:(\d+)\s*$/', $raw, $matches)) {
         $code = (int) $matches[1];
-        $raw = (string) preg_replace('/__ONENETLY_EXIT:\d+\s*$/', '', $raw);
+        $raw = (string) preg_replace('/__FREENETLY_EXIT:\d+\s*$/', '', $raw);
     }
 
     return [$code, $raw];
@@ -413,7 +413,7 @@ function ensureComposer(string $basePath): string
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_TIMEOUT => 90,
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_USERAGENT => 'OneNetly-Installer/'.INSTALLER_VERSION,
+            CURLOPT_USERAGENT => 'FreeNetly-Installer/'.INSTALLER_VERSION,
         ]);
         $response = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
@@ -426,7 +426,7 @@ function ensureComposer(string $basePath): string
 
     if ($data === false && ini_get('allow_url_fopen')) {
         $context = stream_context_create([
-            'http' => ['timeout' => 90, 'user_agent' => 'OneNetly-Installer/'.INSTALLER_VERSION],
+            'http' => ['timeout' => 90, 'user_agent' => 'FreeNetly-Installer/'.INSTALLER_VERSION],
             'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
         ]);
         $response = @file_get_contents($url, false, $context);
@@ -628,11 +628,11 @@ function validateDetails(array $input, bool $updating): array
     }
 
     if ($ns1 !== '' && ! isHostname($ns1)) {
-        $errors[] = 'Nameserver 1 must be a hostname such as ns1.onenetly.com.';
+        $errors[] = 'Nameserver 1 must be a hostname such as ns1.freenetly.com.';
     }
 
     if ($ns2 !== '' && ! isHostname($ns2)) {
-        $errors[] = 'Nameserver 2 must be a hostname such as ns2.onenetly.com.';
+        $errors[] = 'Nameserver 2 must be a hostname such as ns2.freenetly.com.';
     }
 
     $values = [
@@ -653,13 +653,13 @@ function validateDetails(array $input, bool $updating): array
     if ($ns1 !== '') {
         $values['NAMESILO_NS1'] = $ns1;
     } elseif (! $updating) {
-        $values['NAMESILO_NS1'] = 'ns1.onenetly.com';
+        $values['NAMESILO_NS1'] = 'ns1.freenetly.com';
     }
 
     if ($ns2 !== '') {
         $values['NAMESILO_NS2'] = $ns2;
     } elseif (! $updating) {
-        $values['NAMESILO_NS2'] = 'ns2.onenetly.com';
+        $values['NAMESILO_NS2'] = 'ns2.freenetly.com';
     }
 
     return [$values, $errors];
@@ -884,7 +884,7 @@ if (! $isInstalled) {
 
     if ($installedNow): ?>
         <div class="install-head">
-            <span class="eyebrow">OneNetly installer</span>
+            <span class="eyebrow">FreeNetly installer</span>
             <h1>Installation complete.</h1>
             <p>The site is ready. The installer is now locked. To use it again for updates, log in with an admin account.</p>
         </div>
@@ -910,7 +910,7 @@ if (! $isInstalled) {
         </div>
     <?php else: ?>
         <div class="install-head">
-            <span class="eyebrow">OneNetly installer · First run</span>
+            <span class="eyebrow">FreeNetly installer · First run</span>
             <h1>Set up your site.</h1>
             <p>Fill the details below. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans and creates your admin account.</p>
         </div>
@@ -942,7 +942,7 @@ if (! $isInstalled) {
                 <?php endforeach; ?>
             </div>
             <?php if ($checksOk && ! is_file($basePath.'/vendor/autoload.php')): ?>
-                <p class="hint" style="margin: 14px 0 0;">The PHP packages (<span class="mono">vendor/</span>) are not installed yet. Click <span class="mono">Install OneNetly</span> and the installer runs Composer first. You can also run Composer now.</p>
+                <p class="hint" style="margin: 14px 0 0;">The PHP packages (<span class="mono">vendor/</span>) are not installed yet. Click <span class="mono">Install FreeNetly</span> and the installer runs Composer first. You can also run Composer now.</p>
                 <form method="POST" action="<?= e($self) ?>" style="margin-top: 10px;">
                     <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
                     <input type="hidden" name="action" value="install_composer">
@@ -963,7 +963,7 @@ if (! $isInstalled) {
                 <div class="install-grid">
                     <div class="field">
                         <label for="site_name">Site name</label>
-                        <input class="input" id="site_name" name="site_name" type="text" maxlength="80" required value="<?= $oldValue('site_name', 'OneNetly') ?>">
+                        <input class="input" id="site_name" name="site_name" type="text" maxlength="80" required value="<?= $oldValue('site_name', 'FreeNetly') ?>">
                     </div>
                     <div class="field">
                         <label for="app_url">Site URL</label>
@@ -1059,17 +1059,17 @@ if (! $isInstalled) {
                     </div>
                     <div class="field">
                         <label for="namesilo_ns1">Nameserver 1</label>
-                        <input class="input" id="namesilo_ns1" name="namesilo_ns1" type="text" value="<?= $oldValue('namesilo_ns1', 'ns1.onenetly.com') ?>">
+                        <input class="input" id="namesilo_ns1" name="namesilo_ns1" type="text" value="<?= $oldValue('namesilo_ns1', 'ns1.freenetly.com') ?>">
                     </div>
                     <div class="field">
                         <label for="namesilo_ns2">Nameserver 2</label>
-                        <input class="input" id="namesilo_ns2" name="namesilo_ns2" type="text" value="<?= $oldValue('namesilo_ns2', 'ns2.onenetly.com') ?>">
+                        <input class="input" id="namesilo_ns2" name="namesilo_ns2" type="text" value="<?= $oldValue('namesilo_ns2', 'ns2.freenetly.com') ?>">
                     </div>
                 </div>
             </div>
 
             <div class="install-actions">
-                <button type="submit" class="btn btn-light">Install OneNetly</button>
+                <button type="submit" class="btn btn-light">Install FreeNetly</button>
                 <span class="hint" style="margin: 0;">The site is locked to the installer after this step.</span>
             </div>
         </form>
@@ -1165,7 +1165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         pageStart('Updating', $baseUrl);
         ?>
         <div class="install-head">
-            <span class="eyebrow">OneNetly installer · Update</span>
+            <span class="eyebrow">FreeNetly installer · Update</span>
             <h1>Running the update.</h1>
             <p>The commands run one by one. The output shows below as it comes.</p>
         </div>
@@ -1245,7 +1245,7 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
 ?>
 
 <div class="install-head">
-    <span class="eyebrow">OneNetly installer · Installed</span>
+    <span class="eyebrow">FreeNetly installer · Installed</span>
     <h1><?= $admin ? 'Update your site.' : 'Admin login.' ?></h1>
     <p>
         <?php if ($admin): ?>
@@ -1329,7 +1329,7 @@ function pageStart(string $title, string $baseUrl): void
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= e($title) ?> — OneNetly</title>
+    <title><?= e($title) ?> — FreeNetly</title>
     <meta name="robots" content="noindex">
     <link rel="icon" href="<?= e($baseUrl) ?>/favicon.ico" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="<?= e($baseUrl) ?>/favicon.svg">
@@ -1362,7 +1362,7 @@ function pageStart(string $title, string $baseUrl): void
     <main class="install-shell">
         <div class="install-brand">
             <a href="<?= e($baseUrl === '' ? '/' : $baseUrl.'/') ?>" class="brand">
-                <span class="brand-mark">/</span> OneNetly
+                <span class="brand-mark">/</span> FreeNetly
             </a>
             <span class="badge badge-white">Installer</span>
         </div>

@@ -108,7 +108,7 @@ class MonitorController extends Controller
             'is_active' => ['nullable', 'boolean'],
         ], [
             'name.required' => 'Give the monitor a name, like "Main website".',
-            'url.required' => 'Add the address to check, like https://onenetly.com.',
+            'url.required' => 'Add the address to check, like https://freenetly.com.',
             'url.url' => 'Use a full address that starts with http:// or https://.',
         ]);
     }

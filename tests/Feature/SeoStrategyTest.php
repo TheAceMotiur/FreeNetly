@@ -124,7 +124,7 @@ class SeoStrategyTest extends TestCase
         $site = $this->findType($homeNodes, 'WebSite');
 
         $this->assertNotNull($org);
-        $this->assertSame('OneNetly', $org['name']);
+        $this->assertSame('FreeNetly', $org['name']);
         $this->assertNotNull($site);
         $this->assertSame('SearchAction', $site['potentialAction']['@type']);
 
@@ -178,7 +178,7 @@ class SeoStrategyTest extends TestCase
             'seo_og_image' => 'https://cdn.example.test/share.png',
             'seo_google_verification' => 'google123abc',
             'seo_bing_verification' => 'BING123',
-            'seo_twitter_handle' => 'onenetly',
+            'seo_twitter_handle' => 'freenetly',
         ])->assertSessionHasNoErrors();
 
         auth()->logout();
@@ -188,7 +188,7 @@ class SeoStrategyTest extends TestCase
             ->assertSee('<meta name="description" content="Custom default description for search engines.">', false)
             ->assertSee('<meta property="og:image" content="https://cdn.example.test/share.png">', false)
             ->assertSee('<meta name="twitter:image" content="https://cdn.example.test/share.png">', false)
-            ->assertSee('<meta name="twitter:site" content="@onenetly">', false)
+            ->assertSee('<meta name="twitter:site" content="@freenetly">', false)
             ->assertSee('<meta name="twitter:card" content="summary_large_image">', false)
             ->assertSee('<meta name="google-site-verification" content="google123abc">', false)
             ->assertSee('<meta name="msvalidate.01" content="BING123">', false);
@@ -196,7 +196,7 @@ class SeoStrategyTest extends TestCase
         // A page with its own description keeps it.
         $this->get(route('faq.index'))
             ->assertOk()
-            ->assertSee('<meta name="description" content="Answers about OneNetly web hosting, domain names, payments, refunds, renewals and support.">', false);
+            ->assertSee('<meta name="description" content="Answers about FreeNetly web hosting, domain names, payments, refunds, renewals and support.">', false);
 
         // A path that starts with a slash becomes a full address.
         $this->actingAs($admin);

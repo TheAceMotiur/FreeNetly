@@ -61,7 +61,7 @@ class DomainTransferController extends Controller
 
         if (Domain::where('name', $full)->exists()) {
             return back()->withInput()->withErrors([
-                'name' => $full.' is already registered or reserved with OneNetly. You do not need to transfer it in.',
+                'name' => $full.' is already registered or reserved with FreeNetly. You do not need to transfer it in.',
             ]);
         }
 
@@ -168,7 +168,7 @@ class DomainTransferController extends Controller
     }
 
     /**
-     * Ask to move a domain that OneNetly manages to another registrar.
+     * Ask to move a domain that FreeNetly manages to another registrar.
      */
     public function requestOut(Request $request, Domain $domain): RedirectResponse
     {

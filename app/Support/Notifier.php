@@ -88,7 +88,7 @@ class Notifier
             }
 
             Mail::raw($message, function ($mail) use ($admin, $key) {
-                $mail->to($admin)->subject('OneNetly alert: '.$key);
+                $mail->to($admin)->subject('FreeNetly alert: '.$key);
             });
         } catch (Throwable $exception) {
             report($exception);

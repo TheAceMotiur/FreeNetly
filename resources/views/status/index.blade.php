@@ -2,7 +2,7 @@
 
 @section('title', 'System status')
 
-@section('meta_description', 'Live status of OneNetly services, active incidents and past updates.')
+@section('meta_description', 'Live status of FreeNetly services, active incidents and past updates.')
 @section('canonical', route('status.index'))
 
 @section('content')

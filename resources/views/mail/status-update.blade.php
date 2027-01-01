@@ -20,12 +20,12 @@
     <p><a href="{{ route('status.index') }}">Open the status page</a></p>
 
     <p style="font-size: 12px; color: #555;">
-        You get this email because you subscribed to OneNetly status updates.
+        You get this email because you subscribed to FreeNetly status updates.
         @if (! empty($unsubscribeUrl))
             <a href="{{ $unsubscribeUrl }}">Stop these emails</a>
         @endif
     </p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

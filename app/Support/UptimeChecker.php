@@ -62,7 +62,7 @@ class UptimeChecker
         try {
             $response = Http::timeout(10)
                 ->connectTimeout(5)
-                ->withHeaders(['User-Agent' => 'OneNetly Uptime Monitor'])
+                ->withHeaders(['User-Agent' => 'FreeNetly Uptime Monitor'])
                 ->get($monitor->url);
 
             $ms = (int) round((microtime(true) - $start) * 1000);

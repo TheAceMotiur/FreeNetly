@@ -20,6 +20,6 @@
 
     <p>Change the password after your first login. Keep it private.</p>
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

@@ -36,7 +36,7 @@
             <div class="card">
                 @if ($guest)
                     <span class="eyebrow">Create your account</span>
-                    <p class="hint" style="margin-top: 10px;">You can check out as a guest. We create your OneNetly account in the same step. Already have an account? <a href="{{ route('login') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Log in</a> first and your cart stays in place.</p>
+                    <p class="hint" style="margin-top: 10px;">You can check out as a guest. We create your FreeNetly account in the same step. Already have an account? <a href="{{ route('login') }}" style="color: var(--text); text-decoration: underline; text-underline-offset: 3px;">Log in</a> first and your cart stays in place.</p>
 
                     <div class="form-grid" style="margin-top: 16px;">
                         <div class="field full">

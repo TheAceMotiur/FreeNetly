@@ -415,13 +415,13 @@ class HostingAccountController extends Controller
     {
         $domain = $account->domain;
         $account->delete();
-        Activity::log('hosting.account.deleted', 'Removed imported account '.$domain.' from OneNetly.');
+        Activity::log('hosting.account.deleted', 'Removed imported account '.$domain.' from FreeNetly.');
 
-        return back()->with('status', 'Account '.$domain.' is removed from OneNetly. The account on the panel is not changed.');
+        return back()->with('status', 'Account '.$domain.' is removed from FreeNetly. The account on the panel is not changed.');
     }
 
     /**
-     * Try to link an imported account to a OneNetly customer by email, then by domain owner.
+     * Try to link an imported account to a FreeNetly customer by email, then by domain owner.
      */
     private function matchUser(string $email, string $domain): ?int
     {

@@ -2,7 +2,7 @@
 
 @section('title', 'Contact us')
 
-@section('meta_description', 'Contact the OneNetly team about hosting, domains, billing or your account.')
+@section('meta_description', 'Contact the FreeNetly team about hosting, domains, billing or your account.')
 @section('canonical', route('contact.show'))
 
 @section('content')

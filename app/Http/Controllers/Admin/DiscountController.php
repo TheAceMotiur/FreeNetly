@@ -17,7 +17,7 @@ use Illuminate\View\View;
 
 /**
  * Promo codes are Polar discounts. This page lists, creates, edits, pauses
- * and deletes them through the Polar API. The same codes work in the OneNetly
+ * and deletes them through the Polar API. The same codes work in the FreeNetly
  * cart and on the Polar checkout page.
  */
 class DiscountController extends Controller
@@ -216,7 +216,7 @@ class DiscountController extends Controller
     }
 
     /**
-     * Old cart coupons saved in OneNetly before promo codes moved to Polar.
+     * Old cart coupons saved in FreeNetly before promo codes moved to Polar.
      * The cart still accepts them; admins can pause or delete them here.
      */
     public function localUpdate(Request $request, Coupon $coupon): RedirectResponse

@@ -15,7 +15,7 @@
 
 <section class="hero">
     <div class="wrap">
-        <span class="eyebrow">OneNetly — hosting + domains</span>
+        <span class="eyebrow">FreeNetly — hosting + domains</span>
         <h1>The internet,<br><span class="muted">without the friction.</span></h1>
         <p class="lead">Fast web hosting and domain names in one place. Simple prices, free SSL, and a control panel that stays out of your way.</p>
 
@@ -79,7 +79,7 @@
         <div class="section-head">
             <span class="eyebrow">Included</span>
             <h2>Everything you need to go live.</h2>
-            <p>No add-on wall. These features come with every OneNetly hosting plan.</p>
+            <p>No add-on wall. These features come with every FreeNetly hosting plan.</p>
         </div>
 
         <div class="grid grid-3">

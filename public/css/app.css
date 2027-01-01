@@ -1,4 +1,4 @@
-/* OneNetly — monochrome interface. Light mode is the default; dark mode uses [data-theme="dark"]. */
+/* FreeNetly — monochrome interface. Light mode is the default; dark mode uses [data-theme="dark"]. */
 
 :root {
     color-scheme: light;

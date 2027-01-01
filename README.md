@@ -1,1 +1,1 @@
-# OneNetly
+# FreeNetly

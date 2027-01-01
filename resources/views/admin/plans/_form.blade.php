@@ -47,7 +47,7 @@
             @else
                 <input id="whm_package" type="text" name="whm_package" value="{{ old('whm_package', $plan->whm_package) }}" class="input" maxlength="120" placeholder="e.g. starter">
             @endif
-            <p class="hint">The package for new accounts on the server. <a href="{{ route('admin.integrations.index') }}" style="text-decoration: underline; text-underline-offset: 3px;">Sync packages from WHM in Integrations</a> first. When an order on this plan is paid, OneNetly creates the account with this package.</p>
+            <p class="hint">The package for new accounts on the server. <a href="{{ route('admin.integrations.index') }}" style="text-decoration: underline; text-underline-offset: 3px;">Sync packages from WHM in Integrations</a> first. When an order on this plan is paid, FreeNetly creates the account with this package.</p>
             @error('whm_package') <p class="error-text">{{ $message }}</p> @enderror
         </div>
 

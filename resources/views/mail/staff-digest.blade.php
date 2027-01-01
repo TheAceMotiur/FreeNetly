@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <body style="font-family: Arial, Helvetica, sans-serif; color: #111; line-height: 1.5;">
-    <h2>OneNetly staff digest</h2>
+    <h2>FreeNetly staff digest</h2>
 
     <p>Work that needs a person, from {{ $data['since']->format('M j, H:i') }} to {{ $data['until']->format('M j, H:i') }}.</p>
 
@@ -40,6 +40,6 @@
         <p>None.</p>
     @endforelse
 
-    <p>— OneNetly</p>
+    <p>— FreeNetly</p>
 </body>
 </html>

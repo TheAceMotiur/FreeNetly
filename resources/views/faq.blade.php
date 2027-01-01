@@ -2,7 +2,7 @@
 
 @section('title', 'Frequently asked questions')
 
-@section('meta_description', 'Answers about OneNetly web hosting, domain names, payments, refunds, renewals and support.')
+@section('meta_description', 'Answers about FreeNetly web hosting, domain names, payments, refunds, renewals and support.')
 
 @section('canonical', route('faq.index'))
 
