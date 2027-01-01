@@ -31,7 +31,8 @@ jobs:
       # The whole app and its web root live inside the freenetly.com addon
       # domain folder. Both build/app and build/public upload there.
       # The deploy also moves old app files into freenetly.com/ and deletes
-      # stale files and old folders from the server.
+      # stale files and old folders from the server, but keeps public_html
+      # because it is the onenetly.com main domain folder.
       # vendor/ is not uploaded: /install.php runs Composer on the server.
       - name: Build the folders to upload
         run: |
@@ -43,4 +44,4 @@ jobs:
           echo "Public files: $(find build/public -type f | wc -l)"
 
       - name: Upload app and public files over FTP
-        run: python3 .github/scripts/ftp_deploy.py
+        run: python3 .github/scripts/deploy_safe.py
