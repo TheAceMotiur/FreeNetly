@@ -86,6 +86,9 @@ foreach (array_values(array_unique($candidates)) as $candidate) {
         $bestVersion = $parts[0];
     }
 }
+if (isset($_GET['probe'])) {
+    exit;
+}
 if ($php === '') {
     echo "No PHP CLI with phar found.\n";
     exit(1);
