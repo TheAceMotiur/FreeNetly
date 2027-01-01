@@ -33,7 +33,9 @@ session_start();
 
 const INSTALLER_VERSION = '1.0.0';
 
-$basePath = dirname(__DIR__);
+// The app root can be the parent folder (public/ inside the app) or the same
+// folder as this file (all files inside the addon domain folder).
+$basePath = is_file(__DIR__.'/vendor/autoload.php') ? __DIR__ : dirname(__DIR__);
 $envPath = $basePath.'/.env';
 $envExamplePath = $basePath.'/.env.example';
 $lockPath = $basePath.'/storage/app/installed.lock';

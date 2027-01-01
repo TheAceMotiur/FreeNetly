@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Keep app files private when the app sits inside the web root.
+    RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor)(/|$) - [F,L,NC]
+    RewriteRule ^(\.env.*|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js|artisan|README\.md|AGENTS\.md|CLAUDE\.md)$ - [F,L,NC]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
