@@ -21,7 +21,7 @@ jobs:
       FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
       FTP_PORT: '21'
-      FTP_WORKERS: '10'
+      FTP_WORKERS: '4'
 
     steps:
       - name: Get the code
