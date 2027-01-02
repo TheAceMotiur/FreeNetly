@@ -47,7 +47,7 @@
                                 <div class="cell-title">{{ $article->title }}</div>
                                 <p class="muted" style="font-size: 14px; margin-top: 8px;">{{ e(\Illuminate\Support\Str::limit($article->body, 130)) }}</p>
                             </a>
-                            @if ($loop->index === 1 && $loop->parent->first)
+                            @if ($loop->first && $loop->parent->first)
                                 @include('partials.ad', ['slot' => 'banner', 'card' => true])
                             @endif
                         @endforeach
