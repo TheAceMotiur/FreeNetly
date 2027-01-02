@@ -8,9 +8,11 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 |
 | First run (no storage/app/installed.lock):
-|   Fill the site details, admin account, database and integrations.
+|   Fill the site details, admin account and database.
 |   The script writes .env, runs the migrations, seeds the plans, creates
 |   the admin account and writes the lock file.
+|   Panel, registrar and subdomain details are added later in the admin
+|   panel, so the install stays fast.
 |
 | After install (lock file exists):
 |   The script is an updater. You must log in with an admin account from
@@ -31,7 +33,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
-const INSTALLER_VERSION = '1.1.0';
+const INSTALLER_VERSION = '1.2.0';
 
 // The app root can be the parent folder (public/ inside the app) or the same
 // folder as this file (all files inside the addon domain folder).
@@ -63,11 +65,6 @@ function isHttpUrl(string $url): bool
     }
 
     return in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true);
-}
-
-function isHostname(string $host): bool
-{
-    return strlen($host) <= 253 && (bool) preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i', $host);
 }
 
 function redirectSelf(string $self): never
@@ -660,27 +657,15 @@ function requirementChecks(string $basePath, string $envPath): array
 /* ---------- Install / update actions ---------- */
 
 /**
- * Validate the site details and integrations. Returns [env values, errors].
+ * Validate the site details. Returns [env values, errors].
+ * Panel, registrar and subdomain details are added later in the admin panel.
  */
-function validateDetails(array $input, bool $updating): array
+function validateDetails(array $input): array
 {
     $errors = [];
 
     $siteName = trim((string) ($input['site_name'] ?? ''));
     $appUrl = rtrim(trim((string) ($input['app_url'] ?? '')), '/');
-    $freenetlyUrl = rtrim(trim((string) ($input['freenetly_url'] ?? '')), '/');
-    $freenetlyToken = trim((string) ($input['freenetly_token'] ?? ''));
-    $freenetlyUsername = trim((string) ($input['freenetly_username'] ?? ''));
-    $freenetlyPassword = (string) ($input['freenetly_password'] ?? '');
-    $freenetlyInsecure = ! empty($input['freenetly_insecure']);
-    $nsKey = trim((string) ($input['namesilo_api_key'] ?? ''));
-    $nsEnv = trim((string) ($input['namesilo_env'] ?? 'sandbox'));
-    $ns1 = trim((string) ($input['namesilo_ns1'] ?? ''));
-    $ns2 = trim((string) ($input['namesilo_ns2'] ?? ''));
-    $subdomainEnabled = ! empty($input['subdomain_enabled']);
-    $subdomainBasesRaw = trim((string) ($input['subdomain_bases'] ?? ''));
-    $subdomainIp = trim((string) ($input['subdomain_hosting_ip'] ?? ''));
-    $subdomainBases = [];
 
     if ($siteName === '' || mb_strlen($siteName) > 80) {
         $errors[] = 'Site name is required and must be 80 characters or fewer.';
@@ -690,94 +675,13 @@ function validateDetails(array $input, bool $updating): array
         $errors[] = 'Site URL must be a valid address that starts with http:// or https://.';
     }
 
-    if ($freenetlyUrl !== '' && ! isHttpUrl($freenetlyUrl)) {
-        $errors[] = 'FreeNetly URL must be a valid http(s) address, or empty.';
-    }
-
-    if (($freenetlyUsername !== '' || $freenetlyPassword !== '') && ($freenetlyUsername === '' || $freenetlyPassword === '')) {
-        $errors[] = 'Add both the panel username and the panel password, or leave both empty.';
-    }
-
-    if ($subdomainBasesRaw !== '') {
-        foreach (preg_split('/[\s,]+/', strtolower($subdomainBasesRaw)) ?: [] as $base) {
-            $base = trim((string) $base, " .\t\n\r\0\x0B");
-
-            if ($base === '') {
-                continue;
-            }
-
-            if (! str_contains($base, '.') || ! isHostname($base)) {
-                $errors[] = 'Free subdomain base "'.$base.'" is not a domain name. Use a name like netly.im, one per line or with commas.';
-            } else {
-                $subdomainBases[] = $base;
-            }
-        }
-    }
-
-    if ($subdomainEnabled && $subdomainBases === []) {
-        $errors[] = 'Add at least one base domain for free subdomains, for example netly.im, or turn free subdomains off.';
-    }
-
-    if ($subdomainIp !== '' && ! filter_var($subdomainIp, FILTER_VALIDATE_IP)) {
-        $errors[] = 'Hosting server IP for free subdomains must be an IP address like 66.29.148.193, or empty.';
-    }
-
-    if (! in_array($nsEnv, ['sandbox', 'live'], true)) {
-        $errors[] = 'NameSilo environment must be sandbox or live.';
-    }
-
-    if ($ns1 !== '' && ! isHostname($ns1)) {
-        $errors[] = 'Nameserver 1 must be a hostname such as ns1.freenetly.com.';
-    }
-
-    if ($ns2 !== '' && ! isHostname($ns2)) {
-        $errors[] = 'Nameserver 2 must be a hostname such as ns2.freenetly.com.';
-    }
-
-    $values = [
-        'APP_NAME' => $siteName,
-        'APP_URL' => $appUrl,
-        'FREENETLY_URL' => $freenetlyUrl,
-        'NAMESILO_ENV' => $nsEnv,
+    return [
+        [
+            'APP_NAME' => $siteName,
+            'APP_URL' => $appUrl,
+        ],
+        $errors,
     ];
-
-    if ($freenetlyToken !== '') {
-        $values['FREENETLY_TOKEN'] = $freenetlyToken;
-    }
-
-    if ($freenetlyUsername !== '') {
-        $values['FREENETLY_USERNAME'] = $freenetlyUsername;
-    }
-
-    if ($freenetlyPassword !== '') {
-        $values['FREENETLY_PASSWORD'] = $freenetlyPassword;
-    }
-
-    if ($freenetlyInsecure) {
-        $values['FREENETLY_INSECURE'] = 'true';
-    }
-
-    $values['SUBDOMAIN_ENABLED'] = $subdomainEnabled ? 'true' : 'false';
-    $values['SUBDOMAIN_BASES'] = $subdomainBases !== [] ? implode(',', array_values(array_unique($subdomainBases))) : null;
-    $values['SUBDOMAIN_HOSTING_IP'] = $subdomainIp !== '' ? $subdomainIp : null;
-
-    if ($nsKey !== '') {
-        $values['NAMESILO_API_KEY'] = $nsKey;
-    }
-
-    if ($ns1 !== '') {
-        $values['NAMESILO_NS1'] = $ns1;
-    } elseif (! $updating) {
-        $values['NAMESILO_NS1'] = 'ns1.freenetly.com';
-    }
-
-    if ($ns2 !== '') {
-        $values['NAMESILO_NS2'] = $ns2;
-    } elseif (! $updating) {
-        $values['NAMESILO_NS2'] = 'ns2.freenetly.com';
-    }
-
-    return [$values, $errors];
 }
 
 function testDatabase(string $driver, array $db, string $sqlitePath): void
@@ -875,7 +779,7 @@ if (! $isInstalled) {
                 'password' => (string) ($_POST['db_password'] ?? ''),
             ];
 
-            [$details, $detailErrors] = validateDetails($_POST, false);
+            [$details, $detailErrors] = validateDetails($_POST);
             $installErrors = array_merge($installErrors, $detailErrors);
 
             if ($adminName === '' || mb_strlen($adminName) > 80) {
@@ -1017,6 +921,8 @@ if (! $isInstalled) {
                 <dd class="mono"><?= $oldValue('admin_email') ?></dd>
                 <dt>Email</dt>
                 <dd>PHP Mail is on. Emails go out with the mail function of your server. You can change this later in Admin → Settings.</dd>
+                <dt>Integrations</dt>
+                <dd>In Admin → Integrations, add the hosting panel (WHM / FreeNetly), NameSilo, Polar card payments and email reply settings. Then set the mail sender in Admin → Settings.</dd>
                 <dt>Free subdomains</dt>
                 <dd>In Admin → Settings → Free subdomains, check the base domain and hosting IP. Add the wildcard DNS record (type A, host *, value = hosting IP) at your DNS provider, then click <b>Check DNS and SSL now</b>. Add every hosting server in Admin → Servers to use quotas.</dd>
                 <dt>Updater</dt>
@@ -1033,7 +939,7 @@ if (! $isInstalled) {
         <div class="install-head">
             <span class="eyebrow">FreeNetly installer · First run · v<?= e(INSTALLER_VERSION) ?></span>
             <h1>Set up your site.</h1>
-            <p>Fill the details below. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans, creates the storage link and creates your admin account.</p>
+            <p>Fill only the site, admin and database details. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans, creates the storage link and creates your admin account. Add the hosting panel, registrar, payments and free subdomain details later in the admin panel.</p>
         </div>
 
         <?php if ($flashes): ?>
@@ -1150,80 +1056,6 @@ if (! $isInstalled) {
                     <div class="field full">
                         <label for="db_password">Password</label>
                         <input class="input" id="db_password" name="db_password" type="password">
-                    </div>
-                </div>
-            </div>
-
-            <div class="install-card">
-                <h2>Free subdomains (optional)</h2>
-                <p class="hint" style="margin-bottom: 16px;">Customers can pick a free subdomain under your base domain, for example mysite.netly.im, instead of their own domain. You can change this later in Admin → Settings → Free subdomains.</p>
-                <div class="install-grid">
-                    <div class="field full">
-                        <label class="check">
-                            <input type="checkbox" name="subdomain_enabled" value="1" <?= array_key_exists('site_name', $_POST) ? (! empty($_POST['subdomain_enabled']) ? 'checked' : '') : 'checked' ?>>
-                            Offer free subdomains on the website
-                        </label>
-                    </div>
-                    <div class="field">
-                        <label for="subdomain_bases">Base domains</label>
-                        <input class="input" id="subdomain_bases" name="subdomain_bases" type="text" maxlength="1000" placeholder="netly.im" value="<?= $oldValue('subdomain_bases', 'netly.im') ?>">
-                        <p class="hint">One domain, or more separated by commas. Each domain must be yours and use Spaceship DNS.</p>
-                    </div>
-                    <div class="field">
-                        <label for="subdomain_hosting_ip">Hosting server IP</label>
-                        <input class="input" id="subdomain_hosting_ip" name="subdomain_hosting_ip" type="text" maxlength="45" placeholder="66.29.148.193" value="<?= $oldValue('subdomain_hosting_ip') ?>">
-                        <p class="hint">The wildcard A record (*) must point to this IP. Leave empty to use 66.29.148.193.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="install-card">
-                <h2>Integrations (optional)</h2>
-                <p class="hint" style="margin-bottom: 16px;">You can add these now or later in the admin panel (Integrations and Servers).</p>
-                <div class="install-grid">
-                    <div class="field">
-                        <label for="freenetly_url">FreeNetly / WHM panel URL</label>
-                        <input class="input" id="freenetly_url" name="freenetly_url" type="url" placeholder="https://panel.example.com:2087" value="<?= $oldValue('freenetly_url') ?>">
-                    </div>
-                    <div class="field">
-                        <label for="freenetly_token">FreeNetly API token (optional)</label>
-                        <input class="input" id="freenetly_token" name="freenetly_token" type="password" placeholder="fn_...">
-                        <p class="hint">Used for the FreeNetly API. WHM uses the username and password below.</p>
-                    </div>
-                    <div class="field">
-                        <label for="freenetly_username">WHM / panel username</label>
-                        <input class="input" id="freenetly_username" name="freenetly_username" type="text" maxlength="100" placeholder="root" value="<?= $oldValue('freenetly_username') ?>">
-                    </div>
-                    <div class="field">
-                        <label for="freenetly_password">WHM / panel password</label>
-                        <input class="input" id="freenetly_password" name="freenetly_password" type="password" placeholder="Your WHM password">
-                    </div>
-                    <div class="field full">
-                        <label class="check">
-                            <input type="checkbox" name="freenetly_insecure" value="1" <?= ! empty($_POST['freenetly_insecure']) ? 'checked' : '' ?>>
-                            Allow a self-signed certificate on the panel
-                        </label>
-                        <p class="hint">Tick this only when the panel URL gives a certificate warning.</p>
-                    </div>
-                    <div class="field">
-                        <label for="namesilo_api_key">NameSilo API key</label>
-                        <input class="input" id="namesilo_api_key" name="namesilo_api_key" type="password">
-                    </div>
-                    <div class="field">
-                        <label for="namesilo_env">NameSilo environment</label>
-                        <select class="select" id="namesilo_env" name="namesilo_env">
-                            <?php foreach (['sandbox', 'live'] as $env): ?>
-                                <option value="<?= e($env) ?>" <?= ($_POST['namesilo_env'] ?? 'sandbox') === $env ? 'selected' : '' ?>><?= e(ucfirst($env)) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label for="namesilo_ns1">Nameserver 1</label>
-                        <input class="input" id="namesilo_ns1" name="namesilo_ns1" type="text" value="<?= $oldValue('namesilo_ns1', 'ns1.freenetly.com') ?>">
-                    </div>
-                    <div class="field">
-                        <label for="namesilo_ns2">Nameserver 2</label>
-                        <input class="input" id="namesilo_ns2" name="namesilo_ns2" type="text" value="<?= $oldValue('namesilo_ns2', 'ns2.freenetly.com') ?>">
                     </div>
                 </div>
             </div>
