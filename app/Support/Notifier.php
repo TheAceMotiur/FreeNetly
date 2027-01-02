@@ -304,7 +304,7 @@ class Notifier
         $loginUrl = '';
 
         try {
-            $loginUrl = app(FreeNetlyClient::class)->panelBaseUrl();
+            $loginUrl = FreeNetlyClient::forAccount($account)->panelBaseUrl();
         } catch (Throwable) {
             // The email still has the dashboard link.
         }

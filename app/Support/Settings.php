@@ -25,6 +25,8 @@ class Settings
         'polar_access_token',
         'polar_webhook_secret',
         'billing_api_key',
+        'spaceship_api_key',
+        'spaceship_api_secret',
     ];
 
     /**

@@ -284,7 +284,13 @@
                                             @endunless
                                         </div>
                                         @if (! empty($order->meta['pending_plan_name']))
-                                            <div class="cell-sub" style="margin-top: 6px;">Switches to {{ $order->meta['pending_plan_name'] }} at the next renewal.</div>
+                                            <div class="cell-sub" style="margin-top: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                                <span>Switches to {{ $order->meta['pending_plan_name'] }} at the next renewal.</span>
+                                                <form method="POST" action="{{ route('hosting.change.cancel', $order) }}" style="display: inline;">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-outline btn-sm">Cancel switch</button>
+                                                </form>
+                                            </div>
                                         @endif
                                         <details style="margin-top: 8px;">
                                             <summary class="hint" style="cursor: pointer;">Cancel this service</summary>
@@ -341,9 +347,20 @@
                     </thead>
                     <tbody>
                         @foreach ($hostingAccounts as $account)
+                            @php
+                                $accountOrder = $orders->first(fn ($o) => $o->type === 'hosting'
+                                    && $o->status === 'active'
+                                    && empty($o->meta['renewal'])
+                                    && $o->domain
+                                    && strtolower((string) $o->domain) === strtolower((string) $account->domain));
+                                $accountIsFree = $accountOrder && in_array((int) $accountOrder->hosting_plan_id, $freePlanIds ?? [], true);
+                            @endphp
                             <tr>
                                 <td>
                                     <div class="cell-title">{{ $account->domain }}</div>
+                                    @if (\App\Support\Subdomains::isSubdomain((string) $account->domain))
+                                        <span class="badge badge-active">Free subdomain</span>
+                                    @endif
                                     @if ($account->started_at)
                                         <div class="cell-sub">Since {{ $account->started_at->format('M j, Y') }}</div>
                                     @endif
@@ -388,6 +405,10 @@
                                                 </form>
                                             @endunless
                                         @endif
+                                        @if ($accountOrder)
+                                            <a href="{{ route('hosting.change', $accountOrder) }}" class="btn btn-outline btn-sm">{{ $accountIsFree ? 'Upgrade plan' : 'Change plan' }}</a>
+                                        @endif
+                                        <a href="{{ route('hosting.domain.edit', $account) }}" class="btn btn-outline btn-sm">Domain</a>
                                         <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">Support</a>
                                     </div>
                                 </td>

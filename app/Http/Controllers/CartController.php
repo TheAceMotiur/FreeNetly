@@ -19,9 +19,11 @@ use App\Support\DomainPricing;
 use App\Support\Credit;
 use App\Support\Notifier;
 use App\Support\Promo;
+use App\Support\Subdomains;
 use App\Support\Tax;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -159,17 +161,53 @@ class CartController extends Controller
         abort_unless($plan->is_active, 404);
 
         $data = $request->validate([
-            'domain' => ['required', 'string', 'max:253', 'regex:/^(?!-)[a-z0-9-]{1,63}(?<!-)(\.[a-z0-9-]{1,63})+$/i'],
+            'domain' => ['nullable', 'string', 'max:253', 'required_without:subdomain', 'regex:/^(?!-)[a-z0-9-]{1,63}(?<!-)(\.[a-z0-9-]{1,63})+$/i'],
+            'subdomain' => ['nullable', 'string', 'max:63'],
             'addons' => ['nullable', 'array'],
             'addons.*' => ['integer'],
         ], [
-            'domain.required' => 'Enter the domain for this hosting plan, for example yourname.com.',
+            'domain.required_without' => 'Enter your domain for this hosting plan, or pick a free subdomain.',
             'domain.regex' => 'Enter a domain like yourname.com (letters, numbers and hyphens only).',
         ]);
 
-        $domain = strtolower(preg_replace('/^www\./i', '', trim($data['domain'])) ?? trim($data['domain']));
+        $label = trim((string) ($data['subdomain'] ?? ''));
+        $isSubdomain = false;
 
-        $added = Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price);
+        if ($label !== '') {
+            $user = $request->user();
+
+            // A free subdomain needs an account with a verified email.
+            if (! $user) {
+                return back()->withInput()->with('error', 'Log in and verify your email address to order a free subdomain.');
+            }
+
+            if (method_exists($user, 'hasVerifiedEmail') && ! $user->hasVerifiedEmail()) {
+                return back()->withInput()->with('error', 'Verify your email address to order a free subdomain.');
+            }
+
+            // Free subdomain under a base domain, for example mysite.netly.im.
+            $result = Subdomains::check($label, (string) $request->input('subdomain_base', ''));
+
+            if (! $result['ok']) {
+                return back()->withInput()->with('error', $result['message']);
+            }
+
+            $limit = Subdomains::limitFor($plan);
+            $inCart = count(array_filter(Cart::all()['plans'], fn ($item) => ! empty($item['subdomain'])));
+
+            if (Subdomains::countForUser($user->id) + $inCart >= $limit) {
+                return back()->withInput()->with('error', $limit === 0
+                    ? 'Free subdomains are not included with this plan. Use your own domain instead.'
+                    : 'Your account can have '.$limit.' free subdomain'.($limit === 1 ? '' : 's').' on this plan at a time. Remove one first or pick a paid plan.');
+            }
+
+            $domain = $result['domain'];
+            $isSubdomain = true;
+        } else {
+            $domain = strtolower(preg_replace('/^www\./i', '', trim((string) $data['domain'])) ?? trim((string) $data['domain']));
+        }
+
+        $added = Cart::addPlan($plan->id, $plan->name, $domain, (float) $plan->price, $isSubdomain);
         $addonIds = array_values(array_unique(array_map('intval', (array) ($data['addons'] ?? []))));
         $extras = 0;
 
@@ -188,6 +226,30 @@ class CartController extends Controller
         }
 
         return back()->with('status', $plan->name.' hosting for '.$domain.' is added to your cart.'.$extraNote);
+    }
+
+    /**
+     * Live name check for the plan card: is this free subdomain free to use?
+     * Answers with ok, the full domain, a message and other name ideas.
+     */
+    public function checkSubdomain(Request $request): JsonResponse
+    {
+        $label = strtolower(trim((string) $request->query('label', '')));
+        $base = strtolower(trim((string) $request->query('base', '')));
+
+        if ($label === '') {
+            return response()->json(['ok' => false, 'domain' => '', 'message' => 'Enter a name first.', 'suggestions' => []]);
+        }
+
+        $result = Subdomains::check($label, $base);
+        $suggestions = $result['ok'] ? [] : Subdomains::suggest($label, $base);
+
+        return response()->json([
+            'ok' => $result['ok'],
+            'domain' => $result['domain'],
+            'message' => $result['ok'] ? $result['domain'].' is free.' : $result['message'],
+            'suggestions' => $suggestions,
+        ]);
     }
 
     public function removeAddon(int $addonId): RedirectResponse
@@ -339,7 +401,25 @@ class CartController extends Controller
                 return back()->withInput()->with('error', 'A hosting plan in your cart is no longer available. Remove it and try again.');
             }
 
-            $planLines[] = ['plan' => $plan, 'domain' => $item['domain']];
+            $domain = strtolower(trim((string) $item['domain']));
+            $isSubdomain = ! empty($item['subdomain']) || Subdomains::isSubdomain($domain);
+
+            // Check the free subdomain again: the name may have been taken, or
+            // the base domain may be turned off, since it went in the cart.
+            if ($isSubdomain) {
+                $check = Subdomains::checkDomain($domain);
+
+                if (! $check['ok']) {
+                    return back()->withInput()->with('error', $check['message'].' Remove it from your cart and pick another name.');
+                }
+            }
+
+            $planLines[] = ['plan' => $plan, 'domain' => $domain, 'subdomain' => $isSubdomain];
+        }
+
+        // Free subdomains need a real account with a verified email: no guest checkout.
+        if ($guest && array_filter($planLines, fn (array $line) => ! empty($line['subdomain'])) !== []) {
+            return back()->withInput()->with('error', 'Log in with a verified email address to order a free subdomain. Checkout as a guest can only use your own domain.');
         }
 
         $addonLines = [];
@@ -489,6 +569,23 @@ class CartController extends Controller
                 $creditUsed = $lockedUser ? round(min(Credit::balance($lockedUser), $amount), 2) : 0.0;
                 $amount = round($amount - $creditUsed, 2);
 
+                // Limit free subdomains per account. The lock on the user row
+                // stops two checkouts from taking the last slot at once.
+                $subdomainLines = array_values(array_filter($planLines, fn (array $line) => ! empty($line['subdomain'])));
+
+                if ($subdomainLines !== []) {
+                    $max = max(array_map(fn (array $line) => Subdomains::limitFor($line['plan']), $subdomainLines));
+                    $existing = Subdomains::countForUser($user->id);
+
+                    if ($max === 0) {
+                        throw ValidationException::withMessages(['subdomain' => 'Free subdomains are not included with this plan. Remove it from your cart and use your own domain.']);
+                    }
+
+                    if ($existing + count($subdomainLines) > $max) {
+                        throw ValidationException::withMessages(['subdomain' => 'Your account can have '.$max.' free subdomain'.($max === 1 ? '' : 's').' at a time. Remove the extra subdomain from your cart and try again.']);
+                    }
+                }
+
                 $invoice = Invoice::create([
                     'user_id' => $user->id,
                     'number' => 'TMP-'.Str::uuid(),
@@ -548,6 +645,20 @@ class CartController extends Controller
                 foreach ($planLines as $line) {
                     $plan = $line['plan'];
                     $amount = (float) $plan->price;
+                    $isSubdomain = ! empty($line['subdomain']);
+
+                    // Lock the name check so two orders cannot take the same
+                    // free subdomain at the same time.
+                    if ($isSubdomain) {
+                        $taken = Order::whereRaw('lower(domain) = ?', [$line['domain']])
+                            ->where('status', '!=', 'cancelled')
+                            ->lockForUpdate()
+                            ->exists();
+
+                        if ($taken) {
+                            throw ValidationException::withMessages(['subdomain' => $line['domain'].' was just taken. Remove it from your cart and pick another name.']);
+                        }
+                    }
 
                     $orders[] = Order::create([
                         'invoice_id' => $invoice->id,
@@ -558,7 +669,11 @@ class CartController extends Controller
                         'domain' => $line['domain'],
                         'amount' => $amount,
                         'status' => 'pending',
-                        'meta' => ['billing' => 'monthly'],
+                        'meta' => array_filter([
+                            'billing' => 'monthly',
+                            'subdomain' => $isSubdomain ? true : null,
+                            'ip' => $isSubdomain ? $request->ip() : null,
+                        ]),
                     ]);
                 }
 
@@ -579,6 +694,12 @@ class CartController extends Controller
         } catch (UniqueConstraintViolationException $exception) {
             return back()->withInput()->with('error', 'A domain in your cart was just taken. Remove it from your cart and try again.');
         } catch (ValidationException $exception) {
+            $subdomainMessage = $exception->validator->errors()->first('subdomain');
+
+            if ($subdomainMessage !== '') {
+                return back()->withInput()->with('error', $subdomainMessage);
+            }
+
             Cart::removeCoupon();
 
             return back()->withInput()->with('error', $exception->validator->errors()->first('code') ?: 'The promo code is no longer valid. Check the new total and place the order again.');

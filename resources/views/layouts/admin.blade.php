@@ -69,10 +69,11 @@
                 </details>
 
                 <details class="admin-group" open>
-                    <summary class="{{ request()->routeIs('admin.customers.*', 'admin.hosting-accounts.*', 'admin.domains.*', 'admin.domain-pricing.*', 'admin.transfers.*') ? 'has-active' : '' }}">Customers</summary>
+                    <summary class="{{ request()->routeIs('admin.customers.*', 'admin.hosting-accounts.*', 'admin.subdomains.*', 'admin.domains.*', 'admin.domain-pricing.*', 'admin.transfers.*') ? 'has-active' : '' }}">Customers</summary>
                     <div class="admin-sub">
                         <a href="{{ route('admin.customers.index') }}" class="admin-link {{ request()->routeIs('admin.customers.*') ? 'active' : '' }}">Customers</a>
                         <a href="{{ route('admin.hosting-accounts.index') }}" class="admin-link {{ request()->routeIs('admin.hosting-accounts.*') ? 'active' : '' }}">Hosting accounts</a>
+                        <a href="{{ route('admin.subdomains.index') }}" class="admin-link {{ request()->routeIs('admin.subdomains.*') ? 'active' : '' }}">Subdomains</a>
                         <a href="{{ route('admin.domains.index') }}" class="admin-link {{ request()->routeIs('admin.domains.*') ? 'active' : '' }}">Domains</a>
                         <a href="{{ route('admin.domain-pricing.index') }}" class="admin-link {{ request()->routeIs('admin.domain-pricing.*') ? 'active' : '' }}">Domain pricing</a>
                         <a href="{{ route('admin.transfers.index') }}" class="admin-link {{ request()->routeIs('admin.transfers.*') ? 'active' : '' }}">Domain transfers</a>
@@ -97,7 +98,7 @@
                 </details>
 
                 <details class="admin-group" open>
-                    <summary class="{{ request()->routeIs('admin.health.*', 'admin.activity.*', 'admin.emails.*', 'admin.email-templates.*', 'admin.status.*', 'admin.monitors.*', 'admin.integrations.*', 'admin.settings.*') ? 'has-active' : '' }}">System</summary>
+                    <summary class="{{ request()->routeIs('admin.health.*', 'admin.activity.*', 'admin.emails.*', 'admin.email-templates.*', 'admin.status.*', 'admin.monitors.*', 'admin.integrations.*', 'admin.servers.*', 'admin.settings.*') ? 'has-active' : '' }}">System</summary>
                     <div class="admin-sub">
                         <a href="{{ route('admin.health.index') }}" class="admin-link {{ request()->routeIs('admin.health.*') ? 'active' : '' }}">Health &amp; backups</a>
                         <a href="{{ route('admin.activity.index') }}" class="admin-link {{ request()->routeIs('admin.activity.*') ? 'active' : '' }}">Activity log</a>
@@ -105,6 +106,7 @@
                         <a href="{{ route('admin.email-templates.index') }}" class="admin-link {{ request()->routeIs('admin.email-templates.*') ? 'active' : '' }}">Email templates</a>
                         <a href="{{ route('admin.status.index') }}" class="admin-link {{ request()->routeIs('admin.status.*') ? 'active' : '' }}">Status page</a>
                         <a href="{{ route('admin.monitors.index') }}" class="admin-link {{ request()->routeIs('admin.monitors.*') ? 'active' : '' }}">Uptime monitors</a>
+                        <a href="{{ route('admin.servers.index') }}" class="admin-link {{ request()->routeIs('admin.servers.*') ? 'active' : '' }}">Servers &amp; quotas</a>
                         <a href="{{ route('admin.integrations.index') }}" class="admin-link {{ request()->routeIs('admin.integrations.*') ? 'active' : '' }}">Integrations</a>
                         <a href="{{ route('admin.settings.index') }}" class="admin-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">Settings</a>
                     </div>

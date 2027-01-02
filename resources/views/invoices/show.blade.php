@@ -137,7 +137,7 @@
                                 <td class="muted" style="font-size: 14px;">
                                     {{ ucfirst($order->type) }}
                                     @if ($order->type === 'hosting')
-                                        · {{ $order->domain ? $order->domain.' · ' : '' }}monthly
+                                        · {{ $order->domain ? $order->domain.' · ' : '' }}@if (! empty($order->meta['subdomain']))free subdomain · @endif monthly
                                     @elseif ($order->type === 'addon')
                                         · one-time extra
                                     @else

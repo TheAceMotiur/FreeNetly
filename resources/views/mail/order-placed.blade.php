@@ -13,7 +13,7 @@
         <strong>{{ $order->item_name }}</strong><br>
         Type: {{ ucfirst($order->type) }}<br>
         @if ($order->domain)
-            Domain: {{ $order->domain }}<br>
+            Domain: {{ $order->domain }}@if (! empty($order->meta['subdomain'])) (free subdomain)@endif<br>
         @endif
         Amount: ${{ number_format((float) $order->amount, 2) }}<br>
         Status: {{ $order->statusLabel() }}

@@ -89,6 +89,23 @@ class HealthController extends Controller
             $checks[] = ['name' => 'Hosting panel', 'ok' => false, 'detail' => 'Not set up. Add the panel details in Integrations.'];
         }
 
+        foreach (\App\Models\Server::where('is_active', true)->orderBy('priority')->orderBy('id')->get() as $server) {
+            $client = \App\Services\FreeNetlyClient::forServer($server);
+
+            if (! $client->configured()) {
+                $checks[] = ['name' => 'Server: '.$server->name, 'ok' => false, 'detail' => 'Not configured. Add the panel URL and login on the server in Admin → Servers.'];
+
+                continue;
+            }
+
+            try {
+                $accounts = $client->accounts();
+                $checks[] = ['name' => 'Server: '.$server->name, 'ok' => true, 'detail' => 'Connected ('.$client->modeLabel().'). '.count($accounts).' account(s) loaded. '.$server->quotaLabel().'.'];
+            } catch (Throwable $exception) {
+                $checks[] = ['name' => 'Server: '.$server->name, 'ok' => false, 'detail' => $exception->getMessage()];
+            }
+        }
+
         if ($namesilo->configured()) {
             try {
                 $sample = $namesilo->testConnection();

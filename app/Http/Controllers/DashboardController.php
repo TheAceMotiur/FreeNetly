@@ -27,51 +27,59 @@ class DashboardController extends Controller
 
         $hostingAccounts = $user->hostingAccounts()->latest()->get();
 
-        // Refresh the disk column from the panel so the dashboard shows live usage.
-        if ($hostingAccounts->isNotEmpty() && $freenetly->configured()) {
-            try {
-                $usage = $freenetly->diskUsage(
-                    $hostingAccounts->pluck('username')->filter()->unique()->values()->all()
-                );
-                $packageLimits = null;
+        // Refresh the disk column from the panels so the dashboard shows live usage.
+        if ($hostingAccounts->isNotEmpty()) {
+            foreach ($hostingAccounts->groupBy(fn ($account) => (string) ($account->server_id ?? '')) as $groupAccounts) {
+                $client = FreeNetlyClient::forAccount($groupAccounts->first());
 
-                foreach ($hostingAccounts as $account) {
-                    $row = null;
+                if (! $client->configured()) {
+                    continue;
+                }
 
-                    foreach ([$account->remote_id, $account->username, $account->domain] as $key) {
-                        $key = strtolower(trim((string) $key));
+                try {
+                    $usage = $client->diskUsage(
+                        $groupAccounts->pluck('username')->filter()->unique()->values()->all()
+                    );
+                    $packageLimits = null;
 
-                        if ($key !== '' && isset($usage[$key])) {
-                            $row = $usage[$key];
+                    foreach ($groupAccounts as $account) {
+                        $row = null;
 
-                            break;
+                        foreach ([$account->remote_id, $account->username, $account->domain] as $key) {
+                            $key = strtolower(trim((string) $key));
+
+                            if ($key !== '' && isset($usage[$key])) {
+                                $row = $usage[$key];
+
+                                break;
+                            }
+                        }
+
+                        if ($row === null) {
+                            continue;
+                        }
+
+                        $diskUsed = $row['disk_used'] !== '' ? $row['disk_used'] : null;
+                        $diskLimit = $row['disk_limit'] !== '' ? $row['disk_limit'] : null;
+
+                        // The panel can return no limit for an account whose package
+                        // was fixed later. Read the real limit from the package list.
+                        if ($diskLimit === null && trim((string) $account->package) !== '') {
+                            $packageLimits ??= $client->packageDiskLimits();
+                            $diskLimit = $packageLimits[strtolower(trim((string) $account->package))] ?? null;
+                        }
+
+                        if ($account->disk_used !== $diskUsed || $account->disk_limit !== $diskLimit) {
+                            $account->forceFill([
+                                'disk_used' => $diskUsed,
+                                'disk_limit' => $diskLimit,
+                                'last_synced_at' => now(),
+                            ])->save();
                         }
                     }
-
-                    if ($row === null) {
-                        continue;
-                    }
-
-                    $diskUsed = $row['disk_used'] !== '' ? $row['disk_used'] : null;
-                    $diskLimit = $row['disk_limit'] !== '' ? $row['disk_limit'] : null;
-
-                    // The panel can return no limit for an account whose package
-                    // was fixed later. Read the real limit from the package list.
-                    if ($diskLimit === null && trim((string) $account->package) !== '') {
-                        $packageLimits ??= $freenetly->packageDiskLimits();
-                        $diskLimit = $packageLimits[strtolower(trim((string) $account->package))] ?? null;
-                    }
-
-                    if ($account->disk_used !== $diskUsed || $account->disk_limit !== $diskLimit) {
-                        $account->forceFill([
-                            'disk_used' => $diskUsed,
-                            'disk_limit' => $diskLimit,
-                            'last_synced_at' => now(),
-                        ])->save();
-                    }
+                } catch (IntegrationException) {
+                    // Keep the last saved disk values when the panel cannot be reached.
                 }
-            } catch (IntegrationException) {
-                // Keep the last saved disk values when the panel cannot be reached.
             }
         }
 
@@ -103,9 +111,10 @@ class DashboardController extends Controller
 
         // The customer login page of the panel, for the login help note.
         $panelUrl = '';
+        $loginClient = $hostingAccounts->isNotEmpty() ? FreeNetlyClient::forAccount($hostingAccounts->first()) : $freenetly;
 
-        if ($freenetly->configured()) {
-            $host = parse_url($freenetly->baseUrl(), PHP_URL_HOST);
+        if ($loginClient->configured()) {
+            $host = parse_url($loginClient->baseUrl(), PHP_URL_HOST);
             $panelUrl = is_string($host) && $host !== '' ? 'https://'.$host.':2083' : '';
         }
 

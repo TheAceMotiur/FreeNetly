@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Models\Domain;
+use App\Models\HostingAccount;
 use App\Models\Order;
 use App\Services\FreeNetlyClient;
 use App\Services\HostingProvisioner;
@@ -329,17 +330,21 @@ class OrderController extends Controller
             return array_merge($info, $provisioner->ensureActive($order));
         }
 
-        if (! $freenetly->configured()) {
-            return $info + ['status' => 'not_configured'];
-        }
-
         $domain = strtolower(trim((string) $order->domain));
 
         if ($domain === '') {
             return $info + ['status' => 'no_domain', 'message' => 'The order has no domain to match in FreeNetly.'];
         }
 
-        $account = $freenetly->findAccountByDomain($domain);
+        // Use the server that holds this domain's account, or the default panel.
+        $record = HostingAccount::whereRaw('lower(domain) = ?', [$domain])->first();
+        $client = $record ? FreeNetlyClient::forAccount($record) : $freenetly;
+
+        if (! $client->configured()) {
+            return $info + ['status' => 'not_configured'];
+        }
+
+        $account = $client->findAccountByDomain($domain);
 
         if ($new === 'cancelled') {
             if (! $account) {
@@ -350,7 +355,7 @@ class OrderController extends Controller
             $info['account_id'] = $account['id'] ?? null;
 
             if (($account['suspended_at'] ?? null) === null) {
-                $freenetly->suspendAccount($account['id']);
+                $client->suspendAccount($account['id']);
 
                 return $info + ['status' => 'suspended', 'message' => 'FreeNetly account '.$domain.' is suspended.'];
             }

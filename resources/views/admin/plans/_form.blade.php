@@ -52,6 +52,19 @@
         </div>
 
         <div class="field">
+            <label for="server_group_id">Server group</label>
+            @php $serverGroups = $serverGroups ?? collect(); @endphp
+            <select id="server_group_id" name="server_group_id" class="select">
+                <option value="">— Any server with free quota —</option>
+                @foreach ($serverGroups as $group)
+                    <option value="{{ $group->id }}" @selected((string) old('server_group_id', $plan->server_group_id) === (string) $group->id)>{{ $group->name }}@if (! $group->is_active) (off)@endif</option>
+                @endforeach
+            </select>
+            <p class="hint">New accounts on this plan go to a server in this group with free quota. Leave "Any server" to use all active servers. Manage servers and quotas in <a href="{{ route('admin.servers.index') }}" style="text-decoration: underline; text-underline-offset: 3px;">Servers &amp; quotas</a>.</p>
+            @error('server_group_id') <p class="error-text">{{ $message }}</p> @enderror
+        </div>
+
+        <div class="field">
             <label for="polar_product_id">Polar product</label>
             @php
                 $polarList = $polarProducts ?? [];

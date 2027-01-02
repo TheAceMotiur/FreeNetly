@@ -11,6 +11,7 @@ class HostingAccount extends Model
 
     protected $fillable = [
         'user_id',
+        'server_id',
         'remote_id',
         'username',
         'domain',
@@ -41,12 +42,18 @@ class HostingAccount extends Model
             'last_synced_at' => 'datetime',
             'usage_alert_level' => 'integer',
             'usage_alerted_at' => 'datetime',
+            'server_id' => 'integer',
         ];
     }
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function server(): BelongsTo
+    {
+        return $this->belongsTo(Server::class);
     }
 
     public function isSuspended(): bool

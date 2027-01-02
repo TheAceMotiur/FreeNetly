@@ -221,9 +221,11 @@ class RefundService
         $message = 'Order #'.$order->id.' is cancelled.';
 
         if ($account) {
-            if ($this->freenetly->configured() && $account->remote_id && $account->status !== 'suspended') {
+            $client = FreeNetlyClient::forAccount($account);
+
+            if ($client->configured() && $account->remote_id && $account->status !== 'suspended') {
                 try {
-                    $this->freenetly->suspendAccount($account->remote_id);
+                    $client->suspendAccount($account->remote_id);
                     $message = 'Order #'.$order->id.' is cancelled and the hosting account is suspended.';
                 } catch (Throwable $exception) {
                     report($exception);

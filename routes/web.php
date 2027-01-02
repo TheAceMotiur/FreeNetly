@@ -24,7 +24,9 @@ use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\RefundController as AdminRefundController;
 use App\Http\Controllers\Admin\RenewalReminderController as AdminRenewalReminderController;
 use App\Http\Controllers\Admin\SearchController as AdminSearchController;
+use App\Http\Controllers\Admin\ServerController as AdminServerController;
 use App\Http\Controllers\Admin\SettingsController as AdminSettingsController;
+use App\Http\Controllers\Admin\SubdomainController as AdminSubdomainController;
 use App\Http\Controllers\Admin\TicketController as AdminTicketController;
 use App\Http\Controllers\Admin\TransferController as AdminTransferController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -55,6 +57,8 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\SeoController;
 use App\Http\Controllers\StatusController;
+use App\Http\Controllers\SubdomainController;
+use App\Http\Controllers\SubdomainReportController;
 use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
 
@@ -73,6 +77,12 @@ Route::get('/status', [StatusController::class, 'index'])->name('status.index');
 Route::post('/status/subscribe', [StatusController::class, 'subscribe'])->middleware('throttle:10,1')->name('status.subscribe');
 Route::get('/status/unsubscribe/{token}', [StatusController::class, 'unsubscribe'])->name('status.unsubscribe');
 
+// Free subdomain name check, abuse report and rules
+Route::get('/subdomains/check', [CartController::class, 'checkSubdomain'])->middleware('throttle:subdomain-check')->name('subdomains.check');
+Route::get('/report-subdomain', [SubdomainReportController::class, 'create'])->name('subdomains.report');
+Route::post('/report-subdomain', [SubdomainReportController::class, 'store'])->middleware('throttle:6,1')->name('subdomains.report.store');
+Route::get('/free-subdomain-rules', [SubdomainReportController::class, 'rules'])->name('subdomains.rules');
+
 // Search engine files
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
 Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
@@ -89,7 +99,7 @@ Route::post('/cart/save', [CartController::class, 'saveEmail'])->name('cart.save
 Route::get('/cart/restore/{token}', [CartController::class, 'restore'])->middleware('signed')->name('cart.restore');
 Route::post('/cart/domains', [CartController::class, 'addDomain'])->name('cart.domains.add');
 Route::post('/cart/domains/{full}/remove', [CartController::class, 'removeDomain'])->name('cart.domains.remove');
-Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->name('cart.plans.add');
+Route::post('/cart/plans/{plan}', [CartController::class, 'addPlan'])->middleware('throttle:subdomain-order')->name('cart.plans.add');
 Route::post('/cart/plans/{index}/remove', [CartController::class, 'removePlan'])->whereNumber('index')->name('cart.plans.remove');
 Route::post('/cart/addons/{addonId}/remove', [CartController::class, 'removeAddon'])->whereNumber('addonId')->name('cart.addons.remove');
 Route::post('/cart/coupon', [CartController::class, 'applyCoupon'])->middleware('throttle:20,1')->name('cart.coupon.apply');
@@ -127,9 +137,15 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:30,1')
         ->name('hosting.login');
 
+    // Customer domain settings: rename or remove a free subdomain, move to an own domain
+    Route::get('/hosting-accounts/{account}/domain', [SubdomainController::class, 'edit'])->name('hosting.domain.edit');
+    Route::post('/hosting-accounts/{account}/domain', [SubdomainController::class, 'update'])->middleware('throttle:10,1')->name('hosting.domain.update');
+    Route::post('/hosting-accounts/{account}/domain/remove', [SubdomainController::class, 'remove'])->middleware('throttle:10,1')->name('hosting.domain.remove');
+
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
     Route::get('/hosting/{order}/change', [PlanChangeController::class, 'show'])->name('hosting.change');
     Route::post('/hosting/{order}/change', [PlanChangeController::class, 'apply'])->name('hosting.change.apply');
+    Route::post('/hosting/{order}/change/cancel', [PlanChangeController::class, 'cancelPending'])->name('hosting.change.cancel');
     Route::get('/domains/checkout', [DomainController::class, 'checkout'])->name('domains.checkout');
     Route::post('/domains/buy', [DomainController::class, 'buy'])->name('domains.buy');
 
@@ -337,6 +353,21 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/health/backups', [HealthController::class, 'createBackup'])->name('backups.create');
     Route::get('/health/backups/{file}', [HealthController::class, 'downloadBackup'])->name('backups.download');
 
+    Route::get('/subdomains', [AdminSubdomainController::class, 'index'])->name('subdomains.index');
+    Route::post('/subdomains/orders/{order}/suspend', [AdminSubdomainController::class, 'suspend'])->name('subdomains.suspend');
+    Route::post('/subdomains/orders/{order}/remove', [AdminSubdomainController::class, 'remove'])->name('subdomains.remove');
+    Route::post('/subdomains/reports/{report}/resolve', [AdminSubdomainController::class, 'resolveReport'])->name('subdomains.reports.resolve');
+
+    Route::get('/servers', [AdminServerController::class, 'index'])->name('servers.index');
+    Route::post('/servers/groups', [AdminServerController::class, 'storeGroup'])->name('servers.groups.store');
+    Route::put('/servers/groups/{group}', [AdminServerController::class, 'updateGroup'])->name('servers.groups.update');
+    Route::delete('/servers/groups/{group}', [AdminServerController::class, 'destroyGroup'])->name('servers.groups.destroy');
+    Route::post('/servers', [AdminServerController::class, 'store'])->name('servers.store');
+    Route::put('/servers/{server}', [AdminServerController::class, 'update'])->name('servers.update');
+    Route::delete('/servers/{server}', [AdminServerController::class, 'destroy'])->name('servers.destroy');
+    Route::post('/servers/{server}/test', [AdminServerController::class, 'test'])->name('servers.test');
+    Route::post('/servers/{server}/packages/sync', [AdminServerController::class, 'syncPackages'])->name('servers.packages.sync');
+
     Route::get('/integrations', [IntegrationController::class, 'index'])->name('integrations.index');
     Route::post('/integrations/freenetly', [IntegrationController::class, 'updateFreeNetly'])->name('integrations.freenetly.update');
     Route::post('/integrations/namesilo', [IntegrationController::class, 'updateNameSilo'])->name('integrations.namesilo.update');
@@ -356,6 +387,9 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/business', [AdminSettingsController::class, 'updateBusiness'])->name('settings.business');
+    Route::post('/settings/subdomains', [AdminSettingsController::class, 'updateSubdomains'])->name('settings.subdomains');
+    Route::post('/settings/subdomains/check', [AdminSettingsController::class, 'checkSubdomains'])->name('settings.subdomains.check');
+    Route::post('/settings/subdomains/wildcard', [AdminSettingsController::class, 'createWildcard'])->name('settings.subdomains.wildcard');
     Route::post('/settings/seo', [AdminSettingsController::class, 'updateSeo'])->name('settings.seo');
     Route::post('/settings/test', [AdminSettingsController::class, 'test'])->name('settings.test');
 });

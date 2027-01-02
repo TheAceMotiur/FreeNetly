@@ -5,7 +5,7 @@
 
     <p>Hello {{ $account->user->name ?? 'there' }},</p>
 
-    <p>Your hosting account for <strong>{{ $account->domain }}</strong> is active. These are your login details:</p>
+    <p>Your hosting account for <strong>{{ $account->domain }}</strong> is active.@if (\App\Support\Subdomains::isSubdomain((string) $account->domain)) This is your free subdomain.@endif These are your login details:</p>
 
     <p>
         Domain: <strong>{{ $account->domain }}</strong><br>

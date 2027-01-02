@@ -27,6 +27,8 @@ class PlanChangeController extends Controller
 
         $options = HostingPlan::active()
             ->where('id', '!=', $order->hosting_plan_id)
+            ->orderBy('price')
+            ->orderBy('sort_order')
             ->get()
             ->map(function (HostingPlan $plan) use ($currentPrice, $days) {
                 $diff = round((float) $plan->price - $currentPrice, 2);
@@ -36,13 +38,20 @@ class PlanChangeController extends Controller
                     'diff' => $diff,
                     'amount' => $diff > 0 ? round($diff * $days / 30, 2) : 0.0,
                 ];
-            });
+            })
+            ->values();
+
+        $meta = $order->meta ?? [];
 
         return view('hosting.change', [
             'order' => $order,
             'current' => $current,
             'days' => $days,
             'options' => $options,
+            'upgrades' => $options->filter(fn (array $option) => $option['diff'] > 0)->values(),
+            'downgrades' => $options->filter(fn (array $option) => $option['diff'] <= 0)->values(),
+            'pendingPlanId' => isset($meta['pending_plan_id']) ? (int) $meta['pending_plan_id'] : null,
+            'pendingPlanName' => $meta['pending_plan_name'] ?? null,
         ]);
     }
 
@@ -132,6 +141,11 @@ class PlanChangeController extends Controller
 
         // Downgrade: switch at the next renewal. Nothing is charged today.
         $meta = $order->meta ?? [];
+
+        if ((int) ($meta['pending_plan_id'] ?? 0) === $plan->id) {
+            return back()->with('status', 'Your service already switches to '.$plan->name.' at the next renewal.');
+        }
+
         $meta['pending_plan_id'] = $plan->id;
         $meta['pending_plan_name'] = $plan->name;
         $meta['pending_plan_at'] = now()->toIso8601String();
@@ -139,7 +153,32 @@ class PlanChangeController extends Controller
 
         Activity::log('order.plan_pending', 'Order #'.$order->id.' will switch to plan '.$plan->name.' at the next renewal.', ['order_id' => $order->id]);
 
-        return back()->with('status', 'Your service switches to '.$plan->name.' at the next renewal on '.($order->renews_at?->format('M j, Y') ?? 'the renewal date').'. There is no charge now.');
+        return back()->with('status', 'Your service switches to '.$plan->name.' at the next renewal on '.($order->renews_at?->format('M j, Y') ?? 'the renewal date').'. There is no charge now. You can cancel this switch any time before the renewal.');
+    }
+
+    /**
+     * Cancel a scheduled downgrade. The service stays on the current plan and
+     * renews at the current price.
+     */
+    public function cancelPending(Request $request, Order $order): RedirectResponse
+    {
+        $this->authorizeOrder($request, $order);
+
+        $meta = $order->meta ?? [];
+
+        if (empty($meta['pending_plan_id'])) {
+            return back()->with('status', 'There is no scheduled plan change to cancel.');
+        }
+
+        $name = (string) ($meta['pending_plan_name'] ?? 'the scheduled plan');
+        unset($meta['pending_plan_id'], $meta['pending_plan_name'], $meta['pending_plan_at']);
+        $order->update(['meta' => $meta]);
+
+        Activity::log('order.plan_cancelled', 'Order #'.$order->id.': the scheduled switch to '.$name.' is cancelled.', ['order_id' => $order->id]);
+
+        $current = SubscriptionBilling::planFor($order);
+
+        return back()->with('status', 'The scheduled switch to '.$name.' is cancelled. Your service stays on the '.($current?->name ?? 'current').' plan.');
     }
 
     private function authorizeOrder(Request $request, Order $order): void

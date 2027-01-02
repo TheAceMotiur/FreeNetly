@@ -135,7 +135,7 @@
 
                     @foreach ($cart['plans'] as $item)
                         <div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14px;">
-                            <span>{{ $item['plan_name'] }} <span class="muted">· {{ $item['domain'] }} · monthly</span></span>
+                            <span>{{ $item['plan_name'] }} <span class="muted">· {{ $item['domain'] }}@if (! empty($item['subdomain'])) (free subdomain)@endif · monthly</span></span>
                             <span class="mono">${{ number_format($item['price'], 2) }}</span>
                         </div>
                     @endforeach

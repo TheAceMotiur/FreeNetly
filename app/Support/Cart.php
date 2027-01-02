@@ -15,7 +15,7 @@ class Cart
     private const COUPON_KEY = 'cart_coupon';
 
     /**
-     * @return array{domains: list<array{name: string, tld: string, full: string, price: float, years: int}>, plans: list<array{plan_id: int, plan_name: string, domain: string, price: float}>, addons: list<array{addon_id: int, name: string, price: float}>}
+     * @return array{domains: list<array{name: string, tld: string, full: string, price: float, years: int}>, plans: list<array{plan_id: int, plan_name: string, domain: string, price: float, subdomain?: bool}>, addons: list<array{addon_id: int, name: string, price: float}>}
      */
     public static function all(): array
     {
@@ -311,7 +311,7 @@ class Cart
     /**
      * Returns false when this plan and domain are already in the cart.
      */
-    public static function addPlan(int $planId, string $planName, string $domain, float $price): bool
+    public static function addPlan(int $planId, string $planName, string $domain, float $price, bool $subdomain = false): bool
     {
         $cart = self::all();
 
@@ -326,6 +326,7 @@ class Cart
             'plan_name' => $planName,
             'domain' => $domain,
             'price' => $price,
+            'subdomain' => $subdomain,
         ];
 
         session([self::KEY => $cart]);

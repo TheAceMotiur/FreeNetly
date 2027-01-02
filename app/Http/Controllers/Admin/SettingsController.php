@@ -3,9 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\FreeNetlyClient;
+use App\Services\SpaceshipClient;
+use App\Services\SubdomainHealth;
 use App\Support\Activity;
 use App\Support\Notifier;
 use App\Support\Settings;
+use App\Support\Subdomains;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -46,6 +50,15 @@ class SettingsController extends Controller
                 'high' => Settings::get('sla_hours_high', '8'),
                 'normal' => Settings::get('sla_hours_normal', '24'),
                 'low' => Settings::get('sla_hours_low', '48'),
+            ],
+            'subdomains' => [
+                'enabled' => Subdomains::enabled(),
+                'bases' => implode(', ', Subdomains::bases()),
+                'hosting_ip' => Subdomains::hostingIp(),
+                'limit_free' => (int) Settings::get('subdomain_limit_free', (string) config('subdomains.limit_free', 1)),
+                'limit_paid' => (int) Settings::get('subdomain_limit_paid', (string) config('subdomains.limit_paid', 3)),
+                'spaceship_key_set' => Settings::get('spaceship_api_key') !== null,
+                'spaceship_secret_set' => Settings::get('spaceship_api_secret') !== null,
             ],
             'seo' => [
                 'default_description' => Settings::get('seo_default_description', ''),
@@ -190,6 +203,134 @@ class SettingsController extends Controller
         Activity::log('settings.updated', 'Business, tax and automation settings saved.', [], Activity::changes($old, $new));
 
         return back()->with('status', 'Business and billing settings saved.');
+    }
+
+    /**
+     * Save the free subdomain settings: the base domains and on/off.
+     */
+    public function updateSubdomains(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'enabled' => ['nullable', 'boolean'],
+            'bases' => ['required', 'string', 'max:1000'],
+            'hosting_ip' => ['nullable', 'ip'],
+            'limit_free' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'limit_paid' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'spaceship_api_key' => ['nullable', 'string', 'max:200'],
+            'spaceship_api_secret' => ['nullable', 'string', 'max:200'],
+        ], [
+            'bases.required' => 'Add at least one domain, for example netly.im.',
+            'hosting_ip.ip' => 'Enter an IP address like 66.29.148.193.',
+        ]);
+
+        $bases = [];
+
+        foreach (preg_split('/[\s,]+/', strtolower(trim((string) $data['bases']))) ?: [] as $item) {
+            $base = trim((string) $item, " .\t\n\r\0\x0B");
+
+            if ($base === '') {
+                continue;
+            }
+
+            if (! Subdomains::validBase($base)) {
+                return back()->withInput()->withErrors(['bases' => $base.' is not a domain name. Use a name like netly.im, one per line or with commas.']);
+            }
+
+            $bases[] = $base;
+        }
+
+        $bases = array_values(array_unique($bases));
+
+        if ($bases === []) {
+            return back()->withInput()->withErrors(['bases' => 'Add at least one domain, for example netly.im.']);
+        }
+
+        $enabled = $request->boolean('enabled');
+
+        Settings::set('subdomain_enabled', $enabled ? '1' : '0');
+        Settings::set('subdomain_bases', implode(', ', $bases));
+        Settings::set('subdomain_hosting_ip', trim((string) ($data['hosting_ip'] ?? '')));
+
+        if ($request->has('limit_free')) {
+            Settings::set('subdomain_limit_free', (string) (int) ($data['limit_free'] ?? 0));
+        }
+
+        if ($request->has('limit_paid')) {
+            Settings::set('subdomain_limit_paid', (string) (int) ($data['limit_paid'] ?? 0));
+        }
+
+        if (trim((string) ($data['spaceship_api_key'] ?? '')) !== '') {
+            Settings::set('spaceship_api_key', (string) $data['spaceship_api_key']);
+        }
+
+        if (trim((string) ($data['spaceship_api_secret'] ?? '')) !== '') {
+            Settings::set('spaceship_api_secret', (string) $data['spaceship_api_secret']);
+        }
+
+        Activity::log('settings.updated', 'Free subdomain settings saved ('.implode(', ', $bases).', '.($enabled ? 'on' : 'off').').');
+
+        return back()->with('status', 'Free subdomain settings saved.');
+    }
+
+    /**
+     * Check that the wildcard DNS records point to the hosting server, that
+     * HTTPS works for a random subdomain, and that the panels answer.
+     */
+    public function checkSubdomains(SubdomainHealth $health, FreeNetlyClient $freenetly): RedirectResponse
+    {
+        $checks = $health->checks($freenetly);
+        $failed = array_values(array_filter($checks, fn (array $check) => ! $check['ok']));
+
+        Activity::log('subdomains.checked', 'Free subdomain setup check: '.count($checks).' check(s), '.count($failed).' failed.', ['checks' => $checks]);
+
+        $response = back()->with('subdomain_checks', $checks);
+
+        return count($failed) === 0
+            ? $response->with('status', 'All subdomain checks passed. Place one real order to confirm the panel accepts the subdomain.')
+            : $response->with('error', count($failed).' subdomain check(s) failed. Read the details below and fix them.');
+    }
+
+    /**
+     * Save the wildcard A record (host *, type A, value = hosting IP) for each
+     * base domain through the Spaceship DNS API.
+     */
+    public function createWildcard(SpaceshipClient $spaceship): RedirectResponse
+    {
+        $bases = Subdomains::bases();
+        $ip = Subdomains::hostingIp();
+
+        if ($bases === []) {
+            return back()->with('error', 'Add at least one base domain first.');
+        }
+
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return back()->with('error', 'Add the hosting server IP first and save.');
+        }
+
+        if (! $spaceship->configured()) {
+            return back()->with('error', 'Add the Spaceship API key and secret first. The key needs the dnsrecords:write permission.');
+        }
+
+        $messages = [];
+        $errors = [];
+
+        foreach ($bases as $base) {
+            try {
+                $messages[] = $spaceship->addWildcardA($base, $ip);
+            } catch (Throwable $exception) {
+                $errors[] = $exception->getMessage();
+            }
+        }
+
+        if ($messages !== []) {
+            Activity::log('subdomains.wildcard_dns', 'Wildcard A record saved through Spaceship for: '.implode(', ', $bases).'.');
+        }
+
+        if ($errors !== []) {
+            return back()->with('error', implode(' | ', $errors))->with('status', implode(' ', $messages));
+        }
+
+        return back()->with('status', implode(' ', $messages).' DNS can take a few minutes to update.');
     }
 
     /**

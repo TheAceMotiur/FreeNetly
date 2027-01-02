@@ -30,29 +30,82 @@ class FreeNetlyClient
      */
     private bool $legacyFallback = false;
 
+    /**
+     * Connection details of a server row (Admin -> Servers). When this is
+     * null, the client uses the default panel saved in Integrations.
+     *
+     * @var array{url: string, username: string, password: string, token: string, insecure: bool}|null
+     */
+    private ?array $override = null;
+
+    /**
+     * Server row id this client talks to, or null for the default panel.
+     */
+    private ?int $serverId = null;
+
+    /**
+     * A client that talks to one server from Admin -> Servers.
+     */
+    public static function forServer(\App\Models\Server $server): self
+    {
+        $client = new self();
+        $client->override = [
+            'url' => rtrim(trim((string) $server->base_url), '/'),
+            'username' => trim((string) ($server->username ?? '')),
+            'password' => (string) ($server->password ?? ''),
+            'token' => trim((string) ($server->token ?? '')),
+            'insecure' => (bool) $server->insecure,
+        ];
+        $client->serverId = (int) $server->id;
+
+        return $client;
+    }
+
+    /**
+     * A client for the server that holds a hosting account. Accounts without
+     * a server use the default panel from Integrations.
+     */
+    public static function forAccount(\App\Models\HostingAccount $account): self
+    {
+        if ($account->server_id) {
+            $server = $account->relationLoaded('server') ? $account->server : \App\Models\Server::find($account->server_id);
+
+            if ($server) {
+                return self::forServer($server);
+            }
+        }
+
+        return app(self::class);
+    }
+
+    public function serverId(): ?int
+    {
+        return $this->serverId;
+    }
+
     public function baseUrl(): string
     {
-        return rtrim((string) config('freenetly.url'), '/');
+        return rtrim((string) ($this->override['url'] ?? config('freenetly.url')), '/');
     }
 
     public function username(): string
     {
-        return trim((string) config('freenetly.username'));
+        return trim((string) ($this->override['username'] ?? config('freenetly.username')));
     }
 
     public function password(): string
     {
-        return (string) config('freenetly.password');
+        return (string) ($this->override['password'] ?? config('freenetly.password'));
     }
 
     public function token(): string
     {
-        return trim((string) config('freenetly.token'));
+        return trim((string) ($this->override['token'] ?? config('freenetly.token')));
     }
 
     public function insecure(): bool
     {
-        return filter_var(config('freenetly.insecure', false), FILTER_VALIDATE_BOOLEAN);
+        return filter_var($this->override['insecure'] ?? config('freenetly.insecure', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     public function usesWhm(): bool
@@ -439,10 +492,10 @@ class FreeNetlyClient
             }
         }
 
-        $packageRow = \App\Models\WhmPackage::where('name', $package)->first();
+        $packageRow = $this->packageRow($package);
 
         if (! $packageRow || ! ctype_digit((string) $packageRow->remote_id)) {
-            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
+            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations (or on the server in Servers), then select it on the hosting plan.');
         }
 
         $payload = [
@@ -500,6 +553,23 @@ class FreeNetlyClient
             'package' => is_array($accountPackage) ? (string) ($accountPackage['name'] ?? $package) : (string) $accountPackage,
             'ip' => '',
         ];
+    }
+
+    /**
+     * The synced package row for this panel. A server's own synced package is
+     * used first; the default panel package is the fallback.
+     */
+    private function packageRow(string $package): ?\App\Models\WhmPackage
+    {
+        if ($this->serverId !== null) {
+            $row = \App\Models\WhmPackage::where('server_id', $this->serverId)->where('name', $package)->first();
+
+            if ($row) {
+                return $row;
+            }
+        }
+
+        return \App\Models\WhmPackage::whereNull('server_id')->where('name', $package)->first();
     }
 
     /**
@@ -764,6 +834,48 @@ class FreeNetlyClient
     }
 
     /**
+     * Change the main domain of an existing account.
+     *
+     * WHM: modifyacct. FreeNetly API: PATCH /api/v1/accounts/{account} with a
+     * new domain. A panel without that route answers 404 or 405.
+     */
+    public function changeDomain(int|string $accountId, string $domain): string
+    {
+        $domain = strtolower(trim($domain));
+
+        if ($this->usesWhm() && ! $this->legacyFallback) {
+            try {
+                $this->whm('modifyacct', [
+                    'user' => (string) $accountId,
+                    'domain' => $domain,
+                ]);
+
+                return 'The account domain is changed to '.$domain.' on the WHM panel.';
+            } catch (IntegrationException $exception) {
+                if (! $this->canFallbackToLegacy($exception)) {
+                    throw $exception;
+                }
+
+                $this->legacyFallback = true;
+            }
+        }
+
+        try {
+            $reply = $this->send('PATCH', '/api/v1/accounts/'.rawurlencode((string) $accountId), [
+                'domain' => $domain,
+            ]);
+        } catch (IntegrationException $exception) {
+            if (str_contains($exception->getMessage(), 'HTTP 404') || str_contains($exception->getMessage(), 'HTTP 405')) {
+                throw new IntegrationException('This panel cannot change an account domain through its API. Open a support ticket and an admin can change it on the panel.');
+            }
+
+            throw $exception;
+        }
+
+        return (string) ($reply['message'] ?? 'The account domain is changed to '.$domain.'.');
+    }
+
+    /**
      * Remove an account on the panel. The site files are archived by default,
      * or deleted when $deleteFiles is true.
      *
@@ -871,10 +983,10 @@ class FreeNetlyClient
             }
         }
 
-        $packageRow = \App\Models\WhmPackage::where('name', $package)->first();
+        $packageRow = $this->packageRow($package);
 
         if (! $packageRow || ! ctype_digit((string) $packageRow->remote_id)) {
-            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations, then select it on the hosting plan.');
+            throw new IntegrationException('The package "'.$package.'" is not synced from the panel. Sync packages in Integrations (or on the server in Servers), then select it on the hosting plan.');
         }
 
         if ($this->baseUrl() === '') {
@@ -1144,6 +1256,7 @@ class FreeNetlyClient
             $response = match ($method) {
                 'GET' => $request->get($url),
                 'DELETE' => $request->delete($url, $data),
+                'PATCH' => $request->patch($url, $data),
                 default => $request->post($url, $data),
             };
         } catch (ConnectionException $exception) {

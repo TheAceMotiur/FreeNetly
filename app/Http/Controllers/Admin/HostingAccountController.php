@@ -6,6 +6,7 @@ use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Models\Domain;
 use App\Models\HostingAccount;
+use App\Models\Server;
 use App\Models\User;
 use App\Models\WhmPackage;
 use App\Services\FreeNetlyClient;
@@ -71,76 +72,95 @@ class HostingAccountController extends Controller
 
     public function import(FreeNetlyClient $freenetly): RedirectResponse
     {
-        if (! $freenetly->configured()) {
-            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        $targets = [['server' => null, 'client' => $freenetly]];
+
+        foreach (Server::where('is_active', true)->orderBy('id')->get() as $server) {
+            $targets[] = ['server' => $server, 'client' => FreeNetlyClient::forServer($server)];
         }
 
-        try {
-            $rows = $freenetly->accounts();
-        } catch (IntegrationException $exception) {
-            return back()->with('error', 'Import failed. '.$exception->getMessage());
+        $configured = array_filter($targets, fn (array $target) => $target['client']->configured());
+
+        if ($configured === []) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations, or add a server in Admin → Servers.');
         }
 
         $created = 0;
         $updated = 0;
         $linked = 0;
         $skipped = 0;
+        $errors = [];
 
-        foreach ($rows as $row) {
-            $remoteId = trim((string) ($row['id'] ?? ''));
-            $domain = strtolower(trim((string) ($row['domain'] ?? '')));
+        foreach ($configured as $target) {
+            $server = $target['server'];
 
-            if ($remoteId === '' || $domain === '') {
-                $skipped++;
+            try {
+                $rows = $target['client']->accounts();
+            } catch (IntegrationException $exception) {
+                $errors[] = ($server?->name ?? 'Default panel').': '.$exception->getMessage();
 
                 continue;
             }
 
-            $email = strtolower(trim((string) ($row['email'] ?? '')));
-            $package = $row['package'] ?? '';
-            $package = is_array($package) ? (string) ($package['name'] ?? '') : (string) $package;
-            $suspended = ! empty($row['suspended_at']);
+            foreach ($rows as $row) {
+                $remoteId = trim((string) ($row['id'] ?? ''));
+                $domain = strtolower(trim((string) ($row['domain'] ?? '')));
 
-            $account = HostingAccount::firstOrNew(['remote_id' => $remoteId]);
-            $isNew = ! $account->exists;
+                if ($remoteId === '' || $domain === '') {
+                    $skipped++;
 
-            $startedAt = null;
-
-            if (! empty($row['started_at'])) {
-                try {
-                    $startedAt = Carbon::parse((string) $row['started_at']);
-                } catch (\Throwable) {
-                    $startedAt = null;
+                    continue;
                 }
-            }
 
-            $account->fill([
-                'username' => (string) ($row['username'] ?? $row['name'] ?? $row['user'] ?? $remoteId),
-                'domain' => $domain,
-                'email' => $email !== '' ? $email : null,
-                'package' => trim($package) !== '' ? trim($package) : null,
-                'ip' => trim((string) ($row['ip'] ?? '')) ?: null,
-                'theme' => trim((string) ($row['theme'] ?? '')) ?: null,
-                'disk_used' => trim((string) ($row['disk_used'] ?? '')) ?: null,
-                'disk_limit' => trim((string) ($row['disk_limit'] ?? '')) ?: null,
-                'owner' => trim((string) ($row['owner'] ?? '')) ?: null,
-                'status' => $suspended ? 'suspended' : 'active',
-                'suspended_at' => $suspended ? ($account->suspended_at ?? now()) : null,
-                'suspend_reason' => $suspended ? (trim((string) ($row['suspend_reason'] ?? '')) ?: null) : null,
-                'started_at' => $startedAt,
-                'last_synced_at' => now(),
-            ]);
+                $email = strtolower(trim((string) ($row['email'] ?? '')));
+                $package = $row['package'] ?? '';
+                $package = is_array($package) ? (string) ($package['name'] ?? '') : (string) $package;
+                $suspended = ! empty($row['suspended_at']);
 
-            if (! $account->user_id) {
-                $account->user_id = $this->matchUser($email, $domain);
+                $account = HostingAccount::firstOrNew([
+                    'remote_id' => $remoteId,
+                    'server_id' => $server?->id,
+                ]);
+                $isNew = ! $account->exists;
 
-                if ($account->user_id) {
-                    $linked++;
+                $startedAt = null;
+
+                if (! empty($row['started_at'])) {
+                    try {
+                        $startedAt = Carbon::parse((string) $row['started_at']);
+                    } catch (\Throwable) {
+                        $startedAt = null;
+                    }
                 }
-            }
 
-            $account->save();
-            $isNew ? $created++ : $updated++;
+                $account->fill([
+                    'server_id' => $server?->id,
+                    'username' => (string) ($row['username'] ?? $row['name'] ?? $row['user'] ?? $remoteId),
+                    'domain' => $domain,
+                    'email' => $email !== '' ? $email : null,
+                    'package' => trim($package) !== '' ? trim($package) : null,
+                    'ip' => trim((string) ($row['ip'] ?? '')) ?: null,
+                    'theme' => trim((string) ($row['theme'] ?? '')) ?: null,
+                    'disk_used' => trim((string) ($row['disk_used'] ?? '')) ?: null,
+                    'disk_limit' => trim((string) ($row['disk_limit'] ?? '')) ?: null,
+                    'owner' => trim((string) ($row['owner'] ?? '')) ?: null,
+                    'status' => $suspended ? 'suspended' : 'active',
+                    'suspended_at' => $suspended ? ($account->suspended_at ?? now()) : null,
+                    'suspend_reason' => $suspended ? (trim((string) ($row['suspend_reason'] ?? '')) ?: null) : null,
+                    'started_at' => $startedAt,
+                    'last_synced_at' => now(),
+                ]);
+
+                if (! $account->user_id) {
+                    $account->user_id = $this->matchUser($email, $domain);
+
+                    if ($account->user_id) {
+                        $linked++;
+                    }
+                }
+
+                $account->save();
+                $isNew ? $created++ : $updated++;
+            }
         }
 
         Activity::log('hosting.accounts.imported', 'Imported hosting accounts from the panel: '.$created.' new, '.$updated.' updated.', [
@@ -155,7 +175,13 @@ class HostingAccountController extends Controller
             $message .= ' '.$skipped.' skipped (missing username or domain).';
         }
 
-        return redirect()->route('admin.hosting-accounts.index')->with('status', $message);
+        $response = redirect()->route('admin.hosting-accounts.index')->with('status', $message);
+
+        if ($errors !== []) {
+            $response = $response->with('error', implode(' | ', $errors));
+        }
+
+        return $response;
     }
 
     public function assign(Request $request, HostingAccount $account): RedirectResponse
@@ -179,14 +205,16 @@ class HostingAccountController extends Controller
         return back()->with('status', 'Account '.$account->domain.' is assigned to '.($user->name ?? 'the customer').'.');
     }
 
-    public function suspend(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function suspend(HostingAccount $account): RedirectResponse
     {
-        if (! $freenetly->configured()) {
-            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        $client = $this->clientFor($account);
+
+        if (! $client->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations, or add the account server in Admin → Servers.');
         }
 
         try {
-            $message = $freenetly->suspendAccount($account->remote_id);
+            $message = $client->suspendAccount($account->remote_id);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -197,14 +225,16 @@ class HostingAccountController extends Controller
         return back()->with('status', $message);
     }
 
-    public function resume(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function resume(HostingAccount $account): RedirectResponse
     {
-        if (! $freenetly->configured()) {
-            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations.');
+        $client = $this->clientFor($account);
+
+        if (! $client->configured()) {
+            return back()->with('error', 'Connect the FreeNetly / WHM panel first in Integrations, or add the account server in Admin → Servers.');
         }
 
         try {
-            $message = $freenetly->resumeAccount($account->remote_id);
+            $message = $client->resumeAccount($account->remote_id);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -218,14 +248,16 @@ class HostingAccountController extends Controller
     /**
      * Panel details of one account: sites, databases, mailboxes and disk use.
      */
-    public function show(HostingAccount $account, FreeNetlyClient $freenetly): View|RedirectResponse
+    public function show(HostingAccount $account): View|RedirectResponse
     {
-        if (! $freenetly->configured()) {
-            return redirect()->route('admin.hosting-accounts.index')->with('error', 'Connect the FreeNetly panel first in Integrations.');
+        $client = $this->clientFor($account);
+
+        if (! $client->configured()) {
+            return redirect()->route('admin.hosting-accounts.index')->with('error', 'Connect the FreeNetly panel first in Integrations, or add the account server in Admin → Servers.');
         }
 
         try {
-            $details = $freenetly->accountDetails($account->remote_id);
+            $details = $client->accountDetails($account->remote_id);
         } catch (IntegrationException $exception) {
             return redirect()->route('admin.hosting-accounts.index')->with('error', $exception->getMessage());
         }
@@ -233,14 +265,15 @@ class HostingAccountController extends Controller
         return view('admin.hosting-accounts.show', [
             'account' => $account,
             'details' => $details,
-            'packages' => WhmPackage::orderBy('name')->pluck('name'),
+            'packages' => WhmPackage::where(fn ($query) => $query->where('server_id', $account->server_id)->orWhereNull('server_id'))
+                ->orderBy('name')->pluck('name')->unique()->values(),
         ]);
     }
 
     /**
      * Open the user panel or webmail of one account with a one-time link.
      */
-    public function login(HostingAccount $account, string $service, FreeNetlyClient $freenetly): RedirectResponse
+    public function login(HostingAccount $account, string $service): RedirectResponse
     {
         if (! in_array($service, ['panel', 'webmail'], true)) {
             abort(404);
@@ -250,12 +283,14 @@ class HostingAccountController extends Controller
             return back()->with('error', 'The account '.$account->domain.' is suspended. Resume it first.');
         }
 
-        if (! $freenetly->configured()) {
-            return back()->with('error', 'Connect the FreeNetly panel first in Integrations.');
+        $client = $this->clientFor($account);
+
+        if (! $client->configured()) {
+            return back()->with('error', 'Connect the FreeNetly panel first in Integrations, or add the account server in Admin → Servers.');
         }
 
         try {
-            $login = $freenetly->loginUrl(
+            $login = $client->loginUrl(
                 $account->username ?: $account->remote_id,
                 $service === 'webmail' ? 'webmail' : 'cpanel',
                 $account->remote_id
@@ -270,9 +305,10 @@ class HostingAccountController extends Controller
     /**
      * Move the account to another synced panel package.
      */
-    public function changePackage(Request $request, HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function changePackage(Request $request, HostingAccount $account): RedirectResponse
     {
-        $packages = WhmPackage::orderBy('name')->pluck('name')->all();
+        $packages = WhmPackage::where(fn ($query) => $query->where('server_id', $account->server_id)->orWhereNull('server_id'))
+            ->orderBy('name')->pluck('name')->unique()->values()->all();
 
         if ($packages === []) {
             return back()->with('error', 'No packages are synced. Use "Sync packages" in Integrations first.');
@@ -283,7 +319,7 @@ class HostingAccountController extends Controller
         ]);
 
         try {
-            $reply = $freenetly->changePackage($account->remote_id, $data['package']);
+            $reply = $this->clientFor($account)->changePackage($account->remote_id, $data['package']);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -297,10 +333,10 @@ class HostingAccountController extends Controller
     /**
      * Make a new panel password and send it to the account email.
      */
-    public function password(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function password(HostingAccount $account): RedirectResponse
     {
         try {
-            $reply = $freenetly->resetAccountPassword($account->remote_id);
+            $reply = $this->clientFor($account)->resetAccountPassword($account->remote_id);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -319,10 +355,10 @@ class HostingAccountController extends Controller
     /**
      * Make a one-time password reset link for the user panel.
      */
-    public function resetLink(HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function resetLink(HostingAccount $account): RedirectResponse
     {
         try {
-            $url = $freenetly->passwordResetLink($account->remote_id);
+            $url = $this->clientFor($account)->passwordResetLink($account->remote_id);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -337,12 +373,12 @@ class HostingAccountController extends Controller
     /**
      * Remove the account on the panel, then remove the local record.
      */
-    public function terminate(Request $request, HostingAccount $account, FreeNetlyClient $freenetly): RedirectResponse
+    public function terminate(Request $request, HostingAccount $account): RedirectResponse
     {
         $deleteFiles = $request->boolean('delete_files');
 
         try {
-            $message = $freenetly->terminateAccount($account->remote_id, $deleteFiles);
+            $message = $this->clientFor($account)->terminateAccount($account->remote_id, $deleteFiles);
         } catch (IntegrationException $exception) {
             return back()->with('error', $exception->getMessage());
         }
@@ -358,7 +394,7 @@ class HostingAccountController extends Controller
     /**
      * Suspend, resume or remove several accounts on the panel in one action.
      */
-    public function bulk(Request $request, FreeNetlyClient $freenetly): RedirectResponse
+    public function bulk(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'action' => ['required', 'in:suspend,resume,terminate'],
@@ -369,24 +405,28 @@ class HostingAccountController extends Controller
             'ids.min' => 'Tick at least one account.',
         ]);
 
-        if (! $freenetly->configured()) {
-            return back()->with('error', 'Connect the FreeNetly panel first in Integrations.');
-        }
-
         $accounts = HostingAccount::whereIn('id', $data['ids'])->get();
         $done = 0;
         $errors = [];
 
         foreach ($accounts as $account) {
+            $client = $this->clientFor($account);
+
+            if (! $client->configured()) {
+                $errors[] = $account->domain.': the panel for this account is not configured.';
+
+                continue;
+            }
+
             try {
                 if ($data['action'] === 'suspend') {
-                    $freenetly->suspendAccount($account->remote_id);
+                    $client->suspendAccount($account->remote_id);
                     $account->update(['status' => 'suspended', 'suspended_at' => now()]);
                 } elseif ($data['action'] === 'resume') {
-                    $freenetly->resumeAccount($account->remote_id);
+                    $client->resumeAccount($account->remote_id);
                     $account->update(['status' => 'active', 'suspended_at' => null]);
                 } else {
-                    $freenetly->terminateAccount($account->remote_id, $request->boolean('delete_files'));
+                    $client->terminateAccount($account->remote_id, $request->boolean('delete_files'));
                     $account->delete();
                 }
 
@@ -418,6 +458,14 @@ class HostingAccountController extends Controller
         Activity::log('hosting.account.deleted', 'Removed imported account '.$domain.' from FreeNetly.');
 
         return back()->with('status', 'Account '.$domain.' is removed from FreeNetly. The account on the panel is not changed.');
+    }
+
+    /**
+     * The panel client for the server that holds this account.
+     */
+    private function clientFor(HostingAccount $account): FreeNetlyClient
+    {
+        return FreeNetlyClient::forAccount($account);
     }
 
     /**

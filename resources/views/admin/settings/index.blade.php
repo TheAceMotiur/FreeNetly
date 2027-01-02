@@ -161,6 +161,93 @@
 </div>
 
 <div class="card" style="margin-bottom: 18px;">
+    <span class="eyebrow">Free subdomains</span>
+    <h2 style="margin-top: 14px; font-size: 24px;">Subdomains for hosting plans</h2>
+    <p class="hint" style="margin-top: 10px;">
+        Customers can pick a free subdomain under these domains instead of using their own domain, for example <span class="mono">mysite.netly.im</span>. The name is checked against orders and hosting accounts, so the same subdomain cannot be ordered twice. Abusive sites are listed in <a href="{{ route('admin.subdomains.index') }}" style="text-decoration: underline;">Admin &rarr; Subdomains</a>, where you can suspend or remove them.
+    </p>
+
+    <form method="POST" action="{{ route('admin.settings.subdomains') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field full">
+                <label class="check">
+                    <input type="checkbox" name="enabled" value="1" @checked(old('enabled', $subdomains['enabled']))>
+                    Offer free subdomains on the website
+                </label>
+            </div>
+            <div class="field full">
+                <label for="subdomain_bases">Base domains</label>
+                <textarea class="input" id="subdomain_bases" name="bases" rows="2" maxlength="1000" placeholder="netly.im">{{ old('bases', $subdomains['bases']) }}</textarea>
+                <p class="hint">One domain per line or separated by commas. Each domain must be yours and point to your hosting server.</p>
+                @error('bases') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="subdomain_hosting_ip">Hosting server IP</label>
+                <input class="input" id="subdomain_hosting_ip" name="hosting_ip" type="text" value="{{ old('hosting_ip', $subdomains['hosting_ip']) }}" maxlength="45" placeholder="66.29.148.193">
+                <p class="hint">The wildcard DNS record must point to this IP. The setup check compares them.</p>
+                @error('hosting_ip') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="subdomain_limit_free">Free subdomains per account (Free plan)</label>
+                <input class="input" id="subdomain_limit_free" name="limit_free" type="number" min="0" max="100" value="{{ old('limit_free', $subdomains['limit_free']) }}">
+                <p class="hint">0 means no free subdomains on the Free plan.</p>
+                @error('limit_free') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="subdomain_limit_paid">Free subdomains per account (Paid plans)</label>
+                <input class="input" id="subdomain_limit_paid" name="limit_paid" type="number" min="0" max="100" value="{{ old('limit_paid', $subdomains['limit_paid']) }}">
+                <p class="hint">Cancelled or removed subdomains do not count.</p>
+                @error('limit_paid') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="spaceship_api_key">Spaceship API key (optional)</label>
+                <input class="input" id="spaceship_api_key" name="spaceship_api_key" type="password" value="" maxlength="200" autocomplete="new-password" placeholder="{{ $subdomains['spaceship_key_set'] ? 'Saved. Leave empty to keep it' : 'From Spaceship API Manager' }}">
+                <p class="hint">Needs the dnsrecords:write permission to save the wildcard record for you.</p>
+            </div>
+            <div class="field">
+                <label for="spaceship_api_secret">Spaceship API secret (optional)</label>
+                <input class="input" id="spaceship_api_secret" name="spaceship_api_secret" type="password" value="" maxlength="200" autocomplete="new-password" placeholder="{{ $subdomains['spaceship_secret_set'] ? 'Saved. Leave empty to keep it' : 'From Spaceship API Manager' }}">
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save subdomain settings</button>
+        </div>
+    </form>
+
+    <hr style="border: 0; border-top: 1px solid var(--border-soft); margin: 22px 0;">
+
+    <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+        <form method="POST" action="{{ route('admin.settings.subdomains.check') }}">
+            @csrf
+            <button type="submit" class="btn btn-outline">Check DNS and SSL now</button>
+        </form>
+        <form method="POST" action="{{ route('admin.settings.subdomains.wildcard') }}">
+            @csrf
+            <button type="submit" class="btn btn-outline">Create wildcard DNS record in Spaceship</button>
+        </form>
+    </div>
+
+    @if (session('subdomain_checks'))
+        <div style="margin-top: 16px;">
+            <span class="eyebrow">Check results</span>
+            <ul style="margin-top: 10px; padding-left: 0; list-style: none;">
+                @foreach (session('subdomain_checks') as $check)
+                    <li style="padding: 8px 0; border-top: 1px solid var(--border-soft);">
+                        <b>{{ $check['ok'] ? 'PASS' : 'FAIL' }}</b> · {{ $check['name'] }}
+                        <div class="hint" style="margin-top: 4px;">{{ $check['detail'] }}</div>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    <p class="hint" style="margin-top: 16px;">
+        <b>DNS setup at your registrar (Spaceship):</b> add a wildcard record for each base domain: type <span class="mono">A</span>, host <span class="mono">*</span>, value = the IP address of your hosting server. Without it, custom subdomains do not open. Also check that the panel issues a free SSL certificate for each subdomain.
+    </p>
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
     <span class="eyebrow">SEO</span>
     <h2 style="margin-top: 14px; font-size: 24px;">Search engines and link previews</h2>
     <p class="hint" style="margin-top: 10px;">

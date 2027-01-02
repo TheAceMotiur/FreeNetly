@@ -33,12 +33,19 @@ class UsageAlerts
             return $result;
         }
 
-        if ($freenetly->configured()) {
+        // Read disk usage from every panel that holds accounts.
+        foreach ($accounts->groupBy(fn (HostingAccount $account) => (string) ($account->server_id ?? '')) as $groupAccounts) {
+            $client = $groupAccounts->first()->server_id ? FreeNetlyClient::forAccount($groupAccounts->first()) : $freenetly;
+
+            if (! $client->configured()) {
+                continue;
+            }
+
             try {
-                $usage = $freenetly->diskUsage(
-                    $accounts->pluck('username')->filter()->unique()->values()->all()
+                $usage = $client->diskUsage(
+                    $groupAccounts->pluck('username')->filter()->unique()->values()->all()
                 );
-                self::applyUsage($accounts, $usage, $freenetly);
+                self::applyUsage($groupAccounts, $usage, $client);
             } catch (IntegrationException) {
                 // Keep the last saved disk values when the panel cannot be reached.
             }

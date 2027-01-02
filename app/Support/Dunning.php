@@ -82,7 +82,6 @@ class Dunning
      */
     public static function resumeHostingFor(Invoice $invoice): int
     {
-        $freenetly = app(FreeNetlyClient::class);
         $resumed = 0;
 
         foreach ($invoice->orders()->where('status', 'pending')->get() as $order) {
@@ -102,9 +101,15 @@ class Dunning
                 ->where('domain', $original->domain)
                 ->first();
 
-            if ($account && $account->remote_id && $freenetly->configured()) {
+            if ($account && $account->remote_id) {
+                $client = FreeNetlyClient::forAccount($account);
+
+                if (! $client->configured()) {
+                    continue;
+                }
+
                 try {
-                    $freenetly->resumeAccount($account->remote_id);
+                    $client->resumeAccount($account->remote_id);
                 } catch (IntegrationException) {
                     // Keep the flag so the next paid invoice or admin can retry.
                     continue;
@@ -126,7 +131,6 @@ class Dunning
 
     private static function suspendHostingFor(Invoice $invoice): int
     {
-        $freenetly = app(FreeNetlyClient::class);
         $suspended = 0;
 
         foreach ($invoice->orders()->where('status', 'pending')->get() as $order) {
@@ -147,12 +151,14 @@ class Dunning
                 ->first();
 
             if ($account && $account->remote_id) {
-                if (! $freenetly->configured()) {
+                $client = FreeNetlyClient::forAccount($account);
+
+                if (! $client->configured()) {
                     continue;
                 }
 
                 try {
-                    $freenetly->suspendAccount($account->remote_id);
+                    $client->suspendAccount($account->remote_id);
                 } catch (Throwable $exception) {
                     report($exception);
 

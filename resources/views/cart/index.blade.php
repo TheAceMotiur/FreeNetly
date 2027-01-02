@@ -73,7 +73,7 @@
                                         @foreach ($cart['plans'] as $index => $item)
                                             <tr>
                                                 <td class="cell-title">{{ $item['plan_name'] }}</td>
-                                                <td class="num muted">{{ $item['domain'] }}</td>
+                                                <td class="num muted">{{ $item['domain'] }} @if (! empty($item['subdomain']))<span class="badge badge-active">Free subdomain</span>@endif</td>
                                                 <td class="num">${{ number_format($item['price'], 2) }}/mo</td>
                                                 <td>
                                                     <form method="POST" action="{{ route('cart.plans.remove', $index) }}">

@@ -298,6 +298,8 @@
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
                         <li><a href="{{ route('status.index') }}">System status</a></li>
                         <li><a href="{{ route('contact.show') }}">Contact</a></li>
+                        <li><a href="{{ route('subdomains.rules') }}">Free subdomain rules</a></li>
+                        <li><a href="{{ route('subdomains.report') }}">Report abuse</a></li>
                     </ul>
                 </div>
             </div>

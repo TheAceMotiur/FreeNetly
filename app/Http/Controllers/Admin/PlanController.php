@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\IntegrationException;
 use App\Http\Controllers\Controller;
 use App\Models\HostingPlan;
+use App\Models\ServerGroup;
 use App\Models\WhmPackage;
 use App\Services\PolarClient;
 use App\Support\Activity;
@@ -45,7 +46,8 @@ class PlanController extends Controller
 
         return view('admin.plans.create', [
             'plan' => new HostingPlan(['is_active' => true, 'sort_order' => 0]),
-            'packages' => WhmPackage::orderBy('name')->get(),
+            'packages' => WhmPackage::whereNull('server_id')->orderBy('name')->get(),
+            'serverGroups' => ServerGroup::orderBy('name')->get(),
             'polarConfigured' => $polar->configured(),
             'polarProducts' => $products,
             'polarError' => $error,
@@ -95,7 +97,8 @@ class PlanController extends Controller
 
         return view('admin.plans.edit', [
             'plan' => $plan,
-            'packages' => WhmPackage::orderBy('name')->get(),
+            'packages' => WhmPackage::whereNull('server_id')->orderBy('name')->get(),
+            'serverGroups' => ServerGroup::orderBy('name')->get(),
             'polarConfigured' => $polar->configured(),
             'polarProducts' => $products,
             'polarError' => $error,
@@ -105,7 +108,7 @@ class PlanController extends Controller
 
     public function update(Request $request, HostingPlan $plan): RedirectResponse
     {
-        $fields = ['name', 'tagline', 'price', 'features', 'whm_package', 'polar_product_id', 'is_active', 'sort_order'];
+        $fields = ['name', 'tagline', 'price', 'features', 'whm_package', 'server_group_id', 'polar_product_id', 'is_active', 'sort_order'];
         $old = $plan->only($fields);
 
         $plan->update($this->validated($request));
@@ -280,6 +283,7 @@ class PlanController extends Controller
             'price' => ['required', 'numeric', 'min:0', 'max:99999'],
             'features' => ['nullable', 'string', 'max:4000'],
             'whm_package' => ['nullable', 'string', 'max:120'],
+            'server_group_id' => ['nullable', 'integer', 'exists:server_groups,id'],
             'polar_product_id' => ['nullable', 'string', 'max:120'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
             'is_active' => ['nullable', 'boolean'],
@@ -294,6 +298,7 @@ class PlanController extends Controller
             'price' => $data['price'],
             'features' => $features,
             'whm_package' => trim((string) ($data['whm_package'] ?? '')) ?: null,
+            'server_group_id' => $data['server_group_id'] ?? null,
             'polar_product_id' => trim((string) ($data['polar_product_id'] ?? '')) ?: null,
             'sort_order' => $data['sort_order'] ?? 0,
             'is_active' => $request->boolean('is_active'),

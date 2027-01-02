@@ -6,20 +6,25 @@ use App\Exceptions\IntegrationException;
 use App\Models\HostingAccount;
 use App\Models\HostingPlan;
 use App\Models\Order;
+use App\Models\Server;
 use App\Support\Notifier;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
  * Create and resume hosting accounts on the WHM / FreeNetly panel for
- * paid hosting orders.
+ * paid hosting orders. With several servers (Admin -> Servers), a new
+ * account goes to the server picked by ServerAllocator.
  */
 class HostingProvisioner
 {
-    public function __construct(private FreeNetlyClient $freenetly) {}
+    public function __construct(
+        private FreeNetlyClient $freenetly,
+        private ServerAllocator $allocator,
+    ) {}
 
     /**
-     * Make sure the order's domain has an active hosting account on the panel.
+     * Make sure the order's domain has an active hosting account on a panel.
      * Creates the account with the package picked on the hosting plan when no
      * account exists yet.
      *
@@ -28,24 +33,77 @@ class HostingProvisioner
     public function ensureActive(Order $order): array
     {
         $info = ['synced_at' => now()->toIso8601String()];
-
-        if (! $this->freenetly->configured()) {
-            return $info + ['status' => 'not_configured'];
-        }
-
         $domain = strtolower(trim((string) $order->domain));
 
         if ($domain === '') {
             return $info + ['status' => 'no_domain', 'message' => 'The order has no domain to match in the panel.'];
         }
 
-        $accounts = $this->freenetly->accounts();
-        $account = null;
+        $plan = $order->hosting_plan_id ? HostingPlan::find($order->hosting_plan_id) : null;
+        $record = HostingAccount::whereRaw('lower(domain) = ?', [$domain])->first();
 
-        foreach ($accounts as $row) {
-            if (strtolower(trim((string) ($row['domain'] ?? ''))) === $domain) {
-                $account = $row;
-                break;
+        $server = null;
+        $client = null;
+        $account = null;
+        $accounts = null;
+
+        if ($record) {
+            // The account belongs to a known server (or the default panel).
+            $server = $record->server_id ? Server::find($record->server_id) : null;
+            $client = $server ? FreeNetlyClient::forServer($server) : $this->freenetly;
+        } else {
+            // No local record yet. Look for the domain on the default panel and
+            // on every active server before a new account is made.
+            foreach ($this->panels() as $panel) {
+                if (! $panel['client']->configured()) {
+                    continue;
+                }
+
+                try {
+                    $rows = $panel['client']->accounts();
+                } catch (IntegrationException) {
+                    continue;
+                }
+
+                foreach ($rows as $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+
+                    if (strtolower(trim((string) ($row['domain'] ?? ''))) === $domain) {
+                        $server = $panel['server'];
+                        $client = $panel['client'];
+                        $account = $row;
+                        $accounts = $rows;
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        if ($client === null) {
+            // Pick a server for the new account, within its quota.
+            try {
+                $server = $this->allocator->choose($plan);
+            } catch (IntegrationException $exception) {
+                return $info + ['status' => 'no_capacity', 'domain' => $domain, 'message' => $exception->getMessage()];
+            }
+
+            $client = $server ? FreeNetlyClient::forServer($server) : $this->freenetly;
+        }
+
+        if (! $client->configured()) {
+            return $info + ['status' => 'not_configured'];
+        }
+
+        if ($accounts === null) {
+            $accounts = $client->accounts();
+
+            foreach ($accounts as $row) {
+                if (is_array($row) && strtolower(trim((string) ($row['domain'] ?? ''))) === $domain) {
+                    $account = $row;
+                    break;
+                }
             }
         }
 
@@ -61,16 +119,18 @@ class HostingProvisioner
                 'package' => is_array($package) ? (string) ($package['name'] ?? '') : (string) $package,
                 'ip' => (string) ($account['ip'] ?? ''),
                 'started_at' => $account['started_at'] ?? null,
-            ]);
+            ], $server?->id);
 
             if (($account['suspended_at'] ?? null) !== null) {
-                $this->freenetly->resumeAccount($id);
+                $client->resumeAccount($id);
 
                 return $info + [
                     'status' => 'resumed',
                     'domain' => $domain,
                     'account_id' => $id,
-                    'message' => 'Hosting account '.$domain.' is resumed on the panel.',
+                    'server_id' => $server?->id,
+                    'server' => $server?->name,
+                    'message' => 'Hosting account '.$domain.' is resumed on the panel'.($server ? ' ('.$server->name.')' : '').'.',
                 ];
             }
 
@@ -78,11 +138,12 @@ class HostingProvisioner
                 'status' => 'already_active',
                 'domain' => $domain,
                 'account_id' => $id,
-                'message' => 'Hosting account '.$domain.' is already active on the panel.',
+                'server_id' => $server?->id,
+                'server' => $server?->name,
+                'message' => 'Hosting account '.$domain.' is already active on the panel'.($server ? ' ('.$server->name.')' : '').'.',
             ];
         }
 
-        $plan = $order->hosting_plan_id ? HostingPlan::find($order->hosting_plan_id) : null;
         $package = trim((string) ($plan?->whm_package ?? ''));
 
         if ($package === '') {
@@ -102,7 +163,7 @@ class HostingProvisioner
         $username = $this->username($domain, $taken);
         $password = Str::password(20);
 
-        $created = $this->freenetly->createAccount([
+        $created = $client->createAccount([
             'domain' => $domain,
             'username' => $username,
             'name' => (string) ($order->user->name ?? $username),
@@ -113,6 +174,17 @@ class HostingProvisioner
 
         $accountId = (string) ($created['id'] ?? $username);
 
+        // Some panels change or refuse a subdomain domain. Tell the admin when
+        // the panel did not keep the domain the customer ordered.
+        $createdDomain = strtolower(trim((string) ($created['domain'] ?? '')));
+
+        if ($createdDomain !== '' && $createdDomain !== $domain) {
+            Notifier::adminAlert(
+                'subdomain-panel:'.$domain,
+                'The panel created account '.$username.' for '.$domain.' but reports the domain '.$createdDomain.'. Check that the panel accepts subdomain domains, then fix the account on the panel.'
+            );
+        }
+
         $record = $this->syncRecord($order, [
             'remote_id' => $accountId,
             'username' => (string) ($created['username'] ?? $username),
@@ -121,7 +193,7 @@ class HostingProvisioner
             'package' => (string) ($created['package'] ?? $package),
             'ip' => (string) ($created['ip'] ?? ''),
             'started_at' => now()->toDateTimeString(),
-        ]);
+        ], $server?->id);
 
         // Send the login details to the customer as soon as the account is ready.
         $mailed = Notifier::hostingReady($record, $password, $order);
@@ -132,7 +204,9 @@ class HostingProvisioner
             'account_id' => $accountId,
             'username' => $username,
             'package' => $package,
-            'message' => 'Hosting account '.$domain.' is created on the panel with the '.$package.' package.'
+            'server_id' => $server?->id,
+            'server' => $server?->name,
+            'message' => 'Hosting account '.$domain.' is created on the panel'.($server ? ' ('.$server->name.')' : '').' with the '.$package.' package.'
                 .($mailed ? ' The login details are sent to the customer by email.' : ' The login email is not sent. Check the mail settings.'),
         ];
     }
@@ -146,11 +220,6 @@ class HostingProvisioner
     public function changePackage(Order $order): array
     {
         $info = ['synced_at' => now()->toIso8601String()];
-
-        if (! $this->freenetly->configured()) {
-            return $info + ['status' => 'not_configured', 'message' => 'The panel is not configured in Integrations.'];
-        }
-
         $domain = strtolower(trim((string) $order->domain));
 
         if ($domain === '') {
@@ -168,15 +237,40 @@ class HostingProvisioner
             ];
         }
 
-        // The local record has the panel account id. Skip the account list
-        // read when it is there; fall back to the panel list when it is not.
+        // The local record has the panel account id and its server. Skip the
+        // account list read when it is there; fall back to the panel list when
+        // it is not.
         $record = HostingAccount::whereRaw('lower(domain) = ?', [$domain])->first();
+        $server = $record?->server_id ? Server::find($record->server_id) : null;
+        $client = $server ? FreeNetlyClient::forServer($server) : $this->freenetly;
+        $account = null;
+
+        if (! $record) {
+            foreach ($this->panels() as $panel) {
+                if (! $panel['client']->configured()) {
+                    continue;
+                }
+
+                $found = $panel['client']->findAccountByDomain($domain);
+
+                if ($found) {
+                    $server = $panel['server'];
+                    $client = $panel['client'];
+                    $account = $found;
+                    break;
+                }
+            }
+        }
+
+        if (! $client->configured()) {
+            return $info + ['status' => 'not_configured', 'message' => 'The panel for '.$domain.' is not configured. Check Integrations or Admin → Servers.'];
+        }
 
         if ($record && trim((string) $record->remote_id) !== '') {
             $id = trim((string) $record->remote_id);
             $current = trim((string) $record->package);
         } else {
-            $account = $this->freenetly->findAccountByDomain($domain);
+            $account ??= $client->findAccountByDomain($domain);
 
             if (! $account) {
                 return $info + [
@@ -192,7 +286,7 @@ class HostingProvisioner
         }
 
         if (strcasecmp($current, $package) === 0) {
-            $this->updateRecordPackage($id, $order->user_id, $package);
+            $this->updateRecordPackage($id, $order->user_id, $package, $server?->id);
 
             return $info + [
                 'status' => 'unchanged',
@@ -204,7 +298,7 @@ class HostingProvisioner
         }
 
         try {
-            $reply = $this->freenetly->changePackage($id, $package);
+            $reply = $client->changePackage($id, $package);
         } catch (IntegrationException $exception) {
             return $info + [
                 'status' => 'failed',
@@ -236,7 +330,7 @@ class HostingProvisioner
             }
         }
 
-        $this->updateRecordPackage($remoteId, $order->user_id, $changedPackage);
+        $this->updateRecordPackage($remoteId, $order->user_id, $changedPackage, $server?->id);
 
         return $info + [
             'status' => 'changed',
@@ -247,9 +341,27 @@ class HostingProvisioner
         ];
     }
 
-    private function updateRecordPackage(string $remoteId, int $userId, string $package): void
+    /**
+     * The default panel and every active server, each with its own client.
+     *
+     * @return list<array{server: ?Server, client: FreeNetlyClient}>
+     */
+    private function panels(): array
     {
-        $record = HostingAccount::where('remote_id', $remoteId)->first();
+        $panels = [['server' => null, 'client' => $this->freenetly]];
+
+        foreach ($this->allocator->activeServers() as $server) {
+            $panels[] = ['server' => $server, 'client' => FreeNetlyClient::forServer($server)];
+        }
+
+        return $panels;
+    }
+
+    private function updateRecordPackage(string $remoteId, int $userId, string $package, ?int $serverId = null): void
+    {
+        $record = HostingAccount::where('remote_id', $remoteId)
+            ->when($serverId !== null, fn ($query) => $query->where('server_id', $serverId), fn ($query) => $query->whereNull('server_id'))
+            ->first();
 
         if (! $record) {
             return;
@@ -267,9 +379,12 @@ class HostingProvisioner
     /**
      * @param  array<string, mixed>  $data
      */
-    private function syncRecord(Order $order, array $data): HostingAccount
+    private function syncRecord(Order $order, array $data, ?int $serverId = null): HostingAccount
     {
-        $record = HostingAccount::firstOrNew(['remote_id' => (string) $data['remote_id']]);
+        $record = HostingAccount::firstOrNew([
+            'remote_id' => (string) $data['remote_id'],
+            'server_id' => $serverId,
+        ]);
 
         $startedAt = $record->started_at;
 
@@ -283,6 +398,7 @@ class HostingProvisioner
 
         $record->fill([
             'user_id' => $record->user_id ?: $order->user_id,
+            'server_id' => $serverId,
             'username' => (string) $data['username'],
             'domain' => (string) $data['domain'],
             'email' => trim((string) ($data['email'] ?? '')) ?: null,
