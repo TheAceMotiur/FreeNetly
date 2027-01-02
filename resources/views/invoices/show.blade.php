@@ -50,7 +50,10 @@
 <section class="section-tight">
     <div class="wrap">
         @php
-            $subtotal = $invoice->orders->sum(fn ($order) => (float) $order->amount);
+            $extraItems = is_array($invoice->meta['items'] ?? null) ? $invoice->meta['items'] : [];
+            $subtotal = $invoice->orders->isNotEmpty()
+                ? $invoice->orders->sum(fn ($order) => (float) $order->amount)
+                : collect($extraItems)->sum(fn ($item) => (float) ($item['amount'] ?? 0));
             $business = \App\Support\Tax::business();
         @endphp
         <div class="card invoice-card">
@@ -145,9 +148,17 @@
                                 <td class="num">${{ number_format((float) $order->amount, 2) }}</td>
                             </tr>
                         @empty
-                            <tr>
-                                <td colspan="3" class="muted">No items on this invoice.</td>
-                            </tr>
+                            @forelse ($extraItems as $item)
+                                <tr>
+                                    <td class="cell-title">{{ $item['description'] ?? 'Item' }}</td>
+                                    <td class="muted" style="font-size: 14px;">Service</td>
+                                    <td class="num">${{ number_format((float) ($item['amount'] ?? 0), 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="3" class="muted">No items on this invoice.</td>
+                                </tr>
+                            @endforelse
                         @endforelse
                     </tbody>
                 </table>

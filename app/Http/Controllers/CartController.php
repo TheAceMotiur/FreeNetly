@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\InvoicePayment;
 use App\Services\NameSiloClient;
+use App\Services\PolarClient;
 use App\Support\Cart;
 use App\Support\DomainPricing;
 use App\Support\Credit;
@@ -262,7 +263,7 @@ class CartController extends Controller
         ]);
     }
 
-    public function place(Request $request, NameSiloClient $registrar, InvoicePayment $payments): RedirectResponse
+    public function place(Request $request, NameSiloClient $registrar, InvoicePayment $payments, PolarClient $polar): RedirectResponse
     {
         $cart = Cart::all();
 
@@ -627,8 +628,26 @@ class CartController extends Controller
             Notifier::orderPlaced($order, $invoice);
         }
 
-        return redirect()->route('invoices.show', $invoice)
-            ->with('status', 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.'.$accountNote);
+        $ready = 'Your order is placed. Invoice '.$invoice->number.' is ready and waits for payment.'.$accountNote;
+
+        // Send the customer straight to Polar card checkout when it can pay.
+        if ($polar->configured() && $polar->productIdFor($invoice) !== null) {
+            try {
+                $url = $polar->createCheckoutUrl(
+                    $invoice,
+                    route('invoices.show', $invoice).'?checkout_id={CHECKOUT_ID}',
+                    route('invoices.show', $invoice),
+                );
+
+                return redirect()->away($url);
+            } catch (IntegrationException $exception) {
+                return redirect()->route('invoices.show', $invoice)
+                    ->with('status', $ready)
+                    ->with('error', 'Polar could not start the card payment. '.$exception->getMessage().' Use the Pay with Polar button on the invoice to try again.');
+            }
+        }
+
+        return redirect()->route('invoices.show', $invoice)->with('status', $ready);
     }
 
     /**

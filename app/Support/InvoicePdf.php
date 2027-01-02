@@ -27,7 +27,10 @@ class InvoicePdf
     {
         $invoice->loadMissing(['user', 'orders']);
         $business = Tax::business();
-        $subtotal = (float) $invoice->orders->sum(fn ($order) => (float) $order->amount);
+        $extraItems = is_array($invoice->meta['items'] ?? null) ? $invoice->meta['items'] : [];
+        $subtotal = $invoice->orders->isNotEmpty()
+            ? (float) $invoice->orders->sum(fn ($order) => (float) $order->amount)
+            : (float) collect($extraItems)->sum(fn ($item) => (float) ($item['amount'] ?? 0));
 
         $this->newPage();
 
@@ -110,9 +113,19 @@ class InvoicePdf
         $this->y -= 6;
 
         if ($invoice->orders->isEmpty()) {
-            $this->ensure(20);
-            $this->put('No items on this invoice.', 9, false, 50);
-            $this->y -= 16;
+            if ($extraItems === []) {
+                $this->ensure(20);
+                $this->put('No items on this invoice.', 9, false, 50);
+                $this->y -= 16;
+            }
+
+            foreach ($extraItems as $item) {
+                $this->ensure(20);
+                $this->put(Str::limit((string) ($item['description'] ?? 'Item'), 40), 9, true, 50);
+                $this->put('Service', 8, false, 260);
+                $this->putRight('$'.number_format((float) ($item['amount'] ?? 0), 2), 9);
+                $this->y -= 16;
+            }
         }
 
         foreach ($invoice->orders as $order) {

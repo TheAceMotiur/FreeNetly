@@ -52,10 +52,30 @@ class PlanController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, PolarClient $polar): RedirectResponse
     {
         $plan = HostingPlan::create($this->validated($request));
         Activity::log('plan.created', 'Created hosting plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
+
+        // A paid plan needs a Polar product so customers can pay for it.
+        if ((float) $plan->price > 0 && blank($plan->polar_product_id) && $polar->configured()) {
+            try {
+                $product = $polar->createProduct($plan->name, (float) $plan->price);
+                $id = is_string($product['id'] ?? null) ? $product['id'] : '';
+
+                if ($id !== '') {
+                    $plan->update(['polar_product_id' => $id]);
+                    Activity::log('plan.polar', 'Created Polar product for plan "'.$plan->name.'"', ['plan_id' => $plan->id]);
+
+                    return redirect()->route('admin.plans.index')
+                        ->with('status', 'Plan created. A monthly Polar product was created and linked, so customers can pay for it.');
+                }
+            } catch (IntegrationException $exception) {
+                return redirect()->route('admin.plans.edit', $plan)
+                    ->with('status', 'Plan created.')
+                    ->with('error', 'Polar could not create the product. '.$exception->getMessage().' Use the button on this page to try again.');
+            }
+        }
 
         return redirect()->route('admin.plans.index')->with('status', 'Plan created.');
     }

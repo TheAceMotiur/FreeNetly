@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\IntegrationException;
 use App\Models\HostingPlan;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Services\PolarClient;
 use App\Support\Activity;
 use App\Support\SubscriptionBilling;
 use App\Support\Tax;
@@ -44,7 +46,7 @@ class PlanChangeController extends Controller
         ]);
     }
 
-    public function apply(Request $request, Order $order): RedirectResponse
+    public function apply(Request $request, Order $order, PolarClient $polar): RedirectResponse
     {
         $this->authorizeOrder($request, $order);
 
@@ -106,8 +108,26 @@ class PlanChangeController extends Controller
                 ],
             ]);
 
-            return redirect()->route('invoices.show', $invoice)
-                ->with('status', 'Pay invoice '.$invoice->number.' to switch to '.$plan->name.'. The new plan starts when the invoice is paid.');
+            $message = 'Pay invoice '.$invoice->number.' to switch to '.$plan->name.'. The new plan starts when the invoice is paid.';
+
+            // Send the customer straight to Polar card checkout when it can pay.
+            if ($polar->configured() && $polar->productIdFor($invoice) !== null) {
+                try {
+                    $url = $polar->createCheckoutUrl(
+                        $invoice,
+                        route('invoices.show', $invoice).'?checkout_id={CHECKOUT_ID}',
+                        route('invoices.show', $invoice),
+                    );
+
+                    return redirect()->away($url);
+                } catch (IntegrationException $exception) {
+                    return redirect()->route('invoices.show', $invoice)
+                        ->with('status', $message)
+                        ->with('error', 'Polar could not start the card payment. '.$exception->getMessage().' Use the Pay with Polar button on the invoice to try again.');
+                }
+            }
+
+            return redirect()->route('invoices.show', $invoice)->with('status', $message);
         }
 
         // Downgrade: switch at the next renewal. Nothing is charged today.

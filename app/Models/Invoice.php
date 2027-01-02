@@ -25,6 +25,8 @@ class Invoice extends Model
     protected $fillable = [
         'user_id',
         'number',
+        'external_ref',
+        'meta',
         'amount',
         'discount',
         'coupon_code',
@@ -64,6 +66,7 @@ class Invoice extends Model
             'tax_amount' => 'decimal:2',
             'credited_at' => 'datetime',
             'dunning_stage' => 'integer',
+            'meta' => 'array',
         ];
     }
 

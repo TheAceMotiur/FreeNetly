@@ -99,6 +99,11 @@ class IntegrationController extends Controller
             'enabled' => InboundEmail::enabled(),
         ];
 
+        $billingApi = [
+            'base_url' => url('/api/v1/billing'),
+            'has_key' => trim((string) config('billing.api_key')) !== '',
+        ];
+
         return view('admin.integrations.index', [
             'panel' => $panel,
             'accounts' => $accounts,
@@ -106,6 +111,7 @@ class IntegrationController extends Controller
             'registrar' => $registrar,
             'polar' => $polarInfo,
             'inbound' => $inboundInfo,
+            'billingApi' => $billingApi,
         ]);
     }
 
@@ -328,6 +334,19 @@ class IntegrationController extends Controller
         Activity::log('integration.inbound_email', 'New inbound email webhook secret created.');
 
         return back()->with('status', 'New webhook secret created. Copy the webhook URL to your mail forwarding rule.');
+    }
+
+    public function generateBillingKey(): RedirectResponse
+    {
+        $plain = 'fnb_'.Str::random(48);
+
+        Settings::set('billing_api_key', $plain);
+        config(['billing.api_key' => $plain]);
+        Activity::log('integration.billing_api', 'New shared billing API key created.');
+
+        return back()
+            ->with('status', 'New shared billing API key created. Copy it now. It is not shown again.')
+            ->with('new_billing_key', $plain);
     }
 
     public function importTlds(NameSiloClient $namesilo, DomainTldImporter $importer): RedirectResponse

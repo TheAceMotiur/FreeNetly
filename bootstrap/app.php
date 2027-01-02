@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => \App\Http\Middleware\EnsureAdmin::class,
             'api-key' => \App\Http\Middleware\AuthenticateApiKey::class,
+            'billing-client' => \App\Http\Middleware\AuthenticateBillingClient::class,
         ]);
 
         $middleware->append(\App\Http\Middleware\NormalizeInternalUrls::class);

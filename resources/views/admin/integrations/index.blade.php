@@ -390,4 +390,52 @@
         If the original recipient address is lost, the ticket number in the subject is used instead.
     </p>
 </div>
+
+<div class="card" style="margin-top: 18px;" id="billing-api">
+    <div style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;">
+        <div>
+            <span class="eyebrow">Billing</span>
+            <h2 style="margin-top: 10px; font-size: 24px;">Shared billing API</h2>
+        </div>
+        @if ($billingApi['has_key'])
+            <span class="badge badge-active">Ready</span>
+        @else
+            <span class="badge badge-pending">Needs setup</span>
+        @endif
+    </div>
+
+    <p class="hint" style="margin-top: 12px;">
+        Other apps, such as OneNetly Billing, use this API to put invoices, payments and renewals in one place.
+        An invoice made here shows in the customer account on this site, can be paid with Polar, and follows the same email and overdue rules.
+    </p>
+
+    <dl class="kv" style="margin-top: 14px;">
+        <dt>Base URL</dt>
+        <dd class="mono muted" style="word-break: break-all;">{{ $billingApi['base_url'] }}</dd>
+        <dt>API key</dt>
+        <dd class="muted">{{ $billingApi['has_key'] ? 'Created' : 'Not created yet' }}</dd>
+    </dl>
+
+    @if (session('new_billing_key'))
+        <div class="card" style="margin-top: 14px; background: var(--surface-soft, #f7f7f8);">
+            <span class="eyebrow">New API key</span>
+            <p class="hint" style="margin-top: 8px;">Copy this key now. It is not shown again. Put it in the other app as the billing API key.</p>
+            <p class="mono" style="margin-top: 10px; word-break: break-all;">{{ session('new_billing_key') }}</p>
+        </div>
+    @endif
+
+    <form method="POST" action="{{ route('admin.integrations.billing.key') }}" style="margin-top: 12px;" onsubmit="return confirm('Make a new billing API key? The old key stops working at once.');">
+        @csrf
+        <button type="submit" class="btn btn-outline btn-sm">{{ $billingApi['has_key'] ? 'New API key' : 'Create API key' }}</button>
+    </form>
+
+    <p class="hint" style="margin-top: 14px;">
+        Send the key in the header <span class="mono">Authorization: Bearer &lt;key&gt;</span>.
+        Endpoints: <span class="mono">GET /ping</span>, <span class="mono">GET /invoices</span>, <span class="mono">POST /invoices</span>,
+        <span class="mono">GET /invoices/{number}</span>, <span class="mono">POST /invoices/{number}/paid</span>, <span class="mono">POST /invoices/{number}/checkout</span> (returns a Polar checkout link for an unpaid invoice) and <span class="mono">POST /invoices/{number}/cancel</span>.
+        For card payment, set the Polar access token, webhook secret and default product ID in the Polar card on this page. The webhook URL is the one shown there.
+        Post an invoice with <span class="mono">external_ref</span>, <span class="mono">customer.email</span> and <span class="mono">items</span> (a list of <span class="mono">description</span> and <span class="mono">amount</span>).
+        Post the same <span class="mono">external_ref</span> again to get the same invoice. No duplicate invoice is made.
+    </p>
+</div>
 @endsection

@@ -24,6 +24,7 @@ class Settings
         'mail_password',
         'polar_access_token',
         'polar_webhook_secret',
+        'billing_api_key',
     ];
 
     /**
@@ -47,6 +48,7 @@ class Settings
         'polar.fee_fixed' => 'polar_fee_fixed',
         'polar.non_us_fee_percent' => 'polar_non_us_fee_percent',
         'polar.include_non_us_fee' => 'polar_include_non_us_fee',
+        'billing.api_key' => 'billing_api_key',
         'domains.profit' => 'domain_profit',
         'mail.default' => 'mail_mailer',
         'mail.mailers.smtp.host' => 'mail_host',

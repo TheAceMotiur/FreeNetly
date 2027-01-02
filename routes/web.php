@@ -351,6 +351,7 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/integrations/namesilo/import-tlds', [IntegrationController::class, 'importTlds'])->name('integrations.namesilo.import-tlds');
     Route::post('/integrations/inbound-email', [IntegrationController::class, 'updateInbound'])->name('integrations.inbound.update');
     Route::post('/integrations/inbound-email/secret', [IntegrationController::class, 'generateInboundSecret'])->name('integrations.inbound.secret');
+    Route::post('/integrations/billing/key', [IntegrationController::class, 'generateBillingKey'])->name('integrations.billing.key');
 
     Route::get('/settings', [AdminSettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [AdminSettingsController::class, 'update'])->name('settings.update');
