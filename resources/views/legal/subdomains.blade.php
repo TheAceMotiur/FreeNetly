@@ -36,6 +36,8 @@
                 <a href="{{ route('hosting.index') }}" class="btn btn-outline">See hosting plans</a>
             </div>
         </div>
+
+        @include('partials.ad', ['slot' => 'banner'])
     </div>
 </section>
 @endsection

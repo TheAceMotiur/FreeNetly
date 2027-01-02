@@ -74,6 +74,7 @@ Route::get('/offers/{code}', [OfferController::class, 'show'])->name('offers.sho
 Route::get('/contact', [ContactController::class, 'show'])->name('contact.show');
 Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:6,1')->name('contact.send');
 Route::get('/status', [StatusController::class, 'index'])->name('status.index');
+Route::view('/privacy', 'legal.privacy')->name('privacy');
 Route::post('/status/subscribe', [StatusController::class, 'subscribe'])->middleware('throttle:10,1')->name('status.subscribe');
 Route::get('/status/unsubscribe/{token}', [StatusController::class, 'unsubscribe'])->name('status.unsubscribe');
 
@@ -86,6 +87,7 @@ Route::get('/free-subdomain-rules', [SubdomainReportController::class, 'rules'])
 // Search engine files
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
 Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
+Route::get('/ads.txt', [SeoController::class, 'adsTxt'])->name('seo.adstxt');
 
 // Polar payment webhook (signature checked in the controller)
 Route::post('/webhooks/polar', PolarWebhookController::class)->name('webhooks.polar');
@@ -391,5 +393,6 @@ Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
     Route::post('/settings/subdomains/check', [AdminSettingsController::class, 'checkSubdomains'])->name('settings.subdomains.check');
     Route::post('/settings/subdomains/wildcard', [AdminSettingsController::class, 'createWildcard'])->name('settings.subdomains.wildcard');
     Route::post('/settings/seo', [AdminSettingsController::class, 'updateSeo'])->name('settings.seo');
+    Route::post('/settings/ads', [AdminSettingsController::class, 'updateAds'])->name('settings.ads');
     Route::post('/settings/test', [AdminSettingsController::class, 'test'])->name('settings.test');
 });

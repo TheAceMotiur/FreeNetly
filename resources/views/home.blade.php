@@ -50,6 +50,8 @@
     </div>
 </section>
 
+@include('partials.ad', ['slot' => 'banner'])
+
 <section class="section" id="hosting">
     <div class="wrap">
         <div class="section-head">
@@ -116,6 +118,8 @@
         </div>
     </div>
 </section>
+
+@include('partials.ad', ['slot' => 'banner'])
 
 <section class="section" id="pricing">
     <div class="wrap">

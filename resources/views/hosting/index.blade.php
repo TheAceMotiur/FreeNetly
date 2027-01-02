@@ -167,6 +167,8 @@
     </section>
 @endif
 
+@include('partials.ad', ['slot' => 'banner'])
+
 <section class="section-tight">
     <div class="wrap">
         <div class="grid grid-3">
@@ -188,4 +190,6 @@
         </div>
     </div>
 </section>
+
+@include('partials.ad', ['slot' => 'banner'])
 @endsection

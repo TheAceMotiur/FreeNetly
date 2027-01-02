@@ -36,6 +36,8 @@
                 </div>
             @endforeach
 
+            @include('partials.ad', ['slot' => 'multiplex', 'format' => 'multiplex'])
+
             <div class="card">
                 <span class="eyebrow">More help</span>
                 <div class="form-actions" style="margin-top: 12px;">

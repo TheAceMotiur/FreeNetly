@@ -53,6 +53,8 @@
             @endforeach
         @endif
 
+        @include('partials.ad', ['slot' => 'banner'])
+
         <div class="card" style="margin-top: 10px;">
             <div class="cell-title">Still need help?</div>
             <p class="muted" style="font-size: 14px; margin-top: 8px;">Send us a message and our team will answer you.</p>

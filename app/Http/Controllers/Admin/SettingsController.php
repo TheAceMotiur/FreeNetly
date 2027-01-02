@@ -67,6 +67,13 @@ class SettingsController extends Controller
                 'bing_verification' => Settings::get('seo_bing_verification', ''),
                 'twitter_handle' => Settings::get('seo_twitter_handle', ''),
             ],
+            'ads' => [
+                'enabled' => Settings::get('adsense_enabled', '1') === '1',
+                'publisher_id' => \App\Support\Ads::publisherId(),
+                'slot_banner' => \App\Support\Ads::slot('banner'),
+                'slot_in_article' => \App\Support\Ads::slot('in_article'),
+                'slot_multiplex' => \App\Support\Ads::slot('multiplex'),
+            ],
         ]);
     }
 
@@ -368,6 +375,54 @@ class SettingsController extends Controller
         Activity::log('settings.updated', 'SEO settings saved.');
 
         return back()->with('status', 'SEO settings saved.');
+    }
+
+    /**
+     * Save the Google AdSense settings: on/off, publisher ID and ad unit slots.
+     */
+    public function updateAds(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'publisher_id' => ['nullable', 'string', 'max:40'],
+            'slot_banner' => ['nullable', 'string', 'max:30'],
+            'slot_in_article' => ['nullable', 'string', 'max:30'],
+            'slot_multiplex' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $publisher = strtolower(trim((string) ($data['publisher_id'] ?? '')));
+        $publisher = preg_replace('/^ca-/', '', $publisher) ?? $publisher;
+
+        if ($publisher !== '' && preg_match('/^(pub-)?\d{10,20}$/', $publisher) !== 1) {
+            return back()->withInput()->withErrors(['publisher_id' => 'Paste the AdSense publisher ID, like ca-pub-1234567890123456.']);
+        }
+
+        if (preg_match('/^\d{10,20}$/', $publisher) === 1) {
+            $publisher = 'pub-'.$publisher;
+        }
+
+        $slots = [];
+
+        foreach (['banner', 'in_article', 'multiplex'] as $name) {
+            $value = trim((string) ($data['slot_'.$name] ?? ''));
+
+            if ($value !== '' && preg_match('/^\d{5,20}$/', $value) !== 1) {
+                return back()->withInput()->withErrors(['slot_'.$name => 'Paste only the numbers of the ad unit slot ID.']);
+            }
+
+            $slots[$name] = $value;
+        }
+
+        // A dash means "turned off": it stops the config default from coming back.
+        Settings::set('adsense_enabled', $request->boolean('enabled') ? '1' : '0');
+        Settings::set('adsense_publisher_id', $publisher === '' ? '-' : $publisher);
+
+        foreach ($slots as $name => $value) {
+            Settings::set('adsense_slot_'.$name, $value === '' ? '-' : $value);
+        }
+
+        Activity::log('settings.updated', 'AdSense settings saved ('.($publisher === '' ? 'off' : $publisher).').');
+
+        return back()->with('status', 'AdSense settings saved.');
     }
 
     public function test(Request $request): RedirectResponse

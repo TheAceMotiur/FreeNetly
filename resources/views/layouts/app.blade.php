@@ -101,6 +101,14 @@
         <script type="application/ld+json">{!! \App\Support\Seo::json([\App\Support\Seo::organization(), \App\Support\Seo::website()]) !!}</script>
     @endif
     @stack('jsonld')
+    @php
+        $isAdPage = request()->routeIs(...\App\Support\Ads::CONTENT_ROUTES);
+        $adsenseClient = \App\Support\Ads::shouldShow($isAdPage) ? \App\Support\Ads::client() : '';
+    @endphp
+    @if ($adsenseClient !== '')
+        <meta name="google-adsense-account" content="{{ $adsenseClient }}">
+        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ $adsenseClient }}" crossorigin="anonymous"></script>
+    @endif
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -116,7 +124,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=11">
+    <link rel="stylesheet" href="/css/app.css?v=12">
 </head>
 <body>
     <header class="site-header">
@@ -298,6 +306,7 @@
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
                         <li><a href="{{ route('status.index') }}">System status</a></li>
                         <li><a href="{{ route('contact.show') }}">Contact</a></li>
+                        <li><a href="{{ route('privacy') }}">Privacy policy</a></li>
                         <li><a href="{{ route('subdomains.rules') }}">Free subdomain rules</a></li>
                         <li><a href="{{ route('subdomains.report') }}">Report abuse</a></li>
                     </ul>

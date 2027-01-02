@@ -44,6 +44,22 @@ class SeoController extends Controller
         ]);
     }
 
+    /**
+     * ads.txt for Google AdSense: who may sell ad space on this site.
+     */
+    public function adsTxt(): Response
+    {
+        $lines = \App\Support\Ads::adsTxtLines();
+
+        if ($lines === []) {
+            abort(404);
+        }
+
+        return response(implode("\n", $lines)."\n", 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+        ]);
+    }
+
     public function sitemap(): Response
     {
         $urls = [];

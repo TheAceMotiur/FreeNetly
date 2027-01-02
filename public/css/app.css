@@ -2024,3 +2024,27 @@ p {
     font-family: 'JetBrains Mono', monospace;
     color: var(--text, #f5f5f5);
 }
+
+/* Google AdSense slots */
+.ad-slot {
+    width: 100%;
+    max-width: 970px;
+    margin: 26px auto;
+    padding: 0 18px;
+    box-sizing: border-box;
+    text-align: center;
+}
+
+.ad-slot .ad-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted, #9ca3af);
+}
+
+.ad-slot .adsbygoogle {
+    width: 100%;
+    min-height: 90px;
+}

@@ -40,6 +40,10 @@
             <p class="hint" style="margin-top: 22px;">Last updated {{ $article->updated_at->format('M j, Y') }}</p>
         </div>
 
+        <div style="max-width: 820px;">
+            @include('partials.ad', ['slot' => 'in_article', 'format' => 'in_article'])
+        </div>
+
         <div class="card" style="max-width: 820px; margin-top: 16px;">
             <div class="cell-title">Was this article helpful?</div>
             @if ($totalVotes > 0)
@@ -73,6 +77,10 @@
                 </div>
             </div>
         @endif
+
+        <div style="max-width: 820px;">
+            @include('partials.ad', ['slot' => 'multiplex', 'format' => 'multiplex'])
+        </div>
     </div>
 </section>
 @endsection

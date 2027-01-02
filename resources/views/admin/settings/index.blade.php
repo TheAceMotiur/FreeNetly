@@ -306,6 +306,53 @@
     </ol>
 </div>
 
+<div class="card" style="margin-bottom: 18px;">
+    <span class="eyebrow">AdSense</span>
+    <h2 style="margin-top: 14px; font-size: 24px;">Google ads on the website</h2>
+    <p class="hint" style="margin-top: 10px;">
+        Ads show only on public pages with content: home, hosting, domains, help center, FAQ and the subdomain rules. They never show on cart, checkout, login, dashboard, invoices, tickets or admin pages. Staff and signed-in customers with an active paid hosting plan do not see ads. The Free plan still sees ads. Auto ads for <span class="mono">freenetly.com</span> is turned on in AdSense, so Google also picks extra places.
+    </p>
+
+    <form method="POST" action="{{ route('admin.settings.ads') }}" style="margin-top: 18px;">
+        @csrf
+        <div class="form-grid">
+            <div class="field full">
+                <label class="check">
+                    <input type="checkbox" name="enabled" value="1" @checked(old('enabled', $ads['enabled']))>
+                    Show ads on the website
+                </label>
+            </div>
+            <div class="field full">
+                <label for="adsense_publisher_id">AdSense publisher ID</label>
+                <input class="input" id="adsense_publisher_id" name="publisher_id" type="text" value="{{ old('publisher_id', $ads['publisher_id']) }}" maxlength="40" placeholder="ca-pub-1234567890123456">
+                <p class="hint">From AdSense &rarr; Account &rarr; Settings &rarr; Account information. The ads.txt file is ready at <a href="{{ route('seo.adstxt') }}" style="text-decoration: underline;" target="_blank">{{ route('seo.adstxt') }}</a>. Leave the field empty to turn all ads off.</p>
+                @error('publisher_id') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="adsense_slot_banner">Display banner ad unit ID</label>
+                <input class="input" id="adsense_slot_banner" name="slot_banner" type="text" value="{{ old('slot_banner', $ads['slot_banner']) }}" maxlength="30" placeholder="1234567890">
+                <p class="hint">Responsive banner on home, hosting, domains, help center and rules pages.</p>
+                @error('slot_banner') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="adsense_slot_in_article">In-article ad unit ID</label>
+                <input class="input" id="adsense_slot_in_article" name="slot_in_article" type="text" value="{{ old('slot_in_article', $ads['slot_in_article']) }}" maxlength="30" placeholder="1234567890">
+                <p class="hint">Inside each help article, after the text.</p>
+                @error('slot_in_article') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+            <div class="field">
+                <label for="adsense_slot_multiplex">Multiplex ad unit ID</label>
+                <input class="input" id="adsense_slot_multiplex" name="slot_multiplex" type="text" value="{{ old('slot_multiplex', $ads['slot_multiplex']) }}" maxlength="30" placeholder="1234567890">
+                <p class="hint">Recommendation grid at the end of help articles and the FAQ.</p>
+                @error('slot_multiplex') <p class="error-text">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-light">Save AdSense settings</button>
+        </div>
+    </form>
+</div>
+
 <div class="card">
     <span class="eyebrow">Check</span>
     <h2 style="margin-top: 14px; font-size: 24px;">Send a test email</h2>
