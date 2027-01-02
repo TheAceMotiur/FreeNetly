@@ -2048,3 +2048,21 @@ p {
     width: 100%;
     min-height: 90px;
 }
+
+/* In-feed ad card: fits a card grid (help center, plan list) */
+.ad-slot-card {
+    margin: 0;
+    max-width: none;
+    padding: 18px;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    background: var(--surface);
+    border: 1px solid var(--border-soft, var(--border));
+    border-radius: var(--radius);
+}
+
+.plans .ad-slot-card {
+    grid-column: 1 / -1;
+}

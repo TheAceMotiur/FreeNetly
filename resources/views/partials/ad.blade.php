@@ -7,7 +7,7 @@
     $adFormat = $format ?? 'display';
 @endphp
 @if ($adShow)
-    <div class="ad-slot" role="complementary" aria-label="Advertisement">
+    <div class="ad-slot {{ ! empty($card) ? 'ad-slot-card' : '' }}" role="complementary" aria-label="Advertisement">
         <span class="ad-label">Advertisement</span>
         @if ($adFormat === 'in_article')
             <ins class="adsbygoogle ad-in-article"

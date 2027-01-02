@@ -124,7 +124,7 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <link rel="stylesheet" href="/css/app.css?v=12">
+    <link rel="stylesheet" href="/css/app.css?v=13">
 </head>
 <body>
     <header class="site-header">
@@ -277,6 +277,8 @@
                     <ul>
                         <li><a href="{{ route('hosting.index') }}">Web hosting</a></li>
                         <li><a href="{{ route('domains.index') }}">Domain names</a></li>
+                        <li><a href="{{ route('compare') }}">Free vs paid hosting</a></li>
+                        <li><a href="{{ route('showcase.index') }}">Showcase</a></li>
                         <li><a href="{{ route('kb.index') }}">Help center</a></li>
                         <li><a href="{{ route('faq.index') }}">FAQ</a></li>
                         <li><a href="{{ route('home') }}#features">Features</a></li>

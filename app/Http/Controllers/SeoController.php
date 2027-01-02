@@ -78,6 +78,8 @@ class SeoController extends Controller
         $add(route('domains.index'), 'weekly', '0.9');
         $add(route('kb.index'), 'weekly', '0.7');
         $add(route('faq.index'), 'monthly', '0.7');
+        $add(route('compare'), 'monthly', '0.8');
+        $add(route('showcase.index'), 'daily', '0.6');
         $add(route('status.index'), 'daily', '0.5');
         $add(route('contact.show'), 'monthly', '0.4');
 

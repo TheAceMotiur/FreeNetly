@@ -56,6 +56,7 @@ use App\Http\Controllers\PolarWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RefundController;
 use App\Http\Controllers\SeoController;
+use App\Http\Controllers\ShowcaseController;
 use App\Http\Controllers\StatusController;
 use App\Http\Controllers\SubdomainController;
 use App\Http\Controllers\SubdomainReportController;
@@ -75,6 +76,8 @@ Route::get('/contact', [ContactController::class, 'show'])->name('contact.show')
 Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:6,1')->name('contact.send');
 Route::get('/status', [StatusController::class, 'index'])->name('status.index');
 Route::view('/privacy', 'legal.privacy')->name('privacy');
+Route::get('/showcase', [ShowcaseController::class, 'index'])->name('showcase.index');
+Route::view('/freenetly-vs-paid-hosting', 'compare')->name('compare');
 Route::post('/status/subscribe', [StatusController::class, 'subscribe'])->middleware('throttle:10,1')->name('status.subscribe');
 Route::get('/status/unsubscribe/{token}', [StatusController::class, 'unsubscribe'])->name('status.unsubscribe');
 
@@ -145,6 +148,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/hosting-accounts/{account}/domain/remove', [SubdomainController::class, 'remove'])->middleware('throttle:10,1')->name('hosting.domain.remove');
 
     Route::post('/hosting/{plan}/order', [HostingController::class, 'order'])->name('hosting.order');
+    Route::post('/hosting/{order}/showcase', [ShowcaseController::class, 'toggle'])->name('showcase.toggle');
     Route::get('/hosting/{order}/change', [PlanChangeController::class, 'show'])->name('hosting.change');
     Route::post('/hosting/{order}/change', [PlanChangeController::class, 'apply'])->name('hosting.change.apply');
     Route::post('/hosting/{order}/change/cancel', [PlanChangeController::class, 'cancelPending'])->name('hosting.change.cancel');

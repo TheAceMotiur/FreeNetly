@@ -27,6 +27,13 @@
 
 <section class="section">
     <div class="wrap">
+        @if ($isFreeUser ?? false)
+            <div class="card" style="margin-bottom: 18px; max-width: 760px;">
+                <span class="cell-title">You are on the Free plan.</span>
+                <p class="hint" style="margin-top: 4px;">The Free plan is ad supported. Paid plans hide ads for you and add more resources for your site. Compare the plans below and upgrade when you are ready.</p>
+            </div>
+        @endif
+
         @if ($plans->isEmpty())
             <div class="card empty">No hosting plans are published yet. Check back soon.</div>
         @else
@@ -34,6 +41,7 @@
                 @foreach ($plans as $plan)
                     @include('partials.plan-card')
                 @endforeach
+                @include('partials.ad', ['slot' => 'banner', 'card' => true])
             </div>
         @endif
 

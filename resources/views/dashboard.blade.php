@@ -50,6 +50,20 @@
             </div>
         @endif
 
+        @if ($freeUserPitch ?? false)
+            <div class="card" style="margin-top: 20px; max-width: 720px;">
+                <span class="eyebrow">Free plan · ad supported</span>
+                <div class="cell-title" style="margin-top: 8px;">Remove ads with a paid plan</div>
+                <p class="hint" style="margin-top: 6px;">The Free plan shows ads on FreeNetly pages. Paid plans hide all ads for you, allow more free subdomains and come with more resources for your site.</p>
+                <div class="form-actions" style="margin-top: 12px;">
+                    <a href="{{ route('hosting.index') }}" class="btn btn-light btn-sm">See paid plans</a>
+                    @if ($freeUpgradeOrder ?? null)
+                        <a href="{{ route('hosting.change', $freeUpgradeOrder) }}" class="btn btn-outline btn-sm">Upgrade this site</a>
+                    @endif
+                </div>
+            </div>
+        @endif
+
         @if ($announcements->isNotEmpty())
             <div style="margin-top: 20px; max-width: 720px;">
                 @foreach ($announcements as $announcement)
@@ -409,6 +423,12 @@
                                             <a href="{{ route('hosting.change', $accountOrder) }}" class="btn btn-outline btn-sm">{{ $accountIsFree ? 'Upgrade plan' : 'Change plan' }}</a>
                                         @endif
                                         <a href="{{ route('hosting.domain.edit', $account) }}" class="btn btn-outline btn-sm">Domain</a>
+                                        @if ($accountOrder && \App\Support\Subdomains::isSubdomain((string) $accountOrder->domain))
+                                            <form method="POST" action="{{ route('showcase.toggle', $accountOrder) }}" style="display: inline;">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline btn-sm">{{ ! empty($accountOrder->meta['showcase']) ? 'Remove from showcase' : 'List on showcase' }}</button>
+                                            </form>
+                                        @endif
                                         <a href="{{ route('tickets.create') }}" class="btn btn-outline btn-sm">Support</a>
                                     </div>
                                 </td>

@@ -15,7 +15,7 @@
                 <div class="form-grid">
                     <div class="field full">
                         <label for="domain">Subdomain to report</label>
-                        <input id="domain" type="text" name="domain" value="{{ old('domain') }}" class="input" placeholder="mysite.{{ $bases[0] ?? 'netly.im' }}" maxlength="253" required autocomplete="off">
+                        <input id="domain" type="text" name="domain" value="{{ old('domain', request('domain')) }}" class="input" placeholder="mysite.{{ $bases[0] ?? 'netly.im' }}" maxlength="253" required autocomplete="off">
                         @error('domain') <p class="error-text">{{ $message }}</p> @enderror
                     </div>
                     <div class="field full">

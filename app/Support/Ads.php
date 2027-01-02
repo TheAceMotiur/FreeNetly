@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\HostingPlan;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -28,7 +29,37 @@ class Ads
         'kb.show',
         'faq.index',
         'subdomains.rules',
+        'showcase.index',
+        'compare',
     ];
+
+    /**
+     * True when the user is signed in on the Free plan with no paid plan.
+     * Used for the "remove ads with a paid plan" note.
+     */
+    public static function isFreePlanUser(?User $user): bool
+    {
+        if ($user === null || $user->isStaff() || self::hasPaidPlan((int) $user->id)) {
+            return false;
+        }
+
+        $freePlanIds = HostingPlan::query()
+            ->where('price', '<=', 0)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($freePlanIds === []) {
+            return false;
+        }
+
+        return Order::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'hosting')
+            ->where('status', 'active')
+            ->whereIn('hosting_plan_id', $freePlanIds)
+            ->exists();
+    }
 
     /**
      * Saved publisher ID as pub-123... (from settings, config or env).

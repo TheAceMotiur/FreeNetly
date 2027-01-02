@@ -118,8 +118,19 @@ class DashboardController extends Controller
             $panelUrl = is_string($host) && $host !== '' ? 'https://'.$host.':2083' : '';
         }
 
+        // The Free plan is ad supported. Paid plans hide ads for the customer.
+        $freeUserPitch = \App\Support\Ads::isFreePlanUser($user);
+        $freeUpgradeOrder = $freeUserPitch
+            ? $orders->first(fn (Order $order) => $order->type === 'hosting'
+                && $order->status === 'active'
+                && empty($order->meta['renewal'])
+                && in_array((int) $order->hosting_plan_id, $freePlanIds, true))
+            : null;
+
         return view('dashboard', [
             'orders' => $orders,
+            'freeUserPitch' => $freeUserPitch,
+            'freeUpgradeOrder' => $freeUpgradeOrder,
             'panelUrl' => $panelUrl,
             'domains' => $domains,
             'hostingAccounts' => $hostingAccounts,

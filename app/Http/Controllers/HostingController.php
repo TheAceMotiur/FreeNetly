@@ -11,11 +11,12 @@ use Illuminate\View\View;
 
 class HostingController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
         return view('hosting.index', [
             'plans' => HostingPlan::active()->get(),
             'addons' => Addon::active()->get(),
+            'isFreeUser' => \App\Support\Ads::isFreePlanUser($request->user()),
         ]);
     }
 
