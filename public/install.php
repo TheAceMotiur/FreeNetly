@@ -31,7 +31,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
-const INSTALLER_VERSION = '1.0.0';
+const INSTALLER_VERSION = '1.1.0';
 
 // The app root can be the parent folder (public/ inside the app) or the same
 // folder as this file (all files inside the addon domain folder).
@@ -549,7 +549,14 @@ function currentInstallAdmin(string $basePath): ?array
     return null;
 }
 
-function writeLock(string $lockPath): void
+function composerLockHash(string $basePath): string
+{
+    $file = $basePath.'/composer.lock';
+
+    return is_file($file) ? (string) sha1_file($file) : '';
+}
+
+function writeLock(string $lockPath, ?string $basePath = null): void
 {
     $previous = [];
 
@@ -563,12 +570,66 @@ function writeLock(string $lockPath): void
         'installed_at' => $previous['installed_at'] ?? $now,
         'updated_at' => $now,
         'installer_version' => INSTALLER_VERSION,
+        'composer_lock' => $basePath !== null ? composerLockHash($basePath) : ($previous['composer_lock'] ?? ''),
+        'php' => PHP_VERSION,
     ];
 
     @mkdir(dirname($lockPath), 0775, true);
 
     if (@file_put_contents($lockPath, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n", LOCK_EX) === false) {
         throw new RuntimeException('Cannot write storage/app/installed.lock.');
+    }
+}
+
+function hasPublicStorageLink(string $basePath): bool
+{
+    $link = $basePath.'/public/storage';
+
+    return is_link($link) || is_dir($link);
+}
+
+/**
+ * Make public/storage point to storage/app/public so uploaded files can be
+ * served. Returns a short status line for the update log.
+ */
+function ensureStorageLink(string $basePath): string
+{
+    if (hasPublicStorageLink($basePath)) {
+        return 'public/storage link is already there.';
+    }
+
+    try {
+        \Illuminate\Support\Facades\Artisan::call('storage:link');
+    } catch (Throwable) {
+        // Fall back to a plain symlink when the artisan command is blocked.
+    }
+
+    if (! hasPublicStorageLink($basePath)) {
+        @symlink($basePath.'/storage/app/public', $basePath.'/public/storage');
+    }
+
+    return hasPublicStorageLink($basePath)
+        ? 'public/storage link is created.'
+        : 'Could not create public/storage. Ask your host to allow symlinks, or run php artisan storage:link.';
+}
+
+/**
+ * Count database migrations that are not applied yet. Null when it cannot be checked.
+ */
+function pendingMigrationCount(string $basePath): ?int
+{
+    if (! bootedApp($basePath)) {
+        return null;
+    }
+
+    try {
+        $migrator = app('migrator');
+        $files = array_keys($migrator->getMigrationFiles(database_path('migrations')));
+        $ran = $migrator->getRepository()->getRan();
+
+        return count(array_diff($files, $ran));
+    } catch (Throwable) {
+        return null;
     }
 }
 
@@ -590,6 +651,7 @@ function requirementChecks(string $basePath, string $envPath): array
     return $checks + [
         '.env file is writable' => is_file($envPath) ? is_writable($envPath) : is_writable($basePath),
         'storage/ and storage/app/ are writable' => is_writable($basePath.'/storage') && is_writable($basePath.'/storage/app'),
+        'storage/logs/ and storage/framework/ are writable' => is_writable($basePath.'/storage/logs') && is_writable($basePath.'/storage/framework') && is_writable($basePath.'/storage/framework/views'),
         'bootstrap/cache/ is writable' => is_writable($basePath.'/bootstrap/cache'),
         'PDO driver for SQLite or MySQL' => extension_loaded('pdo_sqlite') || extension_loaded('pdo_mysql'),
     ];
@@ -608,10 +670,17 @@ function validateDetails(array $input, bool $updating): array
     $appUrl = rtrim(trim((string) ($input['app_url'] ?? '')), '/');
     $freenetlyUrl = rtrim(trim((string) ($input['freenetly_url'] ?? '')), '/');
     $freenetlyToken = trim((string) ($input['freenetly_token'] ?? ''));
+    $freenetlyUsername = trim((string) ($input['freenetly_username'] ?? ''));
+    $freenetlyPassword = (string) ($input['freenetly_password'] ?? '');
+    $freenetlyInsecure = ! empty($input['freenetly_insecure']);
     $nsKey = trim((string) ($input['namesilo_api_key'] ?? ''));
     $nsEnv = trim((string) ($input['namesilo_env'] ?? 'sandbox'));
     $ns1 = trim((string) ($input['namesilo_ns1'] ?? ''));
     $ns2 = trim((string) ($input['namesilo_ns2'] ?? ''));
+    $subdomainEnabled = ! empty($input['subdomain_enabled']);
+    $subdomainBasesRaw = trim((string) ($input['subdomain_bases'] ?? ''));
+    $subdomainIp = trim((string) ($input['subdomain_hosting_ip'] ?? ''));
+    $subdomainBases = [];
 
     if ($siteName === '' || mb_strlen($siteName) > 80) {
         $errors[] = 'Site name is required and must be 80 characters or fewer.';
@@ -623,6 +692,34 @@ function validateDetails(array $input, bool $updating): array
 
     if ($freenetlyUrl !== '' && ! isHttpUrl($freenetlyUrl)) {
         $errors[] = 'FreeNetly URL must be a valid http(s) address, or empty.';
+    }
+
+    if (($freenetlyUsername !== '' || $freenetlyPassword !== '') && ($freenetlyUsername === '' || $freenetlyPassword === '')) {
+        $errors[] = 'Add both the panel username and the panel password, or leave both empty.';
+    }
+
+    if ($subdomainBasesRaw !== '') {
+        foreach (preg_split('/[\s,]+/', strtolower($subdomainBasesRaw)) ?: [] as $base) {
+            $base = trim((string) $base, " .\t\n\r\0\x0B");
+
+            if ($base === '') {
+                continue;
+            }
+
+            if (! str_contains($base, '.') || ! isHostname($base)) {
+                $errors[] = 'Free subdomain base "'.$base.'" is not a domain name. Use a name like netly.im, one per line or with commas.';
+            } else {
+                $subdomainBases[] = $base;
+            }
+        }
+    }
+
+    if ($subdomainEnabled && $subdomainBases === []) {
+        $errors[] = 'Add at least one base domain for free subdomains, for example netly.im, or turn free subdomains off.';
+    }
+
+    if ($subdomainIp !== '' && ! filter_var($subdomainIp, FILTER_VALIDATE_IP)) {
+        $errors[] = 'Hosting server IP for free subdomains must be an IP address like 66.29.148.193, or empty.';
     }
 
     if (! in_array($nsEnv, ['sandbox', 'live'], true)) {
@@ -647,6 +744,22 @@ function validateDetails(array $input, bool $updating): array
     if ($freenetlyToken !== '') {
         $values['FREENETLY_TOKEN'] = $freenetlyToken;
     }
+
+    if ($freenetlyUsername !== '') {
+        $values['FREENETLY_USERNAME'] = $freenetlyUsername;
+    }
+
+    if ($freenetlyPassword !== '') {
+        $values['FREENETLY_PASSWORD'] = $freenetlyPassword;
+    }
+
+    if ($freenetlyInsecure) {
+        $values['FREENETLY_INSECURE'] = 'true';
+    }
+
+    $values['SUBDOMAIN_ENABLED'] = $subdomainEnabled ? 'true' : 'false';
+    $values['SUBDOMAIN_BASES'] = $subdomainBases !== [] ? implode(',', array_values(array_unique($subdomainBases))) : null;
+    $values['SUBDOMAIN_HOSTING_IP'] = $subdomainIp !== '' ? $subdomainIp : null;
 
     if ($nsKey !== '') {
         $values['NAMESILO_API_KEY'] = $nsKey;
@@ -843,7 +956,9 @@ if (! $isInstalled) {
 
                     \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
 
-                    if (\App\Models\HostingPlan::count() === 0) {
+                    // The fresh migration adds only the Free plan. Add the paid
+                    // default plans too, but never overwrite plans that exist.
+                    if (\App\Models\HostingPlan::count() < 2) {
                         \Illuminate\Support\Facades\Artisan::call('db:seed', [
                             '--class' => \Database\Seeders\PlansSeeder::class,
                             '--force' => true,
@@ -853,6 +968,8 @@ if (! $isInstalled) {
                     // Make PHP Mail the active mailer also when an old saved
                     // setting pointed to SMTP or Log. Email works at once.
                     \App\Support\Settings::set('mail_mailer', 'phpmail');
+
+                    ensureStorageLink($basePath);
 
                     \Illuminate\Support\Facades\Artisan::call('optimize:clear');
 
@@ -864,7 +981,7 @@ if (! $isInstalled) {
                     $admin->email_verified_at = now();
                     $admin->save();
 
-                    writeLock($lockPath);
+                    writeLock($lockPath, $basePath);
 
                     $installedNow = true;
                 } catch (Throwable $exception) {
@@ -900,6 +1017,8 @@ if (! $isInstalled) {
                 <dd class="mono"><?= $oldValue('admin_email') ?></dd>
                 <dt>Email</dt>
                 <dd>PHP Mail is on. Emails go out with the mail function of your server. You can change this later in Admin → Settings.</dd>
+                <dt>Free subdomains</dt>
+                <dd>In Admin → Settings → Free subdomains, check the base domain and hosting IP. Add the wildcard DNS record (type A, host *, value = hosting IP) at your DNS provider, then click <b>Check DNS and SSL now</b>. Add every hosting server in Admin → Servers to use quotas.</dd>
                 <dt>Updater</dt>
                 <dd>Open <span class="mono"><?= e($self) ?></span> and log in with the admin email and password.</dd>
                 <dt>Lock file</dt>
@@ -912,9 +1031,9 @@ if (! $isInstalled) {
         </div>
     <?php else: ?>
         <div class="install-head">
-            <span class="eyebrow">FreeNetly installer · First run</span>
+            <span class="eyebrow">FreeNetly installer · First run · v<?= e(INSTALLER_VERSION) ?></span>
             <h1>Set up your site.</h1>
-            <p>Fill the details below. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans and creates your admin account.</p>
+            <p>Fill the details below. The installer runs Composer for the PHP packages, writes <span class="mono">.env</span>, runs the database migrations, adds the default hosting plans, creates the storage link and creates your admin account.</p>
         </div>
 
         <?php if ($flashes): ?>
@@ -1036,16 +1155,55 @@ if (! $isInstalled) {
             </div>
 
             <div class="install-card">
+                <h2>Free subdomains (optional)</h2>
+                <p class="hint" style="margin-bottom: 16px;">Customers can pick a free subdomain under your base domain, for example mysite.netly.im, instead of their own domain. You can change this later in Admin → Settings → Free subdomains.</p>
+                <div class="install-grid">
+                    <div class="field full">
+                        <label class="check">
+                            <input type="checkbox" name="subdomain_enabled" value="1" <?= array_key_exists('site_name', $_POST) ? (! empty($_POST['subdomain_enabled']) ? 'checked' : '') : 'checked' ?>>
+                            Offer free subdomains on the website
+                        </label>
+                    </div>
+                    <div class="field">
+                        <label for="subdomain_bases">Base domains</label>
+                        <input class="input" id="subdomain_bases" name="subdomain_bases" type="text" maxlength="1000" placeholder="netly.im" value="<?= $oldValue('subdomain_bases', 'netly.im') ?>">
+                        <p class="hint">One domain, or more separated by commas. Each domain must be yours and use Spaceship DNS.</p>
+                    </div>
+                    <div class="field">
+                        <label for="subdomain_hosting_ip">Hosting server IP</label>
+                        <input class="input" id="subdomain_hosting_ip" name="subdomain_hosting_ip" type="text" maxlength="45" placeholder="66.29.148.193" value="<?= $oldValue('subdomain_hosting_ip') ?>">
+                        <p class="hint">The wildcard A record (*) must point to this IP. Leave empty to use 66.29.148.193.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="install-card">
                 <h2>Integrations (optional)</h2>
-                <p class="hint" style="margin-bottom: 16px;">You can add these now or later in the admin panel (Integrations).</p>
+                <p class="hint" style="margin-bottom: 16px;">You can add these now or later in the admin panel (Integrations and Servers).</p>
                 <div class="install-grid">
                     <div class="field">
-                        <label for="freenetly_url">FreeNetly panel URL</label>
+                        <label for="freenetly_url">FreeNetly / WHM panel URL</label>
                         <input class="input" id="freenetly_url" name="freenetly_url" type="url" placeholder="https://panel.example.com:2087" value="<?= $oldValue('freenetly_url') ?>">
                     </div>
                     <div class="field">
-                        <label for="freenetly_token">FreeNetly API token</label>
+                        <label for="freenetly_token">FreeNetly API token (optional)</label>
                         <input class="input" id="freenetly_token" name="freenetly_token" type="password" placeholder="fn_...">
+                        <p class="hint">Used for the FreeNetly API. WHM uses the username and password below.</p>
+                    </div>
+                    <div class="field">
+                        <label for="freenetly_username">WHM / panel username</label>
+                        <input class="input" id="freenetly_username" name="freenetly_username" type="text" maxlength="100" placeholder="root" value="<?= $oldValue('freenetly_username') ?>">
+                    </div>
+                    <div class="field">
+                        <label for="freenetly_password">WHM / panel password</label>
+                        <input class="input" id="freenetly_password" name="freenetly_password" type="password" placeholder="Your WHM password">
+                    </div>
+                    <div class="field full">
+                        <label class="check">
+                            <input type="checkbox" name="freenetly_insecure" value="1" <?= ! empty($_POST['freenetly_insecure']) ? 'checked' : '' ?>>
+                            Allow a self-signed certificate on the panel
+                        </label>
+                        <p class="hint">Tick this only when the panel URL gives a certificate warning.</p>
                     </div>
                     <div class="field">
                         <label for="namesilo_api_key">NameSilo API key</label>
@@ -1142,7 +1300,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirectSelf($self);
     }
 
-    if ($action === 'run_update') {
+    $migrateOnly = $action === 'run_migrations';
+
+    if ($action === 'run_update' || $migrateOnly) {
         @set_time_limit(900);
         @ignore_user_abort(true);
 
@@ -1167,8 +1327,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         pageStart('Updating', $baseUrl);
         ?>
         <div class="install-head">
-            <span class="eyebrow">FreeNetly installer · Update</span>
-            <h1>Running the update.</h1>
+            <span class="eyebrow">FreeNetly installer · <?= $migrateOnly ? 'Database migrations' : 'Update' ?></span>
+            <h1><?= $migrateOnly ? 'Applying database migrations.' : 'Running the update.' ?></h1>
             <p>The commands run one by one. The output shows below as it comes.</p>
         </div>
 
@@ -1177,7 +1337,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <pre class="cmd-log"><?php
 
         try {
-            if (! is_file($basePath.'/vendor/autoload.php')) {
+            if (version_compare(PHP_VERSION, '8.3.0', '<')) {
+                throw new RuntimeException('PHP 8.3 or newer is needed for this version of FreeNetly. This server runs PHP '.PHP_VERSION.'.');
+            }
+
+            $savedLock = json_decode((string) @file_get_contents($lockPath), true);
+            $savedComposerHash = is_array($savedLock) ? (string) ($savedLock['composer_lock'] ?? '') : '';
+            $currentComposerHash = composerLockHash($basePath);
+            $needsComposer = ! is_file($basePath.'/vendor/autoload.php')
+                || ($currentComposerHash !== '' && $currentComposerHash !== $savedComposerHash);
+
+            if (! $migrateOnly && $needsComposer) {
                 $log('$ composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader --no-progress');
                 $output = installComposer($basePath);
 
@@ -1190,11 +1360,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             bootLaravel($basePath);
 
-            $log('$ php artisan optimize:clear');
-            \Illuminate\Support\Facades\Artisan::call('optimize:clear');
-            $output = trim(\Illuminate\Support\Facades\Artisan::output());
-            $log($output !== '' ? $output : 'Done.');
-            $log('');
+            if (! $migrateOnly) {
+                $log('$ php artisan optimize:clear');
+                \Illuminate\Support\Facades\Artisan::call('optimize:clear');
+                $output = trim(\Illuminate\Support\Facades\Artisan::output());
+                $log($output !== '' ? $output : 'Done.');
+                $log('');
+            }
 
             $log('$ php artisan migrate --force');
             \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
@@ -1202,22 +1374,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $log($output !== '' ? $output : 'Nothing to migrate.');
             $log('');
 
-            $log('Set the mailer to PHP Mail (phpmail).');
-            \App\Support\Settings::set('mail_mailer', 'phpmail');
+            if (! $migrateOnly) {
+                $log('$ php artisan storage:link');
+                $log(ensureStorageLink($basePath));
+                $log('');
 
-            try {
-                $exampleContent = is_file($envExamplePath) ? (string) file_get_contents($envExamplePath) : '';
-                envSet($envPath, $exampleContent, ['MAIL_MAILER' => 'phpmail']);
-                clearConfigCache($basePath);
-                $log('Updated MAIL_MAILER in .env.');
-            } catch (Throwable $exception) {
-                $log('Could not update .env (the saved setting still uses PHP Mail): '.$exception->getMessage());
+                $log('Set the mailer to PHP Mail (phpmail).');
+                \App\Support\Settings::set('mail_mailer', 'phpmail');
+
+                try {
+                    $exampleContent = is_file($envExamplePath) ? (string) file_get_contents($envExamplePath) : '';
+                    envSet($envPath, $exampleContent, ['MAIL_MAILER' => 'phpmail']);
+                    clearConfigCache($basePath);
+                    $log('Updated MAIL_MAILER in .env.');
+                } catch (Throwable $exception) {
+                    $log('Could not update .env (the saved setting still uses PHP Mail): '.$exception->getMessage());
+                }
+
+                $log('');
             }
 
+            $log('$ php artisan optimize:clear');
+            \Illuminate\Support\Facades\Artisan::call('optimize:clear');
+            $log('Caches cleared.');
             $log('');
 
-            writeLock($lockPath);
-            $log('Update finished.');
+            writeLock($lockPath, $basePath);
+            $log($migrateOnly ? 'Database migrations finished.' : 'Update finished.');
+
+            if (! $migrateOnly) {
+                $log('');
+                $log('Next: open Admin → Settings → Free subdomains and click "Check DNS and SSL now". Add servers in Admin → Servers if you use more than one hosting panel.');
+            }
         } catch (Throwable $exception) {
             $log('Update failed: '.$exception->getMessage());
         }
@@ -1242,12 +1430,15 @@ $admin = currentInstallAdmin($basePath);
 $env = envLoad($envPath);
 $lock = json_decode((string) @file_get_contents($lockPath), true);
 $lock = is_array($lock) ? $lock : [];
+$pendingMigrations = $admin ? pendingMigrationCount($basePath) : null;
+$savedComposerHash = (string) ($lock['composer_lock'] ?? '');
+$packagesReady = $savedComposerHash !== '' && $savedComposerHash !== composerLockHash($basePath);
 
 pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
 ?>
 
 <div class="install-head">
-    <span class="eyebrow">FreeNetly installer · Installed</span>
+    <span class="eyebrow">FreeNetly installer · Installed · v<?= e(INSTALLER_VERSION) ?></span>
     <h1><?= $admin ? 'Update your site.' : 'Admin login.' ?></h1>
     <p>
         <?php if ($admin): ?>
@@ -1294,22 +1485,33 @@ pageStart($admin ? 'Update' : 'Admin login', $baseUrl);
                 <button type="submit" class="btn btn-outline btn-sm">Log out</button>
             </form>
         </div>
-        <p class="muted" style="font-size: 14px;">Use this after you upload new files. It clears the cached config, routes and views and applies new database migrations. It runs Composer only when the PHP packages are missing. Your data is not removed.</p>
+        <p class="muted" style="font-size: 14px;">Use this after you upload new files. The update installs the PHP packages when <span class="mono">composer.lock</span> changed, clears the cached config, routes and views, applies new database migrations, creates the public storage link and sets PHP Mail. Your data is not removed. Use the second button when you only need the database migrations.</p>
         <dl class="kv">
             <dt>Installed</dt>
             <dd class="mono muted"><?= e($lock['installed_at'] ?? '—') ?></dd>
             <dt>Last update</dt>
             <dd class="mono muted"><?= e($lock['updated_at'] ?? '—') ?></dd>
+            <dt>Pending migrations</dt>
+            <dd class="mono muted"><?= $pendingMigrations === null ? 'Cannot check yet' : e((string) $pendingMigrations) ?></dd>
+            <dt>PHP packages</dt>
+            <dd class="muted"><?= $packagesReady ? 'New packages are ready. Run the update to install them.' : 'Match composer.lock.' ?></dd>
             <dt>Installer</dt>
             <dd class="mono muted"><?= e(INSTALLER_VERSION) ?></dd>
             <dt>Lock file</dt>
             <dd class="mono muted">storage/app/installed.lock</dd>
         </dl>
-        <form method="POST" action="<?= e($self) ?>" style="margin-top: 18px;">
-            <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
-            <input type="hidden" name="action" value="run_update">
-            <button type="submit" class="btn btn-light">Run update</button>
-        </form>
+        <div class="install-actions">
+            <form method="POST" action="<?= e($self) ?>">
+                <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="action" value="run_update">
+                <button type="submit" class="btn btn-light">Run update</button>
+            </form>
+            <form method="POST" action="<?= e($self) ?>">
+                <input type="hidden" name="_token" value="<?= e(csrfToken()) ?>">
+                <input type="hidden" name="action" value="run_migrations">
+                <button type="submit" class="btn btn-outline">Run database migrations only</button>
+            </form>
+        </div>
     </div>
 
     <div class="install-links">
